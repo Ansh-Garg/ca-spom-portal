@@ -119,6 +119,75 @@
         <span class="badge primary" id="syllabus-cutoff-badge">Verified Law</span>
       </div>
 
+      <!-- Exam Readiness Index & Passing Probability Gauge -->
+      <div class="readiness-card" id="exam-readiness-widget" style="margin-bottom: 2rem;">
+        <div class="readiness-header">
+          <div>
+            <div class="readiness-kicker">Intelligent Diagnostic Engine</div>
+            <h2 class="readiness-title">SPOM Exam Readiness & Passing Probability</h2>
+          </div>
+          <div id="readiness-badge" class="badge">Calculating...</div>
+        </div>
+
+        <div class="readiness-grid">
+          <!-- Readiness Gauge & Probability -->
+          <div class="readiness-metric-box">
+            <div class="readiness-dial">
+              <span class="readiness-score-num" id="readiness-score-value">--</span>
+              <span class="readiness-score-denom">/100</span>
+            </div>
+            <div class="readiness-prob-wrap">
+              <div class="readiness-prob-label">Estimated Passing Chance</div>
+              <div class="readiness-prob-value" id="readiness-prob-val">--%</div>
+              <div class="readiness-prob-sub">Qualifying Standard: 50 Marks • 0 Negative Marking</div>
+            </div>
+          </div>
+
+          <!-- Readiness Breakdown Metrics -->
+          <div class="readiness-stats-col">
+            <div class="readiness-stat-item">
+              <span class="readiness-stat-num" id="readiness-seen-count">0</span>
+              <span class="readiness-stat-lbl">Questions Attempted</span>
+            </div>
+            <div class="readiness-stat-item">
+              <span class="readiness-stat-num" id="readiness-mastered-count" style="color: var(--success, #2e7d32);">0</span>
+              <span class="readiness-stat-lbl">Mastered In Bank</span>
+            </div>
+            <div class="readiness-stat-item">
+              <span class="readiness-stat-num" id="readiness-accuracy-rate">0%</span>
+              <span class="readiness-stat-lbl">Overall Accuracy</span>
+            </div>
+            <div class="readiness-stat-item">
+              <span class="readiness-stat-num" id="readiness-active-mistakes" style="color: var(--danger, #9e2a2b);">0</span>
+              <span class="readiness-stat-lbl">Unresolved Mistakes</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Algorithmic Recommendation Diagnosis -->
+        <div class="readiness-diagnosis" id="readiness-diagnosis-box">
+          <div class="readiness-diag-icon">🎯</div>
+          <div class="readiness-diag-body" id="readiness-diagnosis-text">
+            Analyze your preparation readiness by taking chapter drills and official mock examinations.
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Limits, Penalties & Formulas Search Widget -->
+      <div class="limits-search-widget card" style="margin-bottom: 2rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem;">
+          <div>
+            <h3 class="card-title" style="font-size: 1.05rem; margin-bottom: 0.2rem;">Quick Limits, Penalties & Formulas Finder</h3>
+            <p class="card-desc" style="font-size: 0.85rem; margin: 0;">Instant statutory thresholds, penalty amounts, CIRP timelines, and costing formulas across all chapters.</p>
+          </div>
+          <span class="badge primary">Fast Recall</span>
+        </div>
+        <div style="position: relative;">
+          <input type="search" id="dashboard-limits-search" class="form-control" placeholder="Search e.g. 'FCRA', 'Small Company', 'CIRP', 'Throughput', 'Woman Director'..." oninput="app.onLiveLimitsSearch(this.value, 'dashboard')">
+        </div>
+        <div id="dashboard-limits-results" style="display: none; margin-top: 1rem;"></div>
+      </div>
+
       <!-- Today's Study Priorities Box -->
       <div class="study-today-card" id="study-today-box">
         <div class="study-today-header">
@@ -196,10 +265,15 @@
               Distilled summaries, statutory limits, and comparison tables designed for efficient revision.
             </p>
           </div>
-          <div style="min-width: 280px;">
-            <select id="handbook-chapter-select" class="form-control" onchange="app.loadHandbookContent()">
-              <!-- Populated dynamically -->
-            </select>
+          <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+            <div style="min-width: 220px;">
+              <select id="handbook-chapter-select" class="form-control" onchange="app.loadHandbookContent()">
+                <!-- Populated dynamically -->
+              </select>
+            </div>
+            <button class="btn btn-secondary btn-sm" onclick="app.printHandbookSheet()" title="Print or save PDF revision notes">
+              <span style="margin-right: 4px;">🖨️</span> Print Revision Notes
+            </button>
           </div>
         </div>
 
@@ -207,9 +281,15 @@
         <div class="handbook-nav-tabs" style="margin-top: 1.25rem;">
           <button class="handbook-tab-btn active" id="hb-tab-summary" onclick="app.switchHandbookCategory('summary')">Chapter Summary</button>
           <button class="handbook-tab-btn" id="hb-tab-limits" onclick="app.switchHandbookCategory('formulas_limits')">Limits & Formulas</button>
+          <button class="handbook-tab-btn" id="hb-tab-flashcards" onclick="app.switchHandbookCategory('flashcards')">🃏 Flashcards Deck</button>
           <button class="handbook-tab-btn" id="hb-tab-confused" onclick="app.switchHandbookCategory('confused_concepts')">Confused Provisions</button>
           <button class="handbook-tab-btn" id="hb-tab-traps" onclick="app.switchHandbookCategory('exam_traps')">Exam Traps</button>
           <button class="handbook-tab-btn" id="hb-tab-intelligence" onclick="app.switchHandbookCategory('intelligence_topics')">Topic Priorities (0–100)</button>
+        </div>
+
+        <!-- Quick Limits Search in Handbook -->
+        <div style="margin-top: 1rem;">
+          <input type="search" id="handbook-search-input" class="form-control" placeholder="Quickly search limits, penalties, sections across all chapters..." oninput="app.onLiveLimitsSearch(this.value, 'handbook')">
         </div>
       </div>
 

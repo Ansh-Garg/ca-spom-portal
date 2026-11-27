@@ -2264,3 +2264,350 @@ footer {
     display: none;
   }
 }
+
+/* ==========================================================================
+   INTELLIGENT EXAM READINESS GAUGE & DIAGNOSTICS (STUDY NOTEBOOK AESTHETIC)
+   ========================================================================== */
+.readiness-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 1.5rem 1.75rem;
+  box-shadow: var(--shadow-paper);
+  position: relative;
+  overflow: hidden;
+}
+
+.readiness-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--accent-gold) 0%, var(--primary) 100%);
+}
+
+.readiness-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.readiness-kicker {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-gold);
+  margin-bottom: 0.25rem;
+}
+
+.readiness-title {
+  font-family: var(--font-serif);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-main);
+  margin: 0;
+}
+
+.readiness-grid {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 1.5rem;
+  align-items: center;
+  margin-bottom: 1.25rem;
+}
+
+.readiness-metric-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.readiness-dial {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  margin-bottom: 0.5rem;
+}
+
+.readiness-score-num {
+  font-family: var(--font-mono);
+  font-size: 2.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1;
+}
+
+.readiness-score-denom {
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  color: var(--text-dim);
+  margin-left: 0.2rem;
+}
+
+.readiness-prob-wrap {
+  width: 100%;
+  border-top: 1px dashed var(--border-subtle);
+  padding-top: 0.6rem;
+  margin-top: 0.35rem;
+}
+
+.readiness-prob-label {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.readiness-prob-value {
+  font-family: var(--font-mono);
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--primary);
+  margin: 0.15rem 0;
+}
+
+.readiness-prob-sub {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+}
+
+.readiness-stats-col {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.85rem;
+}
+
+.readiness-stat-item {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+}
+
+.readiness-stat-num {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.2;
+}
+
+.readiness-stat-lbl {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  margin-top: 0.25rem;
+}
+
+.readiness-diagnosis {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 0.85rem 1.1rem;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.readiness-diag-icon {
+  font-size: 1.2rem;
+  line-height: 1;
+  margin-top: 2px;
+}
+
+.readiness-diag-body {
+  font-size: 0.88rem;
+  color: var(--text-main);
+  line-height: 1.55;
+}
+
+/* ==========================================================================
+   INTERACTIVE 3D FLASHCARDS DECK (STUDY DESK INDEX CARD FORMAT)
+   ========================================================================== */
+.flashcards-deck-wrapper {
+  animation: fadeIn 0.22s ease-out;
+}
+
+.flashcard-scene {
+  perspective: 1200px;
+  width: 100%;
+  min-height: 290px;
+  cursor: pointer;
+  user-select: none;
+  margin: 0.5rem 0;
+}
+
+.flashcard-card {
+  width: 100%;
+  min-height: 290px;
+  position: relative;
+  transition: transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transform-style: preserve-3d;
+}
+
+.flashcard-card.flipped {
+  transform: rotateY(180deg);
+}
+
+.flashcard-face {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: var(--radius-md);
+  padding: 1.75rem 2rem;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 4px 16px rgba(36, 33, 29, 0.06);
+}
+
+.flashcard-front {
+  background: var(--bg-surface);
+  border-top: 4px solid var(--accent-gold);
+}
+
+.flashcard-back {
+  background: var(--bg-surface);
+  border-top: 4px solid var(--primary);
+  transform: rotateY(180deg);
+}
+
+.flashcard-face-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px dashed var(--border-subtle);
+  padding-bottom: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.flashcard-tag {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.flashcard-hint {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.flashcard-content {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1rem 0.5rem;
+}
+
+.flashcard-text {
+  font-family: var(--font-serif);
+  font-size: 1.18rem;
+  line-height: 1.65;
+  color: var(--text-main);
+  margin: 0;
+}
+
+.flashcard-footer-tip {
+  border-top: 1px dashed var(--border-subtle);
+  padding-top: 0.65rem;
+  font-size: 0.76rem;
+  color: var(--text-dim);
+  text-align: center;
+}
+
+/* ==========================================================================
+   PRINTABLE REVISION SHEET FORMATTING
+   ========================================================================== */
+@media print {
+  body {
+    background: #ffffff !important;
+    color: #24211D !important;
+    font-size: 12pt;
+  }
+
+  .site-header,
+  .main-nav,
+  #mobile-bottom-nav,
+  .exam-bottom-bar,
+  .btn,
+  .badge,
+  button,
+  input,
+  select,
+  .theme-toggle,
+  .handbook-nav-tabs,
+  .study-today-card,
+  #dashboard-limits-search,
+  #exam-readiness-widget,
+  .limits-search-widget,
+  footer {
+    display: none !important;
+  }
+
+  .print-handbook-container {
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  th, td {
+    border: 1px solid #999 !important;
+    padding: 6px 8px !important;
+  }
+}
+
+/* Mobile Responsiveness for New Widgets */
+@media (max-width: 768px) {
+  .readiness-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  .readiness-stats-col {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .flashcard-face {
+    padding: 1.25rem 1rem;
+  }
+
+  .flashcard-text {
+    font-size: 1.05rem;
+  }
+
+  .flashcard-actions-bar {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .flashcard-actions-bar > div {
+    justify-content: center;
+  }
+}

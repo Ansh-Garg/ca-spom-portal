@@ -325,6 +325,7 @@ def init_db():
     conn.commit()
     conn.close()
 
+
 def _sync_question_progress(conn):
     """Safely backfill question_progress from historical attempts and mistakes_book"""
     cursor = conn.cursor()
@@ -538,6 +539,7 @@ def upsert_topic(topic_data):
     conn.commit()
     conn.close()
 
+
 def mark_topic_revised(topic_id, is_revised=1):
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -548,6 +550,7 @@ def mark_topic_revised(topic_id, is_revised=1):
     """, (is_revised, topic_id))
     conn.commit()
     conn.close()
+
 
 def get_study_today_recommendations(set_name='A', limit=5, user_id='default'):
     """
@@ -732,6 +735,7 @@ def add_mcq(data):
     new_id = cursor.lastrowid
     conn.commit()
     conn.close()
+
     return new_id
 
 def delete_mcq(mcq_id):
@@ -741,6 +745,7 @@ def delete_mcq(mcq_id):
     deleted = cursor.rowcount > 0
     conn.commit()
     conn.close()
+
     return deleted
 
 # =========================================================================
@@ -761,6 +766,7 @@ def toggle_bookmark(mcq_id, notes="", user_id='default'):
         is_bookmarked = True
     conn.commit()
     conn.close()
+
     return is_bookmarked
 
 def get_bookmarked_mcqs(user_id='default'):
@@ -807,6 +813,7 @@ def record_mistake(mcq_id, selected_option, user_id='default'):
     conn.commit()
     conn.close()
 
+
 def record_correct_attempt(mcq_id, user_id='default'):
     """If user previously failed and now gets it right, upgrade status"""
     conn = get_db_connection()
@@ -819,6 +826,7 @@ def record_correct_attempt(mcq_id, user_id='default'):
         cursor.execute("UPDATE mistakes_book SET revision_status = ?, last_attempted_at = CURRENT_TIMESTAMP WHERE mcq_id = ? AND user_id = ?", (new_status, mcq_id, user_id))
         conn.commit()
     conn.close()
+
 
 def get_mistakes_book(set_name=None, status=None, user_id='default'):
     conn = get_db_connection()
@@ -857,6 +865,7 @@ def update_mistake_status(mistake_id, status, notes=None, user_id='default'):
         cursor.execute("UPDATE mistakes_book SET revision_status = ? WHERE id = ? AND user_id = ?", (status, mistake_id, user_id))
     conn.commit()
     conn.close()
+
 
 # =========================================================================
 # REVISION HANDBOOK & CONTENT
@@ -897,6 +906,7 @@ def upsert_handbook_content(set_name, chapter_code, category, title, content_dat
     """, (set_name.upper(), chapter_code, category, title, json.dumps(content_data)))
     conn.commit()
     conn.close()
+
 
 # =========================================================================
 # RESEARCH RECORDS & INGESTION
@@ -941,6 +951,7 @@ def add_research_record(data):
     new_id = cursor.lastrowid
     conn.commit()
     conn.close()
+
     return new_id
 
 # =========================================================================
@@ -987,6 +998,7 @@ def save_attempt(data, user_id='default'):
     attempt_id = cursor.lastrowid
     conn.commit()
     conn.close()
+
 
     # Feed into My Mistakes Book and Question Progress for this user
     for resp in data.get('responses', []):
@@ -1162,6 +1174,7 @@ def record_question_progress(mcq_id, is_correct, user_id='default'):
 
     conn.commit()
     conn.close()
+
 
 def get_bank_coverage(set_name='A', user_id='default'):
     """
@@ -1450,5 +1463,259 @@ def reset_user_progress(user_id, allow_default=False):
     cursor.execute("DELETE FROM bookmarks WHERE user_id = ?", (user_id,))
     conn.commit()
     conn.close()
+
     return True
 
+
+
+# =========================================================================
+# REVISION FLASHCARDS & STUDY INTELLIGENCE
+# =========================================================================
+
+def get_flashcards(set_name, chapter_code=None, user_id='default'):
+    """Fetch revision flashcards enriched with user mastery status"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    query = "SELECT chapter_code, title, content_json FROM handbook_content WHERE set_name = ? AND category = 'flashcards'"
+    params = [set_name.upper()]
+    if chapter_code and chapter_code != 'all':
+        query += " AND chapter_code = ?"
+        params.append(chapter_code)
+
+    cursor.execute(query, params)
+    rows = cursor.fetchall()
+
+    # Get mastered status map for user
+    cursor.execute("SELECT card_key, status FROM flashcard_progress WHERE user_id = ?", (user_id,))
+    progress_map = {r['card_key']: r['status'] for r in cursor.fetchall()}
+
+    all_cards = []
+    card_counter = 0
+    for r in rows:
+        ch_code = r['chapter_code']
+        cards_list = json.loads(r['content_json']) if r['content_json'] else []
+        for idx, card in enumerate(cards_list):
+            card_counter += 1
+            card_key = f"{set_name}_{ch_code}_{idx}"
+            status = progress_map.get(card_key, 'unmastered')
+            all_cards.append({
+                "id": card_counter,
+                "card_key": card_key,
+                "chapter_code": ch_code,
+                "front": card.get("front", ""),
+                "back": card.get("back", ""),
+                "tag": card.get("tag", "Statutory Rule"),
+                "section": card.get("section", ""),
+                "trap": card.get("trap", ""),
+                "status": status,
+                "is_mastered": status == 'mastered'
+            })
+
+    conn.close()
+    return all_cards
+
+def update_flashcard_progress(user_id, card_key, status):
+    """Save student flashcard mastery state in isolated workspace"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT INTO flashcard_progress (user_id, card_key, status, updated_at)
+    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id, card_key) DO UPDATE SET
+        status = excluded.status,
+        updated_at = CURRENT_TIMESTAMP
+    """, (user_id, card_key, status))
+    conn.commit()
+    conn.close()
+    return True
+
+def search_handbook_limits(set_name, query_text):
+    """Full-text instant search across limits, formulas, and legal provisions"""
+    if not query_text or len(query_text.strip()) < 2:
+        return []
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    q_lower = f"%{query_text.strip().lower()}%"
+
+    cursor.execute("""
+    SELECT chapter_code, category, title, content_json
+    FROM handbook_content
+    WHERE set_name = ? AND (LOWER(title) LIKE ? OR LOWER(content_json) LIKE ?)
+    """, (set_name.upper(), q_lower, q_lower))
+
+    results = []
+    for r in cursor.fetchall():
+        ch_code = r['chapter_code']
+        cat = r['category']
+        title = r['title']
+        c_json = json.loads(r['content_json']) if r['content_json'] else {}
+
+        # Search inside limits_table
+        if 'limits_table' in c_json:
+            for item in c_json['limits_table']:
+                combined = f"{item.get('item', '')} {item.get('limit', '')} {item.get('context', '')}".lower()
+                if query_text.lower() in combined:
+                    results.append({
+                        "chapter_code": ch_code,
+                        "type": "Statutory Limit",
+                        "title": item.get('item', ''),
+                        "highlight": item.get('limit', ''),
+                        "details": item.get('context', ''),
+                        "section": item.get('context', '')
+                    })
+
+        # Search inside formulas
+        if 'formulas' in c_json:
+            for f in c_json['formulas']:
+                combined = f"{f.get('name', '')} {f.get('formula', '')}".lower()
+                if query_text.lower() in combined:
+                    results.append({
+                        "chapter_code": ch_code,
+                        "type": "Formula / Ratio",
+                        "title": f.get('name', ''),
+                        "highlight": f.get('formula', ''),
+                        "details": "Formula / Model",
+                        "section": ch_code
+                    })
+
+        # Search inside traps
+        if 'traps' in c_json:
+            for t in c_json['traps']:
+                combined = f"{t.get('trap_title', '')} {t.get('trap_description', '')}".lower()
+                if query_text.lower() in combined:
+                    results.append({
+                        "chapter_code": ch_code,
+                        "type": "Exam Trap Alert",
+                        "title": t.get('trap_title', ''),
+                        "highlight": "Watch out for this trick",
+                        "details": t.get('trap_description', ''),
+                        "section": ch_code
+                    })
+
+        # Search inside core_provisions
+        if 'core_provisions' in c_json:
+            for p in c_json['core_provisions']:
+                combined = f"{p.get('title', '')} {p.get('provision', '')}".lower()
+                if query_text.lower() in combined:
+                    results.append({
+                        "chapter_code": ch_code,
+                        "type": "Core Provision",
+                        "title": p.get('title', ''),
+                        "highlight": "Statutory Rule",
+                        "details": p.get('provision', ''),
+                        "section": p.get('title', '')
+                    })
+
+    conn.close()
+    return results[:30]
+
+def get_exam_readiness(user_id='default', set_name='A'):
+    """Calculate an intelligent 0-100% Exam Readiness Score and passing probability"""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    # 1. Total questions in set
+    cursor.execute("SELECT COUNT(*) FROM mcqs WHERE set_name = ?", (set_name.upper(),))
+    total_mcqs = cursor.fetchone()[0] or 1
+
+    # 2. Questions attempted & mastered
+    cursor.execute("""
+    SELECT 
+        COUNT(*) as total_attempted,
+        SUM(CASE WHEN last_result = 'correct' THEN 1 ELSE 0 END) as total_correct,
+        SUM(CASE WHEN correct_count >= 2 THEN 1 ELSE 0 END) as mastered_mcqs
+    FROM question_progress
+    WHERE user_id = ? AND set_name = ?
+    """, (user_id, set_name.upper()))
+    prog = cursor.fetchone()
+    attempted_mcqs = prog['total_attempted'] or 0
+    correct_mcqs = prog['total_correct'] or 0
+    mastered_mcqs = prog['mastered_mcqs'] or 0
+
+    # 3. Mock test attempts
+    cursor.execute("""
+    SELECT score, max_marks, percentage, passed
+    FROM attempts
+    WHERE user_id = ? AND set_name = ?
+    ORDER BY attempted_at DESC LIMIT 5
+    """, (user_id, set_name.upper()))
+    recent_mocks = cursor.fetchall()
+
+    # 4. Active mistakes
+    cursor.execute("""
+    SELECT COUNT(*) FROM mistakes_book
+    WHERE user_id = ? AND set_name = ? AND revision_status != 'Mastered'
+    """, (user_id, set_name.upper()))
+    unmastered_mistakes = cursor.fetchone()[0] or 0
+
+    # 5. Flashcards mastered
+    cursor.execute("""
+    SELECT COUNT(*) FROM flashcard_progress
+    WHERE user_id = ? AND status = 'mastered' AND card_key LIKE ?
+    """, (user_id, f"{set_name.upper()}_%"))
+    mastered_cards = cursor.fetchone()[0] or 0
+
+    conn.close()
+
+    # Calculate sub-scores:
+    # A. Coverage component (0-35 points)
+    coverage_pct = min(100.0, (attempted_mcqs / total_mcqs) * 100.0)
+    coverage_score = (coverage_pct / 100.0) * 35.0
+
+    # B. Mock Component (0-35 points)
+    if recent_mocks:
+        avg_mock_pct = sum(r['percentage'] for r in recent_mocks) / len(recent_mocks)
+        mock_score = min(35.0, (avg_mock_pct / 100.0) * 35.0)
+    else:
+        # If no mocks taken yet, use practice accuracy
+        practice_acc = (correct_mcqs / max(1, attempted_mcqs)) * 100.0
+        mock_score = (practice_acc / 100.0) * 20.0
+
+    # C. Accuracy & Mastery Component (0-20 points)
+    accuracy_pct = (correct_mcqs / max(1, attempted_mcqs)) * 100.0 if attempted_mcqs > 0 else 0
+    accuracy_score = (accuracy_pct / 100.0) * 20.0
+
+    # D. Flashcard & Retention Component (0-10 points)
+    flashcard_score = min(10.0, (mastered_cards / 10.0) * 10.0)
+
+    total_readiness = round(coverage_score + mock_score + accuracy_score + flashcard_score, 1)
+    total_readiness = max(5.0, min(99.0, total_readiness))
+
+    # Passing probability estimation (50% cutoff)
+    if total_readiness >= 80:
+        readiness_status = "Exam Ready"
+        passing_prob = min(98, round(total_readiness * 1.05))
+        badge_class = "success"
+        recommendation = "Excellent mastery! Take a timed 100M Mock to maintain exam rhythm."
+    elif total_readiness >= 65:
+        readiness_status = "Likely Pass"
+        passing_prob = round(total_readiness * 1.02)
+        badge_class = "primary"
+        recommendation = f"Solid foundation. Clear {unmastered_mistakes} active mistakes in your Mistakes Book to push above 85%."
+    elif total_readiness >= 50:
+        readiness_status = "Borderline"
+        passing_prob = round(total_readiness * 0.95)
+        badge_class = "warning"
+        recommendation = "You are near the 50% cutoff line. Drill high-weightage chapters to eliminate uncertainty."
+    else:
+        readiness_status = "High Risk"
+        passing_prob = max(15, round(total_readiness * 0.8))
+        badge_class = "danger"
+        recommendation = "Coverage is currently too low. Review Flashcards and take Chapter Drills before booking slot."
+
+    return {
+        "readiness_score": total_readiness,
+        "passing_probability": passing_prob,
+        "status": readiness_status,
+        "badge_class": badge_class,
+        "recommendation": recommendation,
+        "coverage_pct": round(coverage_pct, 1),
+        "attempted_mcqs": attempted_mcqs,
+        "total_mcqs": total_mcqs,
+        "accuracy_pct": round(accuracy_pct, 1),
+        "unmastered_mistakes": unmastered_mistakes,
+        "mastered_flashcards": mastered_cards,
+        "mocks_taken": len(recent_mocks)
+    }

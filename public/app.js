@@ -226,6 +226,7 @@ const app = {
     await this.renderChapterSelectionGrid();
     await this.fetchQuestionBankCoverage();
     await this.fetchStats();
+    await this.fetchReadiness();
     await this.fetchBookmarks();
     await this.loadResearchLogs();
   },
@@ -330,6 +331,7 @@ const app = {
     this.selectedChapters = [];
     await this.fetchChapters(this.currentSet);
     await this.fetchIntelligenceDashboard();
+    await this.fetchReadiness();
     await this.fetchQuestionBankCoverage();
     this.renderHomeChapters();
     this.renderChapterSelectionGrid();
@@ -383,6 +385,7 @@ const app = {
     if (tabName === 'home') {
       this.fetchStats();
       this.fetchIntelligenceDashboard();
+      this.fetchReadiness();
     } else if (tabName === 'handbook') {
       this.loadHandbookContent();
     } else if (tabName === 'mistakes') {
@@ -412,6 +415,7 @@ const app = {
       if (data.success && data.data) {
         this.renderStatsData(data.data);
         this.setCache('stats', data.data);
+        this.fetchReadiness();
       }
     } catch (err) {
       console.error("Error fetching stats:", err);
@@ -600,13 +604,145 @@ const app = {
   },
 
   // =========================================================================
+  // Intelligent Exam Readiness Index & Passing Predictor
+  // =========================================================================
+
+  async fetchReadiness() {
+    try {
+      const res = await this.apiFetch(`/api/readiness?set=${this.currentSet}`);
+      const data = await res.json();
+      if (!data.success || !data.data) return;
+
+      const r = data.data;
+      const scoreEl = document.getElementById('readiness-score-value');
+      const probEl = document.getElementById('readiness-prob-val');
+      const badgeEl = document.getElementById('readiness-badge');
+      const seenEl = document.getElementById('readiness-seen-count');
+      const masteredEl = document.getElementById('readiness-mastered-count');
+      const accEl = document.getElementById('readiness-accuracy-rate');
+      const mistakesEl = document.getElementById('readiness-active-mistakes');
+      const diagEl = document.getElementById('readiness-diagnosis-text');
+
+      if (scoreEl) scoreEl.textContent = Math.round(r.readiness_score || 0);
+      if (probEl) probEl.textContent = `${r.passing_probability || 0}%`;
+      if (badgeEl) {
+        badgeEl.textContent = r.status || 'Diagnostic Active';
+        badgeEl.className = `badge ${r.badge_class || 'primary'}`;
+        badgeEl.style.cssText = '';
+      }
+
+      if (seenEl) seenEl.textContent = `${r.attempted_mcqs || 0} / ${r.total_mcqs || 0}`;
+      if (masteredEl) masteredEl.textContent = `${r.mastered_flashcards || 0} Cards`;
+      if (accEl) accEl.textContent = `${r.accuracy_pct || 0}%`;
+      if (mistakesEl) mistakesEl.textContent = r.unmastered_mistakes || 0;
+
+      if (diagEl) diagEl.textContent = r.recommendation || 'Keep practicing to increase your exam readiness score.';
+    } catch (err) {
+      console.error("Error fetching readiness:", err);
+    }
+  },
+
+  // Live Statutory Limits, Penalties & Formulas Search
+  liveSearchTimer: null,
+  onLiveLimitsSearch(query, context = 'dashboard') {
+    clearTimeout(this.liveSearchTimer);
+    const q = (query || '').trim();
+    if (!q) {
+      if (context === 'dashboard') {
+        const box = document.getElementById('dashboard-limits-results');
+        if (box) box.style.display = 'none';
+      } else {
+        this.loadHandbookContent();
+      }
+      return;
+    }
+
+    this.liveSearchTimer = setTimeout(async () => {
+      try {
+        const res = await this.apiFetch(`/api/handbook/search?set=${this.currentSet}&q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const results = (data.success && data.data) ? data.data : [];
+
+        if (context === 'dashboard') {
+          const box = document.getElementById('dashboard-limits-results');
+          if (!box) return;
+          box.style.display = 'block';
+
+          if (results.length === 0) {
+            box.innerHTML = `<div style="padding: 1rem; text-align: center; color: var(--text-muted); font-size: 0.88rem; background: var(--bg-surface); border-radius: var(--radius-sm); border: 1px dashed var(--border-subtle);">No matching statutory limits, penalties, or formulas found for "${q}".</div>`;
+            return;
+          }
+
+          box.innerHTML = `
+            <div style="font-size: 0.8rem; color: var(--text-dim); margin-bottom: 0.5rem; text-transform: uppercase; letter-spacing: 0.05em;">Found ${results.length} Matching Statutory References:</div>
+            <div style="display: grid; gap: 0.65rem; max-height: 380px; overflow-y: auto;">
+              ${results.map(r => `
+                <div style="background: var(--bg-surface); padding: 0.85rem 1rem; border-radius: var(--radius-sm); border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem;">
+                  <div>
+                    <div style="display: flex; gap: 0.5rem; align-items: center; margin-bottom: 0.25rem;">
+                      <span class="badge primary" style="font-size: 0.72rem;">${r.chapter_code}</span>
+                      <strong style="font-size: 0.92rem; color: var(--text-main); font-family: var(--font-serif);">${r.title}</strong>
+                    </div>
+                    <div style="font-size: 0.84rem; color: var(--text-muted); line-height: 1.5;">${r.detail}</div>
+                  </div>
+                  <div style="text-align: right; min-width: 130px;">
+                    <span class="badge" style="font-weight: 700; color: var(--primary); background: var(--primary-light); font-size: 0.82rem; font-family: var(--font-mono);">${r.highlight}</span>
+                    <div style="font-size: 0.72rem; color: var(--text-dim); margin-top: 0.25rem; text-transform: capitalize;">${r.type.replace('_', ' ')}</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        } else {
+          // Handbook view
+          const container = document.getElementById('handbook-content-renderer');
+          if (!container) return;
+          if (results.length === 0) {
+            container.innerHTML = `<div class="card" style="text-align: center; color: var(--text-muted); padding: 3rem;">No matching limits or formulas found for "${q}". Try another keyword or clear the search.</div>`;
+            return;
+          }
+
+          container.innerHTML = `
+            <div style="margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;">
+              <h3 class="card-title" style="font-size: 1.05rem;">Search Results for "${q}" (${results.length} found)</h3>
+              <button class="btn btn-secondary btn-sm" onclick="document.getElementById('handbook-search-input').value = ''; app.loadHandbookContent();">Clear Search</button>
+            </div>
+            <div style="display: grid; gap: 0.75rem;">
+              ${results.map(r => `
+                <div class="card" style="padding: 1rem 1.25rem; border-left: 3px solid var(--accent-gold);">
+                  <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 0.4rem;">
+                    <div style="display: flex; gap: 0.5rem; align-items: center;">
+                      <span class="badge primary">${r.chapter_code}</span>
+                      <h4 style="margin: 0; font-size: 0.98rem; font-family: var(--font-serif);">${r.title}</h4>
+                    </div>
+                    <span class="badge" style="font-family: var(--font-mono); font-weight: 700; color: var(--primary); background: var(--primary-light);">${r.highlight}</span>
+                  </div>
+                  <p style="margin: 0; font-size: 0.88rem; color: var(--text-muted); line-height: 1.6;">${r.detail}</p>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+      } catch (err) {
+        console.error("Error searching limits:", err);
+      }
+    }, 250);
+  },
+
+  // =========================================================================
   // Quick Revision Handbook & Integrated Priority Intelligence
   // =========================================================================
 
   switchHandbookCategory(category) {
+    // Normalize aliases
+    if (category === 'formulas_limits') category = 'limits';
+    if (category === 'confused_concepts') category = 'confused';
+    if (category === 'exam_traps') category = 'traps';
+    if (category === 'intelligence_topics') category = 'intelligence';
+
     this.currentHandbookCategory = category;
 
-    ['summary', 'limits', 'confused', 'traps', 'intelligence'].forEach(cat => {
+    ['summary', 'limits', 'flashcards', 'confused', 'traps', 'intelligence'].forEach(cat => {
       const btn = document.getElementById(`hb-tab-${cat}`);
       if (btn) btn.classList.toggle('active', cat === category);
     });
@@ -627,6 +763,11 @@ const app = {
 
     const chapterSelect = document.getElementById('handbook-chapter-select');
     const chapterCode = chapterSelect ? chapterSelect.value : (this.currentHandbookChapter || (this.chapters[0] ? this.chapters[0].code : 'A_DIR'));
+
+    if (this.currentHandbookCategory === 'flashcards') {
+      await this.loadFlashcards(chapterCode);
+      return;
+    }
 
     const container = document.getElementById('handbook-content-renderer');
     if (!container) return;
@@ -751,6 +892,306 @@ const app = {
     } catch (err) {
       console.error("Error loading handbook content:", err);
       container.innerHTML = `<div class="card" style="text-align: center; color: var(--danger); padding: 2rem;">Failed to load handbook content.</div>`;
+    }
+  },
+
+  // Interactive 3D Flashcards Deck Logic
+  currentFlashcards: [],
+  currentFlashcardIndex: 0,
+
+  async loadFlashcards(chapterCode) {
+    const container = document.getElementById('handbook-content-renderer');
+    if (!container) return;
+
+    container.innerHTML = `<div style="text-align: center; padding: 3rem; color: var(--text-muted);">Loading interactive flashcards...</div>`;
+
+    try {
+      const res = await this.apiFetch(`/api/flashcards?set=${this.currentSet}&chapter=${chapterCode || ''}`);
+      const data = await res.json();
+
+      if (!data.success || !data.data || data.data.length === 0) {
+        container.innerHTML = `
+          <div class="card" style="text-align: center; padding: 3rem;">
+            <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🃏</div>
+            <h3 class="card-title">Flashcard Deck in Preparation</h3>
+            <p class="card-desc">No active flashcards for chapter ${chapterCode || ''}. Try selecting another chapter from the dropdown above!</p>
+          </div>
+        `;
+        return;
+      }
+
+      this.currentFlashcards = data.data;
+      this.currentFlashcardIndex = 0;
+      this.renderFlashcardViewer();
+    } catch (err) {
+      console.error("Error loading flashcards:", err);
+      container.innerHTML = `<div class="card" style="text-align: center; color: var(--danger); padding: 2rem;">Error loading flashcards. Please try again.</div>`;
+    }
+  },
+
+  renderFlashcardViewer() {
+    const container = document.getElementById('handbook-content-renderer');
+    if (!container || this.currentFlashcards.length === 0) return;
+
+    const cards = this.currentFlashcards;
+    const idx = this.currentFlashcardIndex;
+    const card = cards[idx];
+
+    const masteredCount = cards.filter(c => c.status === 'mastered').length;
+    const learningCount = cards.filter(c => c.status === 'learning').length;
+    const progressPercent = Math.round(((idx + 1) / cards.length) * 100);
+
+    const statusBadge = card.status === 'mastered' 
+      ? '<span class="badge" style="background: rgba(46,125,50,0.12); color: #2e7d32; border: 1px solid rgba(46,125,50,0.3);">✓ Mastered</span>'
+      : (card.status === 'learning' 
+          ? '<span class="badge" style="background: rgba(198,125,10,0.12); color: #c67d0a; border: 1px solid rgba(198,125,10,0.3);">⚡ In Review</span>'
+          : '<span class="badge" style="color: var(--text-muted);">Unseen</span>');
+
+    container.innerHTML = `
+      <div class="flashcards-deck-wrapper">
+        <!-- Deck Header & Stats -->
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.25rem;">
+          <div style="display: flex; align-items: center; gap: 0.75rem;">
+            <span style="font-family: var(--font-serif); font-weight: 700; font-size: 1.05rem;">Study Desk Flashcard Deck</span>
+            ${statusBadge}
+          </div>
+          <div style="font-size: 0.85rem; color: var(--text-muted); display: flex; gap: 1rem; align-items: center;">
+            <span>Card <strong>${idx + 1}</strong> of <strong>${cards.length}</strong></span>
+            <span>•</span>
+            <span style="color: #2e7d32;"><strong>${masteredCount}</strong> Mastered</span>
+            <span>•</span>
+            <span style="color: #c67d0a;"><strong>${learningCount}</strong> Reviewing</span>
+          </div>
+        </div>
+
+        <!-- Linear Progress Bar -->
+        <div style="background: var(--bg-elevated); height: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 1.5rem; border: 1px solid var(--border-subtle);">
+          <div style="background: var(--primary); height: 100%; width: ${progressPercent}%; transition: width 0.3s ease;"></div>
+        </div>
+
+        <!-- 3D Interactive Flashcard Scene -->
+        <div class="flashcard-scene" onclick="app.toggleFlashcardFlip(event)">
+          <div class="flashcard-card" id="active-flashcard">
+            <!-- Front Face: Question / Statutory Trigger -->
+            <div class="flashcard-face flashcard-front">
+              <div class="flashcard-face-header">
+                <span class="flashcard-tag">PROVISION / SCENARIO TRIGGER</span>
+                <span class="flashcard-hint">Click card to reveal answer ⟲</span>
+              </div>
+              <div class="flashcard-content">
+                <p class="flashcard-text">${card.front}</p>
+              </div>
+              <div class="flashcard-footer-tip">
+                <span>Tap or Click anywhere on the card to flip</span>
+              </div>
+            </div>
+
+            <!-- Back Face: Statutory Provision / Formula / Benchmark -->
+            <div class="flashcard-face flashcard-back">
+              <div class="flashcard-face-header">
+                <span class="flashcard-tag" style="color: var(--accent-gold);">MANDATORY BENCHMARK & RULE</span>
+                <span class="flashcard-hint">Answer Revealed</span>
+              </div>
+              <div class="flashcard-content">
+                <p class="flashcard-text" style="font-weight: 500;">${card.back}</p>
+              </div>
+              <div class="flashcard-footer-tip">
+                <span>Assess your recall confidence below</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Action Bar: Flip & Spaced Repetition Buttons -->
+        <div class="flashcard-actions-bar" style="margin-top: 1.5rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+          <div style="display: flex; gap: 0.5rem;">
+            <button class="btn btn-secondary btn-sm" onclick="app.prevFlashcard()" ${idx === 0 ? 'disabled' : ''}>← Previous</button>
+            <button class="btn btn-secondary btn-sm" onclick="app.toggleFlashcardFlip(event)">Flip Card ⟲</button>
+            <button class="btn btn-secondary btn-sm" onclick="app.nextFlashcard()" ${idx === cards.length - 1 ? 'disabled' : ''}>Next →</button>
+          </div>
+
+          <div style="display: flex; gap: 0.5rem; align-items: center;">
+            <span style="font-size: 0.82rem; color: var(--text-dim); margin-right: 0.25rem;">Rate Recall:</span>
+            <button class="btn btn-sm" style="background: rgba(198,125,10,0.12); color: #c67d0a; border: 1px solid rgba(198,125,10,0.4);" onclick="app.markFlashcardProgress('${card.card_key}', 'learning')">
+              ⚡ Need Practice
+            </button>
+            <button class="btn btn-sm" style="background: rgba(46,125,50,0.15); color: #2e7d32; border: 1px solid rgba(46,125,50,0.4);" onclick="app.markFlashcardProgress('${card.card_key}', 'mastered')">
+              ✓ Mastered!
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  },
+
+  toggleFlashcardFlip(event) {
+    if (event && event.target && event.target.closest('.flashcard-actions-bar')) return;
+    const card = document.getElementById('active-flashcard');
+    if (card) {
+      card.classList.toggle('flipped');
+    }
+  },
+
+  prevFlashcard() {
+    if (this.currentFlashcardIndex > 0) {
+      this.currentFlashcardIndex--;
+      this.renderFlashcardViewer();
+    }
+  },
+
+  nextFlashcard() {
+    if (this.currentFlashcardIndex < this.currentFlashcards.length - 1) {
+      this.currentFlashcardIndex++;
+      this.renderFlashcardViewer();
+    }
+  },
+
+  async markFlashcardProgress(cardKey, status) {
+    try {
+      const res = await this.apiFetch('/api/flashcards/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ card_key: cardKey, status: status })
+      });
+      const data = await res.json();
+      if (data.success) {
+        const card = this.currentFlashcards.find(c => c.card_key === cardKey);
+        if (card) card.status = status;
+        this.showToast(status === 'mastered' ? "Card marked as Mastered! 🎉" : "Card queued for review.", 'info');
+        
+        if (this.currentFlashcardIndex < this.currentFlashcards.length - 1) {
+          setTimeout(() => {
+            this.nextFlashcard();
+          }, 300);
+        } else {
+          this.renderFlashcardViewer();
+        }
+      }
+    } catch (err) {
+      console.error("Error updating flashcard:", err);
+    }
+  },
+
+  // Printable Revision Sheet
+  async printHandbookSheet() {
+    const chapterSelect = document.getElementById('handbook-chapter-select');
+    const chapterCode = chapterSelect ? chapterSelect.value : (this.currentHandbookChapter || 'A_DIR');
+
+    try {
+      const res = await this.apiFetch(`/api/handbook?set=${this.currentSet}&chapter=${chapterCode}`);
+      const data = await res.json();
+      if (!data.success || !data.data) {
+        this.showToast("No notes available to print for this chapter.", 'error');
+        return;
+      }
+
+      const c = data.data.content;
+      const chName = (this.chapters.find(ch => ch.code === chapterCode) || {}).name || chapterCode;
+
+      let printContent = `
+        <div class="print-handbook-container">
+          <div style="border-bottom: 2px solid #24211D; padding-bottom: 0.75rem; margin-bottom: 1.5rem;">
+            <div style="font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: #555;">CA Final SPOM · Set ${this.currentSet} · Quick Revision Sheet</div>
+            <h1 style="font-size: 1.6rem; margin: 0.35rem 0; font-family: 'Lora', Georgia, serif;">${chapterCode}: ${chName}</h1>
+            <div style="font-size: 0.85rem; color: #666;">Generated from CA SPOM Testing & Revision Portal • Zero Negative Marking • 50% Cutoff</div>
+          </div>
+
+          ${c.cheat_sheet ? `
+            <div style="margin-bottom: 1.5rem;">
+              <h3 style="font-size: 1.1rem; border-bottom: 1px solid #ccc; padding-bottom: 0.3rem;">Fast-Track Revision Blueprint</h3>
+              <p style="font-size: 0.95rem; line-height: 1.6;">${c.cheat_sheet}</p>
+            </div>
+          ` : ''}
+
+          ${c.limits_table ? `
+            <div style="margin-bottom: 1.5rem;">
+              <h3 style="font-size: 1.1rem; border-bottom: 1px solid #ccc; padding-bottom: 0.3rem;">Statutory Limits, Thresholds & Mandatory Benchmarks</h3>
+              <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem; margin-top: 0.5rem;">
+                <thead>
+                  <tr style="background: #f0ede6; text-align: left;">
+                    <th style="padding: 6px 8px; border: 1px solid #ccc;">Statutory Item / Subject</th>
+                    <th style="padding: 6px 8px; border: 1px solid #ccc;">Limit / Threshold</th>
+                    <th style="padding: 6px 8px; border: 1px solid #ccc;">Context & Condition</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${c.limits_table.map(r => `
+                    <tr>
+                      <td style="padding: 6px 8px; border: 1px solid #ccc; font-weight: 600;">${r.item}</td>
+                      <td style="padding: 6px 8px; border: 1px solid #ccc; font-weight: bold; color: #8B5E3C;">${r.limit}</td>
+                      <td style="padding: 6px 8px; border: 1px solid #ccc;">${r.context}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : ''}
+
+          ${c.formulas ? `
+            <div style="margin-bottom: 1.5rem;">
+              <h3 style="font-size: 1.1rem; border-bottom: 1px solid #ccc; padding-bottom: 0.3rem;">Key Costing Formulas & Standard Models</h3>
+              <div style="margin-top: 0.5rem;">
+                ${c.formulas.map(f => `
+                  <div style="margin-bottom: 0.75rem; padding: 6px 10px; border-left: 3px solid #24211D; background: #fbf9f5;">
+                    <div style="font-weight: bold;">${f.name}</div>
+                    <div style="font-family: monospace; font-size: 0.9rem; margin-top: 2px;">${f.formula}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${c.core_provisions ? `
+            <div style="margin-bottom: 1.5rem;">
+              <h3 style="font-size: 1.1rem; border-bottom: 1px solid #ccc; padding-bottom: 0.3rem;">Core Statutory Provisions</h3>
+              <div style="margin-top: 0.5rem;">
+                ${c.core_provisions.map(p => `
+                  <div style="margin-bottom: 0.75rem;">
+                    <div style="font-weight: 600;">${p.title}</div>
+                    <div style="font-size: 0.9rem; line-height: 1.5; color: #333;">${p.provision}</div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${c.traps ? `
+            <div style="margin-bottom: 1.5rem;">
+              <h3 style="font-size: 1.1rem; border-bottom: 1px solid #ccc; padding-bottom: 0.3rem;">High-Yield Exam Traps & Tricky Exceptions</h3>
+              <ul style="margin-top: 0.5rem; font-size: 0.9rem; line-height: 1.6;">
+                ${c.traps.map(t => `<li>${t.replace(/⚠️/g, '').trim()}</li>`).join('')}
+              </ul>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      const printWin = window.open('', '_blank');
+      if (printWin) {
+        printWin.document.write(`
+          <!DOCTYPE html>
+          <html>
+          <head>
+            <meta charset="utf-8">
+            <title>Revision Sheet - ${chapterCode}</title>
+            <style>
+              body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Georgia, serif; line-height: 1.5; color: #24211D; padding: 25px; margin: 0; background: #fff; }
+              @media print { body { padding: 0; } }
+            </style>
+          </head>
+          <body>
+            ${printContent}
+            <script>window.onload = function() { window.print(); }<\/script>
+          </body>
+          </html>
+        `);
+        printWin.document.close();
+      } else {
+        window.print();
+      }
+    } catch (err) {
+      console.error("Error printing handbook sheet:", err);
+      this.showToast("Could not generate printable notes.", 'error');
     }
   },
 

@@ -525,6 +525,29 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "count": len(content), "data": content})
             return
 
+        # 11b. Interactive Flashcards Deck (with student mastery state)
+        elif path == "/api/flashcards":
+            set_name = query.get('set', [None])[0]
+            chapter_code = query.get('chapter', [None])[0]
+            cards = database.get_flashcards(set_name, chapter_code, user_id=user_id)
+            self.send_json({"success": True, "count": len(cards), "data": cards, "user_id": user_id})
+            return
+
+        # 11c. Instant Limits, Thresholds & Formulas Search
+        elif path == "/api/handbook/search":
+            set_name = query.get('set', [None])[0]
+            q_text = query.get('q', [''])[0].strip()
+            results = database.search_handbook_limits(set_name, q_text)
+            self.send_json({"success": True, "count": len(results), "data": results})
+            return
+
+        # 11d. Exam Readiness Index & Passing Predictor
+        elif path == "/api/readiness":
+            set_name = query.get('set', ['A'])[0].upper()
+            readiness = database.get_exam_readiness(user_id=user_id, set_name=set_name)
+            self.send_json({"success": True, "data": readiness, "user_id": user_id})
+            return
+
         # 12. My Mistakes Book
         elif path == "/api/mistakes":
             set_name = query.get('set', [None])[0]
@@ -1104,6 +1127,21 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": True, "user_id": user_id, "message": "User workspace progress reset successfully."})
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=500)
+            return
+
+        # 10. Flashcard Progress Update (Spaced Repetition Mastery)
+        elif path == "/api/flashcards/progress":
+            try:
+                data = json.loads(body_bytes.decode('utf-8'))
+                card_key = data.get('card_key', '')
+                status = data.get('status', 'learning')
+                if not card_key:
+                    self.send_json({"success": False, "error": "card_key is required"}, status_code=400)
+                    return
+                res = database.update_flashcard_progress(user_id=user_id, card_key=card_key, status=status)
+                self.send_json({"success": True, "data": res, "user_id": user_id})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status_code=400)
             return
 
         self.send_json({"success": False, "error": f"Endpoint not found: {path}"}, status_code=404)
