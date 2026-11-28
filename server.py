@@ -9,6 +9,8 @@ Features:
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 import json
 import urllib.parse
+import urllib.request
+import urllib.error
 import os
 import sys
 import csv
@@ -21,6 +23,7 @@ import seed_data
 import seed_intelligence
 
 PORT = int(os.environ.get('PORT', 8080))
+GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 
@@ -113,10 +116,19 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         user_id = self.get_user_id()
         self._current_user_id = user_id
 
-        # 0b. Current User Identity & Summary
+        # 0b. Auth Configuration & Current User Identity
+        if path == "/api/auth/config":
+            self.send_json({
+                "success": True,
+                "google_enabled": bool(GOOGLE_CLIENT_ID),
+                "google_client_id": GOOGLE_CLIENT_ID
+            })
+            return
+
         if path == "/api/user/me":
             stats = database.get_stats(user_id=user_id)
-            self.send_json({"success": True, "user_id": user_id, "data": stats})
+            profile = database.get_user_profile(user_id)
+            self.send_json({"success": True, "user_id": user_id, "profile": profile, "data": stats})
             return
 
         # 1. Platform Statistics
@@ -1140,6 +1152,82 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     return
                 res = database.update_flashcard_progress(user_id=user_id, card_key=card_key, status=status)
                 self.send_json({"success": True, "data": res, "user_id": user_id})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status_code=400)
+            return
+
+        # 11. Google Sign-In Verification & Multi-Device Workspace Sync
+        elif path == "/api/auth/google":
+            try:
+                data = json.loads(body_bytes.decode('utf-8'))
+                credential = (data.get('credential') or '').strip()
+                guest_user_id = (data.get('guest_user_id') or '').strip()
+                merge_guest = bool(data.get('merge_guest', True))
+
+                if not credential:
+                    self.send_json({"success": False, "error": "Missing Google credential token."}, status_code=400)
+                    return
+
+                verify_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={urllib.parse.quote(credential)}"
+                req = urllib.request.Request(verify_url, method='GET')
+                with urllib.request.urlopen(req, timeout=8) as resp:
+                    token_info = json.loads(resp.read().decode('utf-8'))
+
+                if GOOGLE_CLIENT_ID and token_info.get('aud') != GOOGLE_CLIENT_ID:
+                    self.send_json({"success": False, "error": "Google token audience mismatch."}, status_code=403)
+                    return
+
+                google_sub = token_info.get('sub')
+                if not google_sub:
+                    self.send_json({"success": False, "error": "Invalid Google ID token."}, status_code=401)
+                    return
+
+                profile = database.upsert_google_user(
+                    google_sub=google_sub,
+                    email=token_info.get('email', ''),
+                    name=token_info.get('name') or token_info.get('email', 'Google User'),
+                    picture=token_info.get('picture', '')
+                )
+                target_uid = profile['user_id']
+
+                merged = False
+                if merge_guest and guest_user_id and guest_user_id != target_uid and not guest_user_id.startswith('g_'):
+                    merged = database.migrate_guest_progress(guest_user_id, target_uid)
+
+                self._current_user_id = target_uid
+                self.send_json({
+                    "success": True,
+                    "user": profile,
+                    "user_id": target_uid,
+                    "merged": merged
+                }, user_id=target_uid)
+            except urllib.error.HTTPError:
+                self.send_json({"success": False, "error": "Google token verification failed or expired."}, status_code=401)
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status_code=500)
+            return
+
+        # 12. Guest Login / Restore Guest Sync ID
+        elif path == "/api/auth/guest":
+            try:
+                data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+                sync_id = ''.join(c for c in (data.get('sync_id') or '').strip() if c.isalnum() or c in '-_')[:64]
+                if not sync_id:
+                    rand_part = ''.join(random.choices('abcdefghijklmnopqrstuvwxyz0123456789', k=7))
+                    ts_part = hex(int(datetime.now().timestamp()))[2:]
+                    sync_id = f"spom_u_{rand_part}{ts_part}"
+
+                if sync_id.startswith('g_'):
+                    self.send_json({"success": False, "error": "Cannot sign into a Google workspace via Guest Sync ID. Use Sign in with Google."}, status_code=403)
+                    return
+
+                profile = database.upsert_guest_user(sync_id, name="Guest Student")
+                self._current_user_id = sync_id
+                self.send_json({
+                    "success": True,
+                    "user": profile,
+                    "user_id": sync_id
+                }, user_id=sync_id)
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
             return

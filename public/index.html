@@ -10,7 +10,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=3.5">
+  <link rel="stylesheet" href="styles.css?v=3.6">
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
 
@@ -50,9 +51,10 @@
       </ul>
 
       <div class="nav-right-actions">
-        <button class="user-workspace-pill" id="workspace-pill" onclick="app.openWorkspaceModal()" title="Private Workspace & Cloud Sync Status">
-          <span class="user-status-dot"></span>
-          <span class="user-id-text" id="user-id-display">Workspace</span>
+        <button class="user-workspace-pill" id="workspace-pill" onclick="app.openWorkspaceModal()" title="Account, Google Sign-In & Multi-Device Sync">
+          <img id="nav-user-avatar" class="nav-user-avatar" src="" alt="" style="display: none;">
+          <span class="user-status-dot" id="nav-user-dot"></span>
+          <span class="user-id-text" id="user-id-display">Guest</span>
         </button>
         <button class="btn-icon" id="theme-toggle" title="Toggle Theme" onclick="app.toggleTheme()" aria-label="Toggle Theme">
           <span id="theme-icon">☀️</span>
@@ -490,22 +492,22 @@
               </div>
             </div>
 
-            <div style="background: var(--bg-elevated); padding: 1.25rem 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1.25rem;">
-              <div style="display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;">
-                <div>
-                  <label for="cohort-chapter-select" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); display: block; margin-bottom: 0.35rem;">
+            <div class="cohort-filter-bar">
+              <div class="cohort-filter-controls">
+                <div class="cohort-filter-field">
+                  <label for="cohort-chapter-select" class="cohort-filter-label">
                     Filter by Chapter
                   </label>
-                  <select id="cohort-chapter-select" class="form-input" style="padding: 0.4rem 0.75rem; font-size: 0.85rem; width: auto; min-width: 200px; background: var(--bg-surface);" onchange="app.onCohortChapterChange()">
+                  <select id="cohort-chapter-select" class="form-input cohort-filter-select" onchange="app.onCohortChapterChange()">
                     <option value="all">All Chapters in Cohort</option>
                   </select>
                 </div>
-                <div style="width: 1px; height: 32px; background: var(--border-subtle);"></div>
-                <div>
-                  <label for="cohort-count-select" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); display: block; margin-bottom: 0.35rem;">
+                <div class="cohort-filter-divider"></div>
+                <div class="cohort-filter-field">
+                  <label for="cohort-count-select" class="cohort-filter-label">
                     Questions Count
                   </label>
-                  <select id="cohort-count-select" class="form-input" style="padding: 0.4rem 0.75rem; font-size: 0.85rem; width: auto; background: var(--bg-surface);">
+                  <select id="cohort-count-select" class="form-input cohort-filter-select">
                     <option value="10" selected>10 Questions (Sprint)</option>
                     <option value="20">20 Questions</option>
                     <option value="35">35 Questions</option>
@@ -515,7 +517,7 @@
                 </div>
               </div>
 
-              <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+              <div class="cohort-filter-actions">
                 <button type="button" class="btn btn-outline btn-sm" onclick="app.launchCohortMock()" id="btn-cohort-mock" title="Launch exam simulation with timer and score evaluation">
                   Timed CBT Mock
                 </button>
@@ -1393,49 +1395,94 @@
     </div>
   </div>
 
-  <!-- Workspace & Local Cache Sync Modal -->
+  <!-- Account, Google Sign-In & Guest Sync Modal -->
   <div class="modal-overlay" id="workspace-modal">
-    <div class="modal-content" style="max-width: 480px;">
+    <div class="modal-content" style="max-width: 500px;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.75rem;">
         <div style="display: flex; align-items: center; gap: 0.5rem;">
           <span style="font-size: 1.25rem;">👤</span>
-          <h3 class="modal-title" style="margin: 0; font-size: 1.15rem;">Personal Workspace & Cloud Sync</h3>
+          <h3 class="modal-title" style="margin: 0; font-size: 1.15rem;">Account &amp; Multi-Device Sync</h3>
         </div>
         <button class="btn-icon" onclick="app.closeWorkspaceModal()" title="Close" style="font-size: 1.25rem; line-height: 1;">&times;</button>
       </div>
 
       <div class="modal-body" style="margin-bottom: 1rem;">
-        <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1rem; line-height: 1.5;">
-          You are using an <strong>isolated personal workspace</strong>. Your Question Bank coverage, mock attempts, bookmarks, and Mistakes Book are private to you and seamlessly synced between your browser and the Render cloud database.
-        </p>
+        <!-- Active Profile Summary -->
+        <div class="account-status-card" id="account-status-card">
+          <div style="display: flex; align-items: center; gap: 0.75rem; min-width: 0;">
+            <img id="modal-user-avatar" class="account-avatar" src="" alt="" style="display: none;">
+            <div id="modal-user-fallback-avatar" class="account-avatar-placeholder">G</div>
+            <div style="min-width: 0;">
+              <div style="font-weight: 700; font-size: 0.95rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="modal-user-name">Guest Student</div>
+              <div style="font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="modal-user-email">Guest Mode · Local &amp; Cloud Sync ID</div>
+            </div>
+          </div>
+          <span class="badge primary" id="modal-auth-badge" style="font-size: 0.7rem; flex-shrink: 0;">Guest</span>
+        </div>
 
+        <!-- Google Sign-In Section (Shown when in Guest Mode) -->
+        <div id="google-signin-section" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.9rem 1rem; margin-bottom: 1rem;">
+          <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.3rem;">
+            Sign in with Google for Seamless Multi-Device Sync
+          </div>
+          <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.75rem; line-height: 1.45;">
+            Save your mocks, Mistakes Book, bookmarks, and readiness score to your Google account and resume from any phone or laptop.
+          </p>
+
+          <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; color: var(--text-main); margin-bottom: 0.75rem; cursor: pointer;">
+            <input type="checkbox" id="merge-guest-checkbox" checked>
+            <span>Merge my current guest progress into my Google account</span>
+          </label>
+
+          <div id="google-btn-container" style="display: flex; justify-content: center; min-height: 40px;"></div>
+          <div id="google-not-configured-box" style="display: none;">
+            <button type="button" class="google-fallback-btn" onclick="app.showGoogleSetupInfo()">
+              <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+              <span>Sign in with Google</span>
+            </button>
+            <p id="google-setup-hint" style="display: none; font-size: 0.74rem; color: var(--text-muted); margin-top: 0.5rem; line-height: 1.4;">
+              To enable Google Sign-In on this server, set the <code>GOOGLE_CLIENT_ID</code> environment variable (Google Cloud OAuth Web Client ID) and restart the server. Meanwhile, you can use your Guest Sync ID below across any device!
+            </p>
+          </div>
+        </div>
+
+        <!-- Google Signed-In Actions (Shown when signed in with Google) -->
+        <div id="google-signedin-actions" style="display: none; margin-bottom: 1rem;">
+          <button type="button" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: center;" onclick="app.signOutToGuest()">
+            Sign Out (Switch to Guest Mode)
+          </button>
+        </div>
+
+        <!-- Guest Login & Cross-Device Sync ID -->
         <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.85rem 1rem; margin-bottom: 1rem;">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-            <span style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.05em; font-weight: 600;">Workspace Identifier</span>
-            <span class="badge primary" style="font-size: 0.7rem;">Private & Synced</span>
+            <span style="font-size: 0.75rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.05em; font-weight: 600;">Active Sync / Workspace ID</span>
+            <button type="button" class="btn btn-secondary btn-sm" style="padding: 0.15rem 0.5rem; font-size: 0.72rem;" onclick="app.copyWorkspaceId()">Copy ID</button>
           </div>
-          <div style="font-family: monospace; font-size: 0.85rem; color: var(--text-main); word-break: break-all; background: var(--bg-elevated); padding: 0.4rem 0.6rem; border-radius: 4px;" id="workspace-id-full">
+          <div style="font-family: monospace; font-size: 0.82rem; color: var(--text-main); word-break: break-all; background: var(--bg-elevated); padding: 0.45rem 0.6rem; border-radius: 4px; margin-bottom: 0.65rem;" id="workspace-id-full">
             spom_u_...
           </div>
+
+          <div id="guest-sync-restore-box">
+            <label for="guest-sync-input" style="font-size: 0.74rem; color: var(--text-muted); display: block; margin-bottom: 0.35rem;">
+              Restore Guest Progress from Another Device (paste Sync ID):
+            </label>
+            <div class="sync-input-row">
+              <input type="text" id="guest-sync-input" class="form-input" placeholder="e.g. spom_u_abc123..." style="font-family: monospace; font-size: 0.8rem; padding: 0.4rem 0.6rem;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="app.switchGuestSyncId()">Restore</button>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" style="margin-top: 0.5rem; width: 100%; justify-content: center; font-size: 0.76rem;" onclick="app.startNewGuestSession()">
+              Continue as New Guest
+            </button>
+          </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1.25rem;">
-          <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.75rem; text-align: center;">
-            <div style="font-size: 0.75rem; color: var(--text-dim); margin-bottom: 0.25rem;">Browser Cache</div>
-            <div style="font-weight: 600; font-size: 0.85rem; color: var(--text-main);">Local-First (Fast Load)</div>
-          </div>
-          <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.75rem; text-align: center;">
-            <div style="font-size: 0.75rem; color: var(--text-dim); margin-bottom: 0.25rem;">Cloud Database</div>
-            <div style="font-weight: 600; font-size: 0.85rem; color: var(--text-main);">Render SQLite (Isolated)</div>
-          </div>
-        </div>
-
-        <div style="border-top: 1px solid var(--border-subtle); padding-top: 1rem;">
-          <h4 style="font-size: 0.88rem; font-weight: 600; margin-bottom: 0.35rem; color: var(--text-main);">Reset Personal Workspace</h4>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.85rem; line-height: 1.45;">
-            Want a completely fresh start? This will reset all your mock attempts, Mistakes Book records, and question coverage without affecting other students.
+        <div style="border-top: 1px solid var(--border-subtle); padding-top: 0.85rem;">
+          <h4 style="font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; color: var(--text-main);">Reset Current Progress</h4>
+          <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.65rem; line-height: 1.4;">
+            Clear mock attempts, Mistakes Book, bookmarks, and flashcards for this workspace only.
           </p>
-          <button class="btn btn-secondary" style="border-color: rgba(220, 53, 69, 0.4); color: #dc3545; width: 100%; font-size: 0.85rem; justify-content: center;" onclick="app.resetUserWorkspace()">
+          <button class="btn btn-secondary" style="border-color: rgba(220, 53, 69, 0.4); color: #dc3545; width: 100%; font-size: 0.82rem; justify-content: center;" onclick="app.resetUserWorkspace()">
             🗑️ Reset My Workspace Progress
           </button>
         </div>

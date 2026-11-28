@@ -164,18 +164,285 @@ const app = {
     });
   },
 
+  setActiveUserId(uid) {
+    if (!uid) return;
+    try {
+      localStorage.setItem('spom_uid', uid);
+    } catch (e) {}
+    try {
+      document.cookie = `spom_uid=${uid}; Path=/; Max-Age=315360000; SameSite=Lax`;
+    } catch (e) {}
+  },
+
   updateWorkspaceUI() {
     const uid = this.getUserId();
+    const profile = this.userProfile || {
+      user_id: uid,
+      auth_type: uid.startsWith('g_') ? 'google' : 'guest',
+      name: uid.startsWith('g_') ? 'Google User' : 'Guest Student',
+      email: null,
+      picture: null
+    };
+    const isGoogle = profile.auth_type === 'google';
+
+    // Top navbar pill
     const dispEl = document.getElementById('user-id-display');
+    const navAvatar = document.getElementById('nav-user-avatar');
+    const navDot = document.getElementById('nav-user-dot');
+    if (dispEl) {
+      if (isGoogle && profile.name) {
+        dispEl.textContent = profile.name.split(' ')[0];
+      } else {
+        dispEl.textContent = 'Guest';
+      }
+    }
+    if (navAvatar && navDot) {
+      if (isGoogle && profile.picture) {
+        navAvatar.src = profile.picture;
+        navAvatar.style.display = 'inline-block';
+        navDot.style.display = 'none';
+      } else {
+        navAvatar.style.display = 'none';
+        navDot.style.display = 'inline-block';
+      }
+    }
+
+    // Modal fields
     const fullEl = document.getElementById('workspace-id-full');
-    if (dispEl) dispEl.textContent = 'Workspace';
     if (fullEl) fullEl.textContent = uid;
+
+    const mName = document.getElementById('modal-user-name');
+    const mEmail = document.getElementById('modal-user-email');
+    const mBadge = document.getElementById('modal-auth-badge');
+    const mAvatar = document.getElementById('modal-user-avatar');
+    const mFallback = document.getElementById('modal-user-fallback-avatar');
+    const googleSection = document.getElementById('google-signin-section');
+    const signedInActions = document.getElementById('google-signedin-actions');
+    const guestRestoreBox = document.getElementById('guest-sync-restore-box');
+
+    if (mName) mName.textContent = profile.name || (isGoogle ? 'Google User' : 'Guest Student');
+    if (mEmail) {
+      mEmail.textContent = isGoogle
+        ? (profile.email || 'Synced across all your devices')
+        : 'Guest Mode · Use Sync ID below on other devices';
+    }
+    if (mBadge) {
+      mBadge.textContent = isGoogle ? 'Google Synced' : 'Guest';
+      mBadge.className = isGoogle ? 'badge success' : 'badge primary';
+    }
+    if (mAvatar && mFallback) {
+      if (isGoogle && profile.picture) {
+        mAvatar.src = profile.picture;
+        mAvatar.style.display = 'block';
+        mFallback.style.display = 'none';
+      } else {
+        mAvatar.style.display = 'none';
+        mFallback.style.display = 'flex';
+        mFallback.textContent = (profile.name || 'G').charAt(0).toUpperCase();
+      }
+    }
+
+    if (googleSection) googleSection.style.display = isGoogle ? 'none' : 'block';
+    if (signedInActions) signedInActions.style.display = isGoogle ? 'block' : 'none';
+    if (guestRestoreBox) guestRestoreBox.style.display = isGoogle ? 'none' : 'block';
+  },
+
+  async initAuth() {
+    try {
+      const [cfgRes, meRes] = await Promise.all([
+        this.apiFetch('/api/auth/config'),
+        this.apiFetch('/api/user/me')
+      ]);
+      const cfg = await cfgRes.json();
+      const me = await meRes.json();
+      if (cfg.success) {
+        this.authConfig = cfg;
+      }
+      if (me.success && me.profile) {
+        this.userProfile = me.profile;
+      }
+    } catch (e) {
+      console.warn("Auth config fetch fallback:", e);
+    }
+    this.updateWorkspaceUI();
+    this.renderGoogleSignInButton();
+  },
+
+  renderGoogleSignInButton() {
+    const container = document.getElementById('google-btn-container');
+    const fallbackBox = document.getElementById('google-not-configured-box');
+    if (!container || !fallbackBox) return;
+
+    const cfg = this.authConfig;
+    if (cfg && cfg.google_enabled && cfg.google_client_id && window.google && window.google.accounts && window.google.accounts.id) {
+      fallbackBox.style.display = 'none';
+      container.style.display = 'flex';
+      container.innerHTML = '';
+      window.google.accounts.id.initialize({
+        client_id: cfg.google_client_id,
+        callback: (resp) => this.handleGoogleCredentialResponse(resp)
+      });
+      window.google.accounts.id.renderButton(container, {
+        theme: 'outline',
+        size: 'large',
+        width: 280,
+        text: 'signin_with',
+        shape: 'rectangular'
+      });
+    } else {
+      container.style.display = 'none';
+      fallbackBox.style.display = 'block';
+    }
+  },
+
+  showGoogleSetupInfo() {
+    const hint = document.getElementById('google-setup-hint');
+    if (hint) {
+      hint.style.display = hint.style.display === 'none' ? 'block' : 'none';
+    }
+    this.showToast("Google OAuth Client ID is not configured on this server yet. Use Guest Sync ID below for cross-device sync.", 'info');
+  },
+
+  async handleGoogleCredentialResponse(response) {
+    if (!response || !response.credential) return;
+    const currentGuestId = this.getUserId();
+    const mergeEl = document.getElementById('merge-guest-checkbox');
+    const mergeGuest = mergeEl ? mergeEl.checked : true;
+
+    try {
+      this.showToast("Signing in with Google...", 'info');
+      const res = await this.apiFetch('/api/auth/google', {
+        method: 'POST',
+        body: {
+          credential: response.credential,
+          guest_user_id: currentGuestId,
+          merge_guest: mergeGuest
+        }
+      });
+      const data = await res.json();
+      if (data.success && data.user_id) {
+        this.setActiveUserId(data.user_id);
+        this.userProfile = data.user;
+        this.updateWorkspaceUI();
+        await this.refreshAllUserData();
+        this.closeWorkspaceModal();
+        this.showToast(
+          data.merged
+            ? `Signed in as ${data.user.name || 'Google User'} — guest progress merged!`
+            : `Signed in as ${data.user.name || 'Google User'}`,
+          'success'
+        );
+      } else {
+        this.showToast(data.error || "Google Sign-In failed", 'error');
+      }
+    } catch (err) {
+      console.error("Google Sign-In error:", err);
+      this.showToast("Network error during Google Sign-In", 'error');
+    }
+  },
+
+  async signOutToGuest() {
+    try {
+      if (window.google && window.google.accounts && window.google.accounts.id) {
+        window.google.accounts.id.disableAutoSelect();
+      }
+      const res = await this.apiFetch('/api/auth/guest', { method: 'POST', body: {} });
+      const data = await res.json();
+      if (data.success && data.user_id) {
+        this.setActiveUserId(data.user_id);
+        this.userProfile = data.user;
+        this.updateWorkspaceUI();
+        this.renderGoogleSignInButton();
+        await this.refreshAllUserData();
+        this.showToast("Signed out to Guest Mode", 'info');
+      }
+    } catch (err) {
+      console.error("Sign out error:", err);
+      this.showToast("Failed to sign out", 'error');
+    }
+  },
+
+  async switchGuestSyncId() {
+    const input = document.getElementById('guest-sync-input');
+    const syncId = (input ? input.value : '').trim();
+    if (!syncId || syncId.length < 4) {
+      this.showToast("Please enter a valid Guest Sync ID", 'warning');
+      return;
+    }
+    try {
+      const res = await this.apiFetch('/api/auth/guest', {
+        method: 'POST',
+        body: { sync_id: syncId }
+      });
+      const data = await res.json();
+      if (data.success && data.user_id) {
+        this.setActiveUserId(data.user_id);
+        this.userProfile = data.user;
+        if (input) input.value = '';
+        this.updateWorkspaceUI();
+        await this.refreshAllUserData();
+        this.closeWorkspaceModal();
+        this.showToast("Guest workspace restored! Progress synced.", 'success');
+      } else {
+        this.showToast(data.error || "Could not restore Guest Sync ID", 'error');
+      }
+    } catch (err) {
+      console.error("Guest restore error:", err);
+      this.showToast("Network error restoring Guest Sync ID", 'error');
+    }
+  },
+
+  async startNewGuestSession() {
+    if (!confirm("Start a brand new Guest session? Your previous Guest Sync ID can still be restored later if you copied it.")) {
+      return;
+    }
+    try {
+      const res = await this.apiFetch('/api/auth/guest', { method: 'POST', body: {} });
+      const data = await res.json();
+      if (data.success && data.user_id) {
+        this.setActiveUserId(data.user_id);
+        this.userProfile = data.user;
+        this.updateWorkspaceUI();
+        await this.refreshAllUserData();
+        this.showToast("Started a fresh Guest workspace", 'success');
+      }
+    } catch (err) {
+      console.error(err);
+      this.showToast("Failed to create new guest session", 'error');
+    }
+  },
+
+  copyWorkspaceId() {
+    const uid = this.getUserId();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(uid).then(() => {
+        this.showToast("Sync ID copied to clipboard", 'success');
+      }).catch(() => {
+        this.showToast(`Sync ID: ${uid}`, 'info');
+      });
+    } else {
+      this.showToast(`Sync ID: ${uid}`, 'info');
+    }
+  },
+
+  async refreshAllUserData() {
+    await Promise.all([
+      this.fetchQuestionBankCoverage(),
+      this.fetchStats(),
+      this.fetchReadiness(),
+      this.fetchBookmarks(),
+      this.fetchMistakes ? this.fetchMistakes() : Promise.resolve()
+    ]);
+    if (this.activeTab === 'mistakes') {
+      this.filterMistakes(this.currentMistakeFilter);
+    }
   },
 
   openWorkspaceModal() {
     const modal = document.getElementById('workspace-modal');
     if (modal) {
       this.updateWorkspaceUI();
+      this.renderGoogleSignInButton();
       modal.classList.add('active');
     }
   },
@@ -221,7 +488,7 @@ const app = {
   async init() {
     this.initTheme();
     this.initKeyboardShortcuts();
-    this.updateWorkspaceUI();
+    await this.initAuth();
     await this.switchSet('A', false);
     await this.renderChapterSelectionGrid();
     await this.fetchQuestionBankCoverage();

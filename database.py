@@ -242,6 +242,20 @@ def init_db():
     )
     """)
 
+    # 11. User Accounts & Multi-Device Sync (Google Sign-In + Guest Profiles)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        user_id TEXT PRIMARY KEY,
+        auth_type TEXT NOT NULL DEFAULT 'guest',
+        google_sub TEXT UNIQUE,
+        email TEXT,
+        name TEXT,
+        picture TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_login_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
     # Multi-User Migration: Ensure user_id column and constraints exist on all user-scoped tables
     cursor.execute("PRAGMA table_info(attempts)")
     attempt_cols = {row['name'] for row in cursor.fetchall()}
@@ -1450,7 +1464,7 @@ def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=
     return rows
 
 def reset_user_progress(user_id, allow_default=False):
-    """Safely reset individual user's mock attempts, bookmarks, and mistakes without affecting other users"""
+    """Safely reset individual user's mock attempts, bookmarks, mistakes, and flashcards without affecting other users"""
     if not user_id:
         return False
     if user_id == 'default' and not allow_default:
@@ -1461,9 +1475,137 @@ def reset_user_progress(user_id, allow_default=False):
     cursor.execute("DELETE FROM mistakes_book WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM question_progress WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM bookmarks WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM flashcard_progress WHERE user_id = ?", (user_id,))
     conn.commit()
     conn.close()
 
+    return True
+
+
+# =========================================================================
+# USER ACCOUNTS, GOOGLE SIGN-IN & GUEST WORKSPACE MIGRATION
+# =========================================================================
+
+def upsert_google_user(google_sub, email="", name="", picture=""):
+    """Create or update a Google-authenticated user profile and return it."""
+    clean_sub = ''.join(c for c in str(google_sub) if c.isalnum() or c in '-_')[:58]
+    user_id = f"g_{clean_sub}"
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT INTO users (user_id, auth_type, google_sub, email, name, picture, last_login_at)
+    VALUES (?, 'google', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id) DO UPDATE SET
+        auth_type = 'google',
+        email = excluded.email,
+        name = excluded.name,
+        picture = excluded.picture,
+        last_login_at = CURRENT_TIMESTAMP
+    """, (user_id, clean_sub, email, name, picture))
+    conn.commit()
+    cursor.execute("SELECT user_id, auth_type, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else {
+        "user_id": user_id, "auth_type": "google", "email": email, "name": name, "picture": picture
+    }
+
+
+def upsert_guest_user(user_id, name="Guest Student"):
+    """Ensure a guest profile row exists and return it."""
+    if not user_id or user_id == 'default':
+        return {"user_id": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None}
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT INTO users (user_id, auth_type, name, last_login_at)
+    VALUES (?, 'guest', ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id) DO UPDATE SET
+        last_login_at = CURRENT_TIMESTAMP
+    """, (user_id, name))
+    conn.commit()
+    cursor.execute("SELECT user_id, auth_type, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else {
+        "user_id": user_id, "auth_type": "guest", "email": None, "name": name, "picture": None
+    }
+
+
+def get_user_profile(user_id):
+    """Fetch user profile for either Google or Guest session."""
+    if not user_id or user_id == 'default':
+        return {"user_id": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None}
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT user_id, auth_type, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if row:
+        return dict(row)
+    return {
+        "user_id": user_id,
+        "auth_type": "google" if user_id.startswith("g_") else "guest",
+        "email": None,
+        "name": "Google User" if user_id.startswith("g_") else "Guest Student",
+        "picture": None
+    }
+
+
+def migrate_guest_progress(from_user_id, to_user_id):
+    """Merge guest workspace progress into an authenticated user account without losing existing target progress."""
+    if not from_user_id or not to_user_id or from_user_id == to_user_id or from_user_id == 'default':
+        return False
+    # Never allow migrating FROM a Google account into another account automatically
+    if from_user_id.startswith("g_"):
+        return False
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+
+    # 1. Attempts: move all attempts
+    cursor.execute("UPDATE attempts SET user_id = ? WHERE user_id = ?", (to_user_id, from_user_id))
+
+    # 2. Bookmarks: insert non-conflicting
+    cursor.execute("""
+    INSERT OR IGNORE INTO bookmarks (user_id, mcq_id, notes, created_at)
+    SELECT ?, mcq_id, notes, created_at FROM bookmarks WHERE user_id = ?
+    """, (to_user_id, from_user_id))
+    cursor.execute("DELETE FROM bookmarks WHERE user_id = ?", (from_user_id,))
+
+    # 3. Mistakes Book: merge counts cleanly
+    cursor.execute("""
+    INSERT INTO mistakes_book (user_id, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status, notes)
+    SELECT ?, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status, notes
+    FROM mistakes_book WHERE user_id = ?
+    ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+        incorrect_count = mistakes_book.incorrect_count + excluded.incorrect_count,
+        last_attempted_at = MAX(mistakes_book.last_attempted_at, excluded.last_attempted_at)
+    """, (to_user_id, from_user_id))
+    cursor.execute("DELETE FROM mistakes_book WHERE user_id = ?", (from_user_id,))
+
+    # 4. Question Progress: merge counts
+    cursor.execute("""
+    INSERT INTO question_progress (user_id, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at)
+    SELECT ?, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at
+    FROM question_progress WHERE user_id = ?
+    ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+        attempt_count = question_progress.attempt_count + excluded.attempt_count,
+        correct_count = question_progress.correct_count + excluded.correct_count,
+        incorrect_count = question_progress.incorrect_count + excluded.incorrect_count,
+        last_attempted_at = MAX(question_progress.last_attempted_at, excluded.last_attempted_at)
+    """, (to_user_id, from_user_id))
+    cursor.execute("DELETE FROM question_progress WHERE user_id = ?", (from_user_id,))
+
+    # 5. Flashcard Progress: insert non-conflicting
+    cursor.execute("""
+    INSERT OR IGNORE INTO flashcard_progress (user_id, card_key, status, updated_at)
+    SELECT ?, card_key, status, updated_at FROM flashcard_progress WHERE user_id = ?
+    """, (to_user_id, from_user_id))
+    cursor.execute("DELETE FROM flashcard_progress WHERE user_id = ?", (from_user_id,))
+
+    conn.commit()
+    conn.close()
     return True
 
 
