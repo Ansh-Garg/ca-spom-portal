@@ -979,7 +979,7 @@ const app = {
                 <span class="flashcard-hint">Click card to reveal answer ⟲</span>
               </div>
               <div class="flashcard-content">
-                <p class="flashcard-text">${card.front}</p>
+                <p class="flashcard-text">${this.formatMCQText(card.front)}</p>
               </div>
               <div class="flashcard-footer-tip">
                 <span>Tap or Click anywhere on the card to flip</span>
@@ -993,7 +993,7 @@ const app = {
                 <span class="flashcard-hint">Answer Revealed</span>
               </div>
               <div class="flashcard-content">
-                <p class="flashcard-text" style="font-weight: 500;">${card.back}</p>
+                <p class="flashcard-text" style="font-weight: 500;">${this.formatMCQText(card.back)}</p>
               </div>
               <div class="flashcard-footer-tip">
                 <span>Assess your recall confidence below</span>
@@ -1815,14 +1815,14 @@ const app = {
     if (pCaseBox) {
       if (q.is_case_study && q.case_scenario) {
         pCaseBox.style.display = 'block';
-        if (pCaseText) pCaseText.textContent = q.case_scenario;
+        if (pCaseText) pCaseText.innerHTML = this.formatMCQText(q.case_scenario);
       } else {
         pCaseBox.style.display = 'none';
       }
     }
 
     const qText = document.getElementById('practice-q-text');
-    if (qText) qText.textContent = q.question;
+    if (qText) qText.innerHTML = this.formatMCQText(q.question);
 
     const starBtn = document.getElementById('practice-star-btn');
     if (starBtn) {
@@ -1842,7 +1842,7 @@ const app = {
       optsContainer.innerHTML = opts.map(o => `
         <div class="option-item" id="p-opt-${o.k}" onclick="app.selectPracticeOption('${o.k}')">
           <div class="option-letter">${o.k}</div>
-          <div class="option-label">${o.text}</div>
+          <div class="option-label">${this.formatMCQText(o.text)}</div>
         </div>
       `).join('');
     }
@@ -1958,7 +1958,7 @@ const app = {
       resultPill.textContent = `Incorrect (Selected Option ${this.practiceState.selectedOption})`;
     }
 
-    document.getElementById('practice-explanation-text').textContent = q.explanation || '';
+    document.getElementById('practice-explanation-text').innerHTML = this.formatMCQText(q.explanation);
 
     // Build Option-by-Option Breakdown
     const breakdownContainer = document.getElementById('practice-options-breakdown');
@@ -1974,7 +1974,7 @@ const app = {
       if (r.k === correctKey) {
         breakdownHtml += `<div class="option-why-box correct-reason"><strong>Option ${r.k} [Correct]:</strong> Conforms to the statutory requirement / standard.</div>`;
       } else if (r.why) {
-        breakdownHtml += `<div class="option-why-box incorrect-reason"><strong>Option ${r.k} [Incorrect]:</strong> ${r.why}</div>`;
+        breakdownHtml += `<div class="option-why-box incorrect-reason"><strong>Option ${r.k} [Incorrect]:</strong> ${this.formatMCQText(r.why)}</div>`;
       }
     });
 
@@ -1984,7 +1984,7 @@ const app = {
     if (secRefEl) secRefEl.textContent = q.section_ref ? `Section / Standard: ${q.section_ref}` : '';
 
     const trapEl = document.getElementById('practice-exam-tip');
-    if (trapEl) trapEl.innerHTML = `<span>Exam Trap: ${q.exam_tip || 'Remember this core rule.'}</span>`;
+    if (trapEl) trapEl.innerHTML = `<span>Exam Trap: ${this.formatMCQText(q.exam_tip) || 'Remember this core rule.'}</span>`;
 
     if (feedbackPanel) feedbackPanel.style.display = 'block';
 
@@ -2135,7 +2135,7 @@ const app = {
             <button class="btn btn-secondary btn-sm" onclick="app.toggleBookmark(${q.id})">Remove Star</button>
           </div>
 
-          <h4 style="font-size: 1rem; line-height: 1.6; margin-bottom: 1rem; font-weight: 600;">${idx + 1}. ${q.question}</h4>
+          <h4 style="font-size: 1rem; line-height: 1.6; margin-bottom: 1rem; font-weight: 600;">${idx + 1}. ${this.formatMCQText(q.question)}</h4>
 
           <div class="options-container" style="margin-bottom: 1rem;">
             ${[
@@ -2146,7 +2146,7 @@ const app = {
             ].map(o => `
               <div class="option-item ${o.k === q.correct_option ? 'review-correct' : 'review-neutral'}">
                 <div class="option-letter">${o.k}</div>
-                <div class="option-label">${o.text}</div>
+                <div class="option-label">${this.formatMCQText(o.text)}</div>
                 ${o.k === q.correct_option ? '<span class="badge success" style="margin-left: auto;">Correct Option</span>' : ''}
               </div>
             `).join('')}
@@ -2154,7 +2154,7 @@ const app = {
 
           <div class="explanation-box" style="margin-top: 0.5rem;">
             <h6>Legal Authority & Explanation</h6>
-            <p style="font-size: 0.9rem; line-height: 1.6; color: var(--text-main);">${q.explanation || ''}</p>
+            <p style="font-size: 0.9rem; line-height: 1.6; color: var(--text-main);">${this.formatMCQText(q.explanation)}</p>
             ${q.section_ref ? `<div style="font-size: 0.82rem; color: var(--accent-gold); margin-top: 0.35rem;">Section / Standard: ${q.section_ref}</div>` : ''}
           </div>
         </div>
@@ -2218,7 +2218,7 @@ const app = {
             </div>
           </div>
 
-          <h4 style="font-size: 1rem; line-height: 1.6; margin-bottom: 0.75rem; font-weight: 600;">${m.question}</h4>
+          <h4 style="font-size: 1rem; line-height: 1.6; margin-bottom: 0.75rem; font-weight: 600;">${this.formatMCQText(m.question)}</h4>
 
           <div style="display: flex; gap: 0.75rem; font-size: 0.85rem; margin-bottom: 0.75rem; flex-wrap: wrap;">
             <div style="background: var(--danger-bg); padding: 0.35rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(158, 67, 67, 0.2);">
@@ -2231,9 +2231,9 @@ const app = {
 
           <div class="explanation-box" style="margin-top: 0.5rem;">
             <h6>Legal Authority & Explanation</h6>
-            <p style="font-size: 0.9rem; line-height: 1.6; color: var(--text-main);">${m.explanation || ''}</p>
+            <p style="font-size: 0.9rem; line-height: 1.6; color: var(--text-main);">${this.formatMCQText(m.explanation)}</p>
             ${m.section_ref ? `<div style="font-size: 0.85rem; color: var(--accent-gold); font-weight: 600; margin-top: 0.25rem;">Section / Standard: ${m.section_ref}</div>` : ''}
-            ${m.exam_tip ? `<div class="exam-trap-box" style="margin-top: 0.5rem;"><span>Trap Alert: ${m.exam_tip}</span></div>` : ''}
+            ${m.exam_tip ? `<div class="exam-trap-box" style="margin-top: 0.5rem;"><span>Trap Alert: ${this.formatMCQText(m.exam_tip)}</span></div>` : ''}
           </div>
         </div>
       `;
@@ -2409,14 +2409,14 @@ const app = {
     if (caseBox) {
       if (q.is_case_study && q.case_scenario) {
         caseBox.style.display = 'block';
-        if (caseText) caseText.textContent = q.case_scenario;
+        if (caseText) caseText.innerHTML = this.formatMCQText(q.case_scenario);
       } else {
         caseBox.style.display = 'none';
       }
     }
 
     const qText = document.getElementById('curr-q-text');
-    if (qText) qText.textContent = q.question;
+    if (qText) qText.innerHTML = this.formatMCQText(q.question);
 
     // Render Options
     const userSelected = this.mockExam.userResponses[q.id] || null;
@@ -2432,7 +2432,7 @@ const app = {
       container.innerHTML = opts.map(o => `
         <div class="option-item ${userSelected === o.k ? 'selected' : ''}" id="mock-opt-${o.k}" onclick="app.selectMockOption('${o.k}')">
           <div class="option-letter">${o.k}</div>
-          <div class="option-label">${o.text}</div>
+          <div class="option-label">${this.formatMCQText(o.text)}</div>
         </div>
       `).join('');
     }
@@ -2884,7 +2884,7 @@ const app = {
         return `
           <div class="option-item ${optClass}">
             <div class="option-letter">${o.k}</div>
-            <div class="option-label">${o.text}</div>
+            <div class="option-label">${this.formatMCQText(o.text)}</div>
             ${badgeHtml}
           </div>
         `;
@@ -2902,7 +2902,7 @@ const app = {
           </div>
 
           <h4 style="font-size: 1.05rem; line-height: 1.6; margin-bottom: 1.25rem; font-weight: 600;">
-            ${q.q_index || (idx + 1)}. ${q.question}
+            ${q.q_index || (idx + 1)}. ${this.formatMCQText(q.question)}
           </h4>
 
           <div class="options-container" style="margin-bottom: 1.25rem;">
@@ -2911,9 +2911,9 @@ const app = {
 
           <div class="explanation-box">
             <h6>Official Legal & Conceptual Rationale</h6>
-            <p style="font-size: 0.92rem; line-height: 1.6; margin-bottom: 0.5rem; color: var(--text-main);">${q.explanation || 'Refer to the statutory module for standard guidance.'}</p>
+            <p style="font-size: 0.92rem; line-height: 1.6; margin-bottom: 0.5rem; color: var(--text-main);">${this.formatMCQText(q.explanation) || 'Refer to the statutory module for standard guidance.'}</p>
             ${q.section_ref ? `<div style="font-size: 0.85rem; color: var(--accent-gold); font-weight: 600;">Statutory Provision: ${q.section_ref}</div>` : ''}
-            ${q.exam_tip ? `<div class="exam-trap-box" style="margin-top: 0.5rem;"><span>Trap Alert: ${q.exam_tip}</span></div>` : ''}
+            ${q.exam_tip ? `<div class="exam-trap-box" style="margin-top: 0.5rem;"><span>Trap Alert: ${this.formatMCQText(q.exam_tip)}</span></div>` : ''}
           </div>
         </div>
       `;
@@ -3139,7 +3139,7 @@ const app = {
       <tr>
         <td><span class="badge primary">${q.chapter_code}</span></td>
         <td style="max-width: 380px;">
-          <div style="font-size: 0.92rem; font-weight: 500; margin-bottom: 0.25rem;">${q.question}</div>
+          <div style="font-size: 0.92rem; font-weight: 500; margin-bottom: 0.25rem;">${this.formatMCQText(q.question)}</div>
           <small style="color: var(--text-dim);">${q.topic || ''}</small>
         </td>
         <td><span class="badge">${q.source_tag || 'ICAI'}</span></td>
@@ -3164,6 +3164,79 @@ const app = {
     } catch (err) {
       console.error(err);
     }
+  },
+
+  // =========================================================================
+  // MCQ Text Formatting Utility
+  // =========================================================================
+
+  formatMCQText(text) {
+    if (!text) return '';
+
+    // 1. Escape HTML entities to prevent XSS
+    let s = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+
+    // 2. Convert LaTeX $...$ blocks
+    s = s.replace(/\$([^$]+)\$/g, (match, inner) => {
+      let r = inner;
+      // Named LaTeX commands (order matters: longer names first)
+      r = r.replace(/\\\\implies|\\implies/g, '⟹');
+      r = r.replace(/\\\\Delta|\\Delta/g, 'Δ');
+      r = r.replace(/\\\\times|\\times/g, '×');
+      r = r.replace(/\\\\sigma|\\sigma/g, 'σ');
+      r = r.replace(/\\\\alpha|\\alpha/g, 'α');
+      r = r.replace(/\\\\beta|\\beta/g, 'β');
+      r = r.replace(/\\\\mu|\\mu/g, 'μ');
+      r = r.replace(/\\\\pm|\\pm/g, '±');
+      r = r.replace(/\\\\ge|\\ge/g, '≥');
+      r = r.replace(/\\\\le|\\le/g, '≤');
+      r = r.replace(/\\\\%|\\%/g, '%');
+      // \text{...} → content inside braces
+      r = r.replace(/\\\\text\{([^}]*)\}|\\text\{([^}]*)\}/g, (m, a, b) => a !== undefined ? a : b);
+      // Superscripts
+      r = r.replace(/\^2/g, '²');
+      r = r.replace(/\^3/g, '³');
+      r = r.replace(/\^\{([^}]*)\}/g, '$1');
+      // Subscripts
+      r = r.replace(/_\{([^}]*)\}/g, '$1');
+      // Strip remaining backslash commands
+      r = r.replace(/\\\\([a-zA-Z]+)/g, '$1');
+      r = r.replace(/\\([a-zA-Z]+)/g, '$1');
+      return r;
+    });
+
+    // 3. Convert literal \n (backslash + n, as two chars) → <br>
+    s = s.replace(/\\n/g, '<br>');
+
+    // 4. Convert real newline characters → <br>
+    s = s.replace(/\n/g, '<br>');
+
+    // 5. Convert arrows (after HTML escaping, -> and <- are safe)
+    s = s.replace(/-&gt;/g, '→');
+    s = s.replace(/&lt;-/g, '←');
+
+    // 6. Format numbered pointer patterns: (1), (2), ... → insert <br> before each except first
+    if (/\(\d+\)/.test(s)) {
+      let first = true;
+      s = s.replace(/\((\d+)\)/g, (m) => {
+        if (first) { first = false; return m; }
+        return '<br>' + m;
+      });
+    }
+
+    // 7. Semicolons: if 3+ semicolons, replace "; " with ";<br>"
+    if ((s.match(/;/g) || []).length >= 3) {
+      s = s.replace(/; /g, ';<br>');
+    }
+
+    // 8. Case N: patterns → insert <br> before Case N: (except at start)
+    s = s.replace(/(?<!^)(?<!<br>)(Case \d+:)/g, '<br>$1');
+
+    return s;
   },
 
   // Toast Notification System

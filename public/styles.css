@@ -2060,7 +2060,7 @@ footer {
   }
 
   body {
-    padding-bottom: 70px;
+    padding-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
   }
 
   .container {
@@ -2132,7 +2132,8 @@ footer {
   }
 
   .cohort-cards-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.75rem;
   }
 
   /* CBT Exam Mobile Mode */
@@ -2158,12 +2159,42 @@ footer {
   }
 
   .question-text {
-    font-size: 1.1rem;
+    font-size: 1rem;
   }
 
   .option-item {
     padding: 0.85rem 1rem;
     font-size: 0.9rem;
+  }
+
+  .option-label {
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  .testing-centre-subtabs {
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .testing-centre-subtabs .tab-btn {
+    font-size: 0.78rem;
+    padding: 0.4rem 0.75rem;
+    flex: 1 1 auto;
+  }
+
+  .chapter-coverage-row {
+    grid-template-columns: 2fr 1fr 1.5fr;
+    font-size: 0.8rem;
+  }
+  .chapter-col-mid {
+    display: none;
+  }
+
+  .handbook-table {
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
   }
 
   /* Fixed CBT Bottom Bar */
@@ -2262,6 +2293,11 @@ footer {
 
   footer {
     display: none;
+  }
+
+  .btn, .option-item, .palette-btn, .tab-btn, .mobile-nav-item {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -2538,6 +2574,139 @@ footer {
 }
 
 /* ==========================================================================
+   EXTRA SMALL / COMPACT PHONE SCREENS (max-width: 480px)
+   ========================================================================== */
+@media (max-width: 480px) {
+  html {
+    font-size: 13px;
+  }
+
+  .container {
+    padding: 0.75rem 0.65rem;
+  }
+
+  .hero-stats-row {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.5rem;
+  }
+
+  .hero-title {
+    font-size: 1.35rem;
+  }
+
+  .hero-desc {
+    font-size: 0.85rem;
+  }
+
+  .cohort-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .question-text {
+    font-size: 0.95rem;
+    line-height: 1.6;
+  }
+
+  .option-item {
+    padding: 0.7rem 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .option-letter {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    font-size: 0.8rem;
+  }
+
+  .option-label {
+    font-size: 0.85rem;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+
+  .exam-body {
+    padding: 1rem 0.75rem;
+  }
+
+  .exam-footer-left .btn {
+    font-size: 0.72rem;
+    padding: 0.4rem 0.3rem;
+  }
+
+  .result-meta-row {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.65rem;
+  }
+
+  .readiness-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .readiness-stats-col {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0.6rem;
+  }
+
+  .flashcard-face {
+    padding: 1.25rem 1.25rem;
+  }
+
+  .flashcard-text {
+    font-size: 1rem;
+  }
+
+  .mobile-bottom-nav {
+    height: 56px;
+  }
+
+  .mobile-nav-item {
+    font-size: 0.6rem;
+  }
+
+  .mobile-nav-item svg,
+  .mobile-nav-item .nav-icon {
+    width: 20px;
+    height: 20px;
+  }
+
+  .brand-title {
+    font-size: 0.9rem;
+  }
+
+  .set-pill {
+    padding: 0.3rem 0.6rem;
+    font-size: 0.75rem;
+  }
+
+  .review-question-card {
+    padding: 1rem;
+  }
+
+  .mistake-card {
+    padding: 1rem;
+  }
+
+  .testing-centre-subtabs .tab-btn {
+    font-size: 0.72rem;
+    padding: 0.35rem 0.6rem;
+  }
+
+  .explanation-box {
+    padding: 0.85rem 1rem;
+  }
+
+  .practice-feedback-panel {
+    padding: 1rem;
+  }
+
+  .btn-sm {
+    font-size: 0.75rem;
+    padding: 0.35rem 0.6rem;
+  }
+}
+
+/* ==========================================================================
    PRINTABLE REVISION SHEET FORMATTING
    ========================================================================== */
 @media print {
@@ -2610,4 +2779,30 @@ footer {
   .flashcard-actions-bar > div {
     justify-content: center;
   }
+}
+
+/* ==========================================================================
+   MCQ MATH INLINE & POINTER LIST FORMATTING
+   ========================================================================== */
+.math-inline {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  background: var(--bg-elevated);
+  border-radius: 3px;
+  padding: 0 3px;
+  color: var(--primary);
+}
+
+.pointer-list {
+  display: block;
+  margin-top: 0.25rem;
+  line-height: 1.8;
+}
+
+.option-label br,
+.question-text br,
+.explanation-box p br {
+  display: block;
+  content: '';
+  margin-top: 0.3rem;
 }
