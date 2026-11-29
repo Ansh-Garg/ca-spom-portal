@@ -1,0 +1,45 @@
+"""
+Centralized application & brand configuration.
+Loads optional .env file from project root without external dependencies.
+"""
+import os
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _load_dotenv():
+    env_path = os.path.join(BASE_DIR, ".env")
+    if not os.path.isfile(env_path):
+        return
+    with open(env_path, "r", encoding="utf-8") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+
+
+_load_dotenv()
+
+# Brand & Site Identity (single-source-of-truth)
+BRAND_NAME = os.environ.get("BRAND_NAME", "PrepLedger").strip() or "PrepLedger"
+BRAND_DESCRIPTOR = os.environ.get("BRAND_DESCRIPTOR", "CA Final SPOM practice and mocks").strip()
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "[support@yourdomain.com]").strip()
+SITE_URL = os.environ.get("SITE_URL", "https://ca-spom-portal.onrender.com").strip().rstrip("/")
+
+# Server & Database
+PORT = int(os.environ.get("PORT", 8080))
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+IS_POSTGRES = DATABASE_URL.startswith("postgres://") or DATABASE_URL.startswith("postgresql://")
+
+# Auth & Security
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
+ADMIN_HANDLE = os.environ.get("ADMIN_HANDLE", "").strip().lower()
+SESSION_COOKIE_NAME = "pl_session"
+CSRF_COOKIE_NAME = "pl_csrf"
+IS_PRODUCTION = os.environ.get("RENDER", "").lower() == "true" or SITE_URL.startswith("https://")

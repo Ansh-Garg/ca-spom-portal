@@ -1,5 +1,8 @@
-# CA Final SPOM Exam Preparation Portal - Requirements
-# The backend runs natively on Python's built-in ThreadingHTTPServer and SQLite3.
-# Zero external dependencies ensure blazing-fast build times (under 30 seconds) on Render.
+# PrepLedger - Python Dependencies
+# Standard library handles SQLite, HTTP server, and PBKDF2 hashing offline.
+# Pinned production dependencies for Neon Postgres + Google ID Token verification:
 wheel>=0.42.0
-
+psycopg[binary]==3.2.4
+psycopg-pool==3.2.4
+google-auth==2.37.0
+requests==2.32.3

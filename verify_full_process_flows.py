@@ -7,12 +7,15 @@ import urllib.error
 import json
 from http.server import HTTPServer
 
-BASE_DIR = r"C:\Users\Ansh\Desktop\Coding\ca-spom-portal"
+import http.cookiejar
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, BASE_DIR)
 
 import server
 import database
 
+database.init_db()
 TEST_PORT = 8086
 httpd = None
 
@@ -27,19 +30,29 @@ server_thread = threading.Thread(target=run_server, daemon=True)
 server_thread.start()
 time.sleep(1)
 
-def request_json(method, path, body=None, user_id="student_ansh_007"):
+_cj = http.cookiejar.CookieJar()
+_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
+_csrf_token = ""
+_test_uid = None
+
+def request_json(method, path, body=None, user_id=None):
+    global _csrf_token
     url = f"http://127.0.0.1:{TEST_PORT}{path}"
-    headers = {
-        "X-User-ID": user_id,
-        "Accept": "application/json"
-    }
+    headers = {"Accept": "application/json"}
+    if _csrf_token:
+        headers["X-CSRF-Token"] = _csrf_token
     data = None
     if body is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(body).encode("utf-8")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with _opener.open(req, timeout=10) as resp:
         return resp.status, json.loads(resp.read().decode("utf-8"))
+
+# Authenticate via Guest Signup before running process flows
+_, _su = request_json("POST", "/api/auth/guest/signup", {"password": "FlowTestPassword99!"})
+_csrf_token = _su["csrf_token"]
+_test_uid = _su["user_id"]
 
 print("\n" + "=" * 70)
 print("TESTING COMPLETE END-TO-END WEBSITE PROCESS FLOWS")

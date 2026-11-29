@@ -19,11 +19,12 @@ import random
 from datetime import datetime
 
 import database
+import config
 import seed_data
 import seed_intelligence
 
-PORT = int(os.environ.get('PORT', 8080))
-GOOGLE_CLIENT_ID = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
+PORT = config.PORT
+GOOGLE_CLIENT_ID = config.GOOGLE_CLIENT_ID
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
 
@@ -79,20 +80,87 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
         self.send_header('Pragma', 'no-cache')
         self.send_header('Expires', '0')
+        # Phase 2 Security Headers
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
+        self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+        self.send_header(
+            'Content-Security-Policy',
+            "default-src 'self'; "
+            "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; "
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://accounts.google.com/gsi/style; "
+            "font-src 'self' https://fonts.gstatic.com; "
+            "img-src 'self' data: https://*.googleusercontent.com; "
+            "connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com; "
+            "frame-src https://accounts.google.com/gsi/;"
+        )
         super().end_headers()
 
-    def send_json(self, data, status_code=200, user_id=None):
-        if user_id is None:
-            user_id = getattr(self, '_current_user_id', 'default')
-        response_bytes = json.dumps(data, indent=2, ensure_ascii=False).encode('utf-8')
+    def get_cookie(self, name):
+        cookie_header = self.headers.get('Cookie', '')
+        for part in cookie_header.split(';'):
+            part = part.strip()
+            if part.startswith(f"{name}="):
+                return part.split('=', 1)[1].strip()
+        return None
+
+    def get_client_ip(self):
+        fwd = self.headers.get('X-Forwarded-For', '').split(',')[0].strip()
+        return fwd or (self.client_address[0] if self.client_address else '127.0.0.1')
+
+    def set_session_cookies(self, raw_token, csrf_token, remember_me=False):
+        max_age = 30 * 86400 if remember_me else 7 * 86400
+        secure_flag = "; Secure" if (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') else ""
+        self.send_header(
+            'Set-Cookie',
+            f"{config.SESSION_COOKIE_NAME}={raw_token}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{secure_flag}"
+        )
+        self.send_header(
+            'Set-Cookie',
+            f"{config.CSRF_COOKIE_NAME}={csrf_token}; Path=/; Max-Age={max_age}; SameSite=Lax{secure_flag}"
+        )
+
+    def get_authenticated_session(self):
+        """Return (session_dict, user_profile) from HttpOnly session cookie, or (None, None)."""
+        raw_tok = self.get_cookie(config.SESSION_COOKIE_NAME)
+        if not raw_tok:
+            return None, None
+        sess = database.get_session_by_token(raw_tok)
+        if not sess:
+            return None, None
+        profile = database.get_user_profile(sess["user_id"])
+        if not profile or not profile.get("is_active", 1):
+            return None, None
+        return sess, profile
+
+    def verify_csrf(self, sess):
+        """Verify CSRF token via X-CSRF-Token header or double-submit cookie."""
+        if not sess:
+            return False
+        hdr = (self.headers.get('X-CSRF-Token') or '').strip()
+        if hdr and hdr == sess.get("csrf_token"):
+            return True
+        return False
+
+    def clear_session_cookies_headers(self):
+        return [
+            f"{config.SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+            f"{config.CSRF_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax",
+            "spom_uid=; Path=/; Max-Age=0; SameSite=Lax",
+        ]
+
+    def send_json(self, data, status_code=200, user_id=None, extra_cookies=None):
+        response_bytes = json.dumps(data, indent=2, default=str, ensure_ascii=False).encode('utf-8')
         self.send_response(status_code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(response_bytes)))
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-User-ID')
-        if user_id and user_id != 'default':
-            self.send_header('Set-Cookie', f'spom_uid={user_id}; Path=/; Max-Age=315360000; SameSite=Lax')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-User-ID, X-CSRF-Token')
+        if extra_cookies:
+            for c_val in extra_cookies:
+                self.send_header('Set-Cookie', c_val)
         self.end_headers()
         self.wfile.write(response_bytes)
 
@@ -100,7 +168,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE')
-        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-User-ID')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-User-ID, X-CSRF-Token')
         self.end_headers()
 
     def do_GET(self):
@@ -113,10 +181,24 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_health_response()
             return
 
-        user_id = self.get_user_id()
-        self._current_user_id = user_id
+        sess, profile = self.get_authenticated_session()
+        user_id = sess["user_id"] if sess else None
+        is_admin = bool(profile and profile.get("role") == "admin")
+        self._current_user_id = user_id or 'default'
 
-        # 0b. Auth Configuration & Current User Identity
+        # 0b. Public Brand & Auth Configuration (no secrets)
+        if path == "/api/config/public":
+            self.send_json({
+                "success": True,
+                "brand_name": config.BRAND_NAME,
+                "brand_descriptor": config.BRAND_DESCRIPTOR,
+                "support_email": config.SUPPORT_EMAIL,
+                "site_url": config.SITE_URL,
+                "google_enabled": bool(GOOGLE_CLIENT_ID),
+                "google_client_id": GOOGLE_CLIENT_ID
+            })
+            return
+
         if path == "/api/auth/config":
             self.send_json({
                 "success": True,
@@ -125,10 +207,83 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             })
             return
 
+        if path == "/api/landing/stats":
+            self.send_json({"success": True, "data": database.get_landing_stats()})
+            return
+
+        if path == "/api/handles/check":
+            ip = self.get_client_ip()
+            allowed, retry_sec = database.check_rate_limit(f"handle_chk:{ip}", max_attempts=40)
+            if not allowed:
+                self.send_json({"success": False, "error": f"Too many handle checks. Try again in {retry_sec}s."}, status_code=429)
+                return
+            h = query.get('handle', [''])[0]
+            res = database.check_handle_availability(h, exclude_user_id=user_id)
+            self.send_json({"success": True, **res})
+            return
+
         if path == "/api/user/me":
+            if not sess or not profile:
+                self.send_json({"success": True, "authenticated": False, "user_id": None, "profile": None})
+                return
             stats = database.get_stats(user_id=user_id)
-            profile = database.get_user_profile(user_id)
-            self.send_json({"success": True, "user_id": user_id, "profile": profile, "data": stats})
+            self.send_json({
+                "success": True,
+                "authenticated": True,
+                "user_id": user_id,
+                "profile": profile,
+                "csrf_token": sess["csrf_token"],
+                "legacy_pending": database.has_unclaimed_legacy_data(user_id),
+                "data": stats
+            })
+            return
+
+        # Auth gate for all remaining /api/* routes
+        if path.startswith("/api/"):
+            if not sess or not profile:
+                self.send_json({"success": False, "error": "Authentication required"}, status_code=401)
+                return
+
+        if path == "/api/user/sessions":
+            self.send_json({"success": True, "sessions": database.get_user_sessions(user_id)})
+            return
+
+        if path == "/api/user/export":
+            exported = database.export_user_data(user_id)
+            self.send_json({"success": True, "data": exported})
+            return
+
+        if path == "/api/user/legacy-status":
+            self.send_json({"success": True, "legacy_pending": database.has_unclaimed_legacy_data(user_id)})
+            return
+
+        if path == "/api/admin/overview":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            self.send_json({"success": True, "data": database.get_admin_overview()})
+            return
+
+        if path == "/api/admin/backup":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            conn = database.get_db_connection()
+            cur = conn.cursor()
+            backup_payload = {"exported_at": datetime.utcnow().isoformat() + "Z", "tables": {}}
+            for tbl in ["chapters", "mcqs", "topics", "handbook_content", "research_records", "syllabus_versions",
+                        "users", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress",
+                        "topic_revisions", "user_preferences"]:
+                cur.execute(f"SELECT * FROM {tbl}")
+                backup_payload["tables"][tbl] = [dict(r) for r in cur.fetchall()]
+            conn.close()
+            raw = json.dumps(backup_payload, indent=2, default=str, ensure_ascii=False).encode('utf-8')
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Disposition', f'attachment; filename="prepledger_backup_{datetime.utcnow().strftime("%Y%m%d_%H%M%S")}.json"')
+            self.send_header('Content-Length', str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
             return
 
         # 1. Platform Statistics
@@ -664,16 +819,38 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "data": versions})
             return
 
-        # Serve static file from PUBLIC_DIR
+        # Serve SPA routes cleanly via public/index.html, or static files
+        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/app", "/contact"}
+        if path in spa_routes or path.startswith("/profile/"):
+            self.path = "/index.html"
         return super().do_GET()
 
     def do_POST(self):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
-        user_id = self.get_user_id()
-        self._current_user_id = user_id
+
+        PUBLIC_POST_PATHS = {
+            "/api/auth/google", "/api/auth/guest", "/api/auth/guest/signup",
+            "/api/auth/login", "/api/auth/recover", "/api/auth/logout"
+        }
+
+        sess, profile = self.get_authenticated_session()
+        user_id = sess["user_id"] if sess else None
+        is_admin = bool(profile and profile.get("role") == "admin")
+        self._current_user_id = user_id or 'default'
+
+        if path.startswith("/api/") and path not in PUBLIC_POST_PATHS:
+            if not sess or not profile:
+                self.send_json({"success": False, "error": "Authentication required"}, status_code=401)
+                return
+            if not self.verify_csrf(sess):
+                self.send_json({"success": False, "error": "Invalid or missing CSRF token"}, status_code=403)
+                return
 
         content_length = int(self.headers.get('Content-Length', 0))
+        if content_length > 2 * 1024 * 1024:
+            self.send_json({"success": False, "error": "Payload exceeds 2 MB limit"}, status_code=413)
+            return
         body_bytes = self.rfile.read(content_length)
         content_type = self.headers.get('Content-Type', '')
 
@@ -995,11 +1172,11 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": f"Missing required fields: {', '.join(missing)}"}, status_code=400)
                 return
 
-            new_id = database.add_mcq(data)
+            new_id = database.add_mcq(data, user_id=user_id, is_admin=is_admin)
             self.send_json({"success": True, "message": "MCQ added successfully", "mcq_id": new_id})
             return
 
-        # 4. Delete Single MCQ
+        # 4. Delete Single MCQ (Owner or Admin only)
         elif path == "/api/mcq/delete":
             try:
                 data = json.loads(body_bytes.decode('utf-8'))
@@ -1011,11 +1188,11 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": "MCQ id is required"}, status_code=400)
                 return
 
-            deleted = database.delete_mcq(mcq_id)
+            deleted = database.delete_mcq(int(mcq_id), user_id=user_id, is_admin=is_admin)
             if deleted:
                 self.send_json({"success": True, "message": f"MCQ #{mcq_id} deleted successfully"})
             else:
-                self.send_json({"success": False, "error": "MCQ not found"}, status_code=404)
+                self.send_json({"success": False, "error": "MCQ not found or not authorized"}, status_code=403)
             return
 
         # 5. Bulk Upload (CSV / JSON)
@@ -1081,7 +1258,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     }
 
                     if mcq_payload['question'] and mcq_payload['option_a'] and mcq_payload['option_b']:
-                        database.add_mcq(mcq_payload)
+                        database.add_mcq(mcq_payload, user_id=user_id, is_admin=is_admin)
                         added_count += 1
                     else:
                         errors.append(f"Row #{idx + 1}: Missing question or options.")
@@ -1097,13 +1274,13 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             })
             return
 
-        # 6. Mark Topic Revised / Unrevised
+        # 6. Mark Topic Revised / Unrevised (Per-User)
         elif path == "/api/intelligence/topic/revise":
             try:
                 data = json.loads(body_bytes.decode('utf-8'))
                 topic_id = int(data.get('topic_id'))
                 is_revised = int(data.get('is_revised', 1))
-                database.mark_topic_revised(topic_id, is_revised)
+                database.mark_topic_revised(topic_id, is_revised, user_id=user_id)
                 self.send_json({"success": True, "topic_id": topic_id, "is_revised": is_revised})
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
@@ -1122,8 +1299,11 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
             return
 
-        # 8. Research Ingestion Record
+        # 8. Research Ingestion Record (Admin-only)
         elif path == "/api/research/ingest":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required for Research Ingestion."}, status_code=403)
+                return
             try:
                 data = json.loads(body_bytes.decode('utf-8'))
                 new_id = database.add_research_record(data)
@@ -1156,25 +1336,51 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
             return
 
-        # 11. Google Sign-In Verification & Multi-Device Workspace Sync
+        # 11. Google Sign-In (google-auth + requests when available, graceful fallback to tokeninfo)
         elif path == "/api/auth/google":
+            ip = self.get_client_ip()
+            ua = self.headers.get('User-Agent', '')
+            allowed, retry_sec = database.check_rate_limit(f"google_ip:{ip}", max_attempts=15)
+            if not allowed:
+                self.send_json({"success": False, "error": f"Too many attempts. Try again in {retry_sec}s."}, status_code=429)
+                return
             try:
                 data = json.loads(body_bytes.decode('utf-8'))
                 credential = (data.get('credential') or '').strip()
-                guest_user_id = (data.get('guest_user_id') or '').strip()
+                remember_me = bool(data.get('remember_me', True))
+                guest_user_id = sess["user_id"] if sess and not sess["user_id"].startswith("g_") else (data.get('guest_user_id') or '').strip()
                 merge_guest = bool(data.get('merge_guest', True))
 
                 if not credential:
                     self.send_json({"success": False, "error": "Missing Google credential token."}, status_code=400)
                     return
 
-                verify_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={urllib.parse.quote(credential)}"
-                req = urllib.request.Request(verify_url, method='GET')
-                with urllib.request.urlopen(req, timeout=8) as resp:
-                    token_info = json.loads(resp.read().decode('utf-8'))
+                token_info = None
+                try:
+                    from google.oauth2 import id_token as google_id_token
+                    from google.auth.transport import requests as google_requests
+                    token_info = google_id_token.verify_oauth2_token(
+                        credential,
+                        google_requests.Request(),
+                        GOOGLE_CLIENT_ID or None
+                    )
+                except ImportError:
+                    verify_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={urllib.parse.quote(credential)}"
+                    req = urllib.request.Request(verify_url, method='GET')
+                    with urllib.request.urlopen(req, timeout=8) as resp:
+                        token_info = json.loads(resp.read().decode('utf-8'))
+
+                if token_info.get('iss') not in ('accounts.google.com', 'https://accounts.google.com'):
+                    self.send_json({"success": False, "error": "Invalid Google token issuer."}, status_code=401)
+                    return
 
                 if GOOGLE_CLIENT_ID and token_info.get('aud') != GOOGLE_CLIENT_ID:
                     self.send_json({"success": False, "error": "Google token audience mismatch."}, status_code=403)
+                    return
+
+                email_verified = str(token_info.get('email_verified', '')).lower() in ('true', '1')
+                if not email_verified:
+                    self.send_json({"success": False, "error": "Google email must be verified."}, status_code=403)
                     return
 
                 google_sub = token_info.get('sub')
@@ -1186,7 +1392,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     google_sub=google_sub,
                     email=token_info.get('email', ''),
                     name=token_info.get('name') or token_info.get('email', 'Google User'),
-                    picture=token_info.get('picture', '')
+                    picture=token_info.get('picture', ''),
+                    email_verified=True
                 )
                 target_uid = profile['user_id']
 
@@ -1194,42 +1401,254 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 if merge_guest and guest_user_id and guest_user_id != target_uid and not guest_user_id.startswith('g_'):
                     merged = database.migrate_guest_progress(guest_user_id, target_uid)
 
-                self._current_user_id = target_uid
+                raw_tok, csrf_tok, _ = database.create_session(target_uid, ip, ua, remember_me=remember_me)
+                database.log_auth_event(target_uid, "google_login", ip, ua, {"merged_guest": merged})
+                sec = "; Secure" if (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') else ""
+                max_age = 30 * 86400 if remember_me else 7 * 86400
+                cookies = [
+                    f"{config.SESSION_COOKIE_NAME}={raw_tok}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{sec}",
+                    f"{config.CSRF_COOKIE_NAME}={csrf_tok}; Path=/; Max-Age={max_age}; SameSite=Lax{sec}",
+                ]
                 self.send_json({
                     "success": True,
                     "user": profile,
                     "user_id": target_uid,
+                    "csrf_token": csrf_tok,
+                    "needs_handle": bool(profile.get("needs_handle")),
+                    "suggested_handle": profile.get("suggested_handle"),
                     "merged": merged
-                }, user_id=target_uid)
+                }, extra_cookies=cookies)
             except urllib.error.HTTPError:
+                database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
                 self.send_json({"success": False, "error": "Google token verification failed or expired."}, status_code=401)
             except Exception as e:
-                self.send_json({"success": False, "error": str(e)}, status_code=500)
+                self.send_json({"success": False, "error": f"Google verification error: {str(e)}"}, status_code=401)
             return
 
-        # 12. Guest Login / Restore Guest Sync ID
-        elif path == "/api/auth/guest":
+        # 12. Guest Sign-Up (random guest##### ID + strong PBKDF2 password + 8 recovery codes)
+        elif path in ["/api/auth/guest/signup", "/api/auth/guest"]:
+            ip = self.get_client_ip()
+            ua = self.headers.get('User-Agent', '')
+            allowed, retry_sec = database.check_rate_limit(f"signup_ip:{ip}", max_attempts=10)
+            if not allowed:
+                self.send_json({"success": False, "error": f"Too many sign-ups. Try again in {retry_sec}s."}, status_code=429)
+                return
             try:
                 data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
-                sync_id = ''.join(c for c in (data.get('sync_id') or '').strip() if c.isalnum() or c in '-_')[:64]
-                if not sync_id:
-                    rand_part = ''.join(random.choices('abcdefghijklmnopqrstuvwxyz0123456789', k=7))
-                    ts_part = hex(int(datetime.now().timestamp()))[2:]
-                    sync_id = f"spom_u_{rand_part}{ts_part}"
-
-                if sync_id.startswith('g_'):
-                    self.send_json({"success": False, "error": "Cannot sign into a Google workspace via Guest Sync ID. Use Sign in with Google."}, status_code=403)
+                if data.get('website') or data.get('hp_field'):
+                    self.send_json({"success": False, "error": "Invalid request."}, status_code=400)
                     return
 
-                profile = database.upsert_guest_user(sync_id, name="Guest Student")
-                self._current_user_id = sync_id
+                password = (data.get('password') or '').strip()
+                remember_me = bool(data.get('remember_me', True))
+                requested_id = ''.join(c for c in (data.get('sync_id') or data.get('handle') or '').strip() if c.isalnum() or c in '._-')[:24]
+
+                if path == "/api/auth/guest/signup":
+                    ok_pw, pw_err = database.validate_password_strength(password, requested_id)
+                    if not ok_pw:
+                        self.send_json({"success": False, "error": pw_err}, status_code=400)
+                        return
+                elif password and len(password) < 8:
+                    self.send_json({"success": False, "error": "Password must be at least 8 characters."}, status_code=400)
+                    return
+
+                profile = database.create_guest_account(
+                    password=password or None,
+                    custom_id=requested_id or None,
+                    name="Guest Student"
+                )
+                target_uid = profile['user_id']
+                recovery_codes = database.generate_recovery_codes(target_uid, count=8) if password else []
+
+                raw_tok, csrf_tok, _ = database.create_session(target_uid, ip, ua, remember_me=remember_me)
+                database.log_auth_event(target_uid, "guest_signup", ip, ua)
+                sec = "; Secure" if (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') else ""
+                max_age = 30 * 86400 if remember_me else 7 * 86400
+                cookies = [
+                    f"{config.SESSION_COOKIE_NAME}={raw_tok}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{sec}",
+                    f"{config.CSRF_COOKIE_NAME}={csrf_tok}; Path=/; Max-Age={max_age}; SameSite=Lax{sec}",
+                ]
                 self.send_json({
                     "success": True,
                     "user": profile,
-                    "user_id": sync_id
-                }, user_id=sync_id)
+                    "user_id": target_uid,
+                    "csrf_token": csrf_tok,
+                    "recovery_codes": recovery_codes
+                }, extra_cookies=cookies)
+            except Exception as e:
+                database.record_auth_attempt(f"signup_ip:{ip}", "signup", success=False)
+                self.send_json({"success": False, "error": str(e)}, status_code=400)
+            return
+
+        # 13. Login with Guest ID / @Handle + Password (rate-limited, generic error)
+        elif path == "/api/auth/login":
+            ip = self.get_client_ip()
+            ua = self.headers.get('User-Agent', '')
+            try:
+                data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+                identifier = (data.get('identifier') or '').strip()
+                password = (data.get('password') or '').strip()
+                remember_me = bool(data.get('remember_me', False))
+
+                ip_ok, ip_retry = database.check_rate_limit(f"login_ip:{ip}", max_attempts=5)
+                id_ok, id_retry = database.check_rate_limit(f"login_id:{identifier.lower()}", max_attempts=5)
+                if not ip_ok or not id_ok:
+                    wait_s = max(ip_retry, id_retry)
+                    self.send_json({"success": False, "error": f"Too many failed attempts. Try again in {wait_s}s."}, status_code=429)
+                    return
+
+                profile, err = database.login_with_credentials(identifier, password)
+                if err:
+                    database.record_auth_attempt(f"login_ip:{ip}", "login", success=False)
+                    if identifier:
+                        database.record_auth_attempt(f"login_id:{identifier.lower()}", "login", success=False)
+                    database.log_auth_event(None, "login_failed", ip, ua, {"identifier": identifier[:32]})
+                    self.send_json({"success": False, "error": "Incorrect ID or password"}, status_code=401)
+                    return
+
+                database.record_auth_attempt(f"login_ip:{ip}", "login", success=True)
+                if identifier:
+                    database.record_auth_attempt(f"login_id:{identifier.lower()}", "login", success=True)
+
+                target_uid = profile['user_id']
+                raw_tok, csrf_tok, _ = database.create_session(target_uid, ip, ua, remember_me=remember_me)
+                database.log_auth_event(target_uid, "login_success", ip, ua)
+                sec = "; Secure" if (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') else ""
+                max_age = 30 * 86400 if remember_me else 7 * 86400
+                cookies = [
+                    f"{config.SESSION_COOKIE_NAME}={raw_tok}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{sec}",
+                    f"{config.CSRF_COOKIE_NAME}={csrf_tok}; Path=/; Max-Age={max_age}; SameSite=Lax{sec}",
+                ]
+                self.send_json({
+                    "success": True,
+                    "user": profile,
+                    "user_id": target_uid,
+                    "csrf_token": csrf_tok
+                }, extra_cookies=cookies)
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
+            return
+
+        # 14. Recover Password via One-Time Recovery Code
+        elif path == "/api/auth/recover":
+            ip = self.get_client_ip()
+            allowed, retry_sec = database.check_rate_limit(f"recover_ip:{ip}", max_attempts=5)
+            if not allowed:
+                self.send_json({"success": False, "error": f"Too many recovery attempts. Try again in {retry_sec}s."}, status_code=429)
+                return
+            try:
+                data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+                ok, msg = database.recover_password_with_code(
+                    data.get('identifier', ''),
+                    data.get('recovery_code', ''),
+                    data.get('new_password', '')
+                )
+                if not ok:
+                    database.record_auth_attempt(f"recover_ip:{ip}", "recover", success=False)
+                    self.send_json({"success": False, "error": msg}, status_code=400)
+                    return
+                database.record_auth_attempt(f"recover_ip:{ip}", "recover", success=True)
+                self.send_json({"success": True, "message": msg})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status_code=400)
+            return
+
+        # 15. Logout (revoke server session + clear cookies)
+        elif path == "/api/auth/logout":
+            raw_tok = self.get_cookie(config.SESSION_COOKIE_NAME)
+            if raw_tok:
+                database.revoke_session(raw_tok)
+            if user_id:
+                database.log_auth_event(user_id, "logout", self.get_client_ip(), self.headers.get('User-Agent', ''))
+            self.send_json({"success": True, "message": "Logged out."}, extra_cookies=self.clear_session_cookies_headers())
+            return
+
+        # 16. Choose / Change Unique @Handle (atomic + cool-down)
+        elif path in ["/api/auth/choose-id", "/api/auth/username"]:
+            try:
+                data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+                new_handle = (data.get('handle') or data.get('username') or '').strip()
+                enforce_cooldown = (path == "/api/auth/username")
+                prof, err = database.claim_handle_atomic(user_id, new_handle, enforce_cooldown=enforce_cooldown)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=409 if "taken" in err.lower() else 400)
+                    return
+                self.send_json({"success": True, "user": prof, "user_id": user_id})
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status_code=400)
+            return
+
+        # 17. Set / Update Password + Invalidate All Other Sessions
+        elif path == "/api/auth/set-password":
+            try:
+                data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+                password = (data.get('password') or '').strip()
+                ok_pw, pw_err = database.validate_password_strength(password, profile.get('handle', ''))
+                if not ok_pw:
+                    self.send_json({"success": False, "error": pw_err}, status_code=400)
+                    return
+                updated = database.set_user_password(user_id, password)
+                database.revoke_all_sessions(user_id)
+                raw_tok, csrf_tok, _ = database.create_session(user_id, self.get_client_ip(), self.headers.get('User-Agent', ''), remember_me=True)
+                database.log_auth_event(user_id, "password_changed", self.get_client_ip())
+                sec = "; Secure" if (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') else ""
+                cookies = [
+                    f"{config.SESSION_COOKIE_NAME}={raw_tok}; Path=/; Max-Age={30 * 86400}; HttpOnly; SameSite=Lax{sec}",
+                    f"{config.CSRF_COOKIE_NAME}={csrf_tok}; Path=/; Max-Age={30 * 86400}; SameSite=Lax{sec}",
+                ]
+                self.send_json({"success": True, "user": updated, "csrf_token": csrf_tok}, extra_cookies=cookies)
+            except Exception as e:
+                self.send_json({"success": False, "error": str(e)}, status_code=400)
+            return
+
+        # 18. Regenerate Recovery Codes
+        elif path == "/api/auth/recovery-codes/regenerate":
+            codes = database.generate_recovery_codes(user_id, count=8)
+            database.log_auth_event(user_id, "recovery_codes_regenerated", self.get_client_ip())
+            self.send_json({"success": True, "recovery_codes": codes})
+            return
+
+        # 19. Active Sessions Management & Account Lifecycle
+        elif path == "/api/user/sessions/revoke":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            sid = int(data.get('session_id', 0))
+            ok = database.revoke_session_by_id(user_id, sid)
+            self.send_json({"success": ok})
+            return
+
+        elif path == "/api/user/logout-all":
+            database.revoke_all_sessions(user_id)
+            database.log_auth_event(user_id, "logout_all", self.get_client_ip())
+            self.send_json({"success": True}, extra_cookies=self.clear_session_cookies_headers())
+            return
+
+        elif path == "/api/user/claim-legacy":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            claim = bool(data.get('claim', True))
+            ok = database.claim_legacy_data(user_id, claim=claim)
+            self.send_json({"success": ok, "claimed": claim})
+            return
+
+        elif path == "/api/user/delete":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            confirm_handle = re.sub(r'^@+', '', (data.get('confirm_handle') or '').strip()).lower()
+            expected = (profile.get('handle_lower') or profile.get('handle') or user_id).lower()
+            if not confirm_handle or confirm_handle != expected:
+                self.send_json({"success": False, "error": "Handle confirmation does not match."}, status_code=400)
+                return
+            database.delete_user_account(user_id)
+            self.send_json({"success": True}, extra_cookies=self.clear_session_cookies_headers())
+            return
+
+        elif path == "/api/admin/mcq/approve":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            mcq_id = int(data.get('mcq_id', 0))
+            approve = bool(data.get('approve', True))
+            ok = database.approve_pending_mcq(mcq_id, approve=approve)
+            self.send_json({"success": ok})
             return
 
         self.send_json({"success": False, "error": f"Endpoint not found: {path}"}, status_code=404)
@@ -1238,6 +1657,17 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
         query = urllib.parse.parse_qs(parsed_url.query)
+
+        sess, profile = self.get_authenticated_session()
+        if not sess or not profile:
+            self.send_json({"success": False, "error": "Authentication required"}, status_code=401)
+            return
+        if not self.verify_csrf(sess):
+            self.send_json({"success": False, "error": "Invalid or missing CSRF token"}, status_code=403)
+            return
+
+        user_id = sess["user_id"]
+        is_admin = bool(profile.get("role") == "admin")
 
         if path in ["/api/mcq", "/api/mcq/delete"]:
             mcq_id = query.get('id', [None])[0]
@@ -1250,12 +1680,12 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     except Exception:
                         pass
             if mcq_id:
-                deleted = database.delete_mcq(int(mcq_id))
+                deleted = database.delete_mcq(int(mcq_id), user_id=user_id, is_admin=is_admin)
                 if deleted:
                     self.send_json({"success": True, "message": f"MCQ #{mcq_id} deleted successfully"})
                     return
                 else:
-                    self.send_json({"success": False, "error": "MCQ not found"}, status_code=404)
+                    self.send_json({"success": False, "error": "MCQ not found or not authorized"}, status_code=403)
                     return
             self.send_json({"success": False, "error": "MCQ id is required"}, status_code=400)
             return

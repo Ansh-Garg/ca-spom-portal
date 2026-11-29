@@ -94,9 +94,8 @@ const app = {
     }
 
     if (!uid) {
-      const rand = Math.random().toString(36).substring(2, 9);
-      const ts = Date.now().toString(36);
-      uid = `spom_u_${rand}${ts}`;
+      const num = Math.floor(10000 + Math.random() * 90000);
+      uid = `guest${num}`;
     }
 
     try {
@@ -147,21 +146,37 @@ const app = {
     } catch (e) {}
   },
 
+  getCsrfToken() {
+    if (this.csrfToken) return this.csrfToken;
+    const m = document.cookie.match(/(?:^|;\s*)pl_csrf\s*=\s*([^;]+)/);
+    return m ? m[1].trim() : '';
+  },
+
   async apiFetch(url, options = {}) {
-    const uid = this.getUserId();
     const headers = Object.assign({}, options.headers || {});
-    headers['X-User-ID'] = uid;
+    const csrf = this.getCsrfToken();
+    if (csrf) {
+      headers['X-CSRF-Token'] = csrf;
+    }
 
     if (options.body && typeof options.body === 'object' && !(options.body instanceof FormData)) {
       headers['Content-Type'] = headers['Content-Type'] || 'application/json';
       options.body = JSON.stringify(options.body);
     }
 
-    return await fetch(url, {
+    const res = await fetch(url, {
       ...options,
       headers,
       credentials: 'same-origin'
     });
+
+    if (res.status === 401 && this.isAuthenticated && !url.startsWith('/api/auth/')) {
+      this.isAuthenticated = false;
+      this.showLandingOrApp(false);
+      this.openAuthScreen('login');
+      this.showToast("Session expired. Please log in again.", 'warning');
+    }
+    return res;
   },
 
   setActiveUserId(uid) {
@@ -178,23 +193,23 @@ const app = {
     const uid = this.getUserId();
     const profile = this.userProfile || {
       user_id: uid,
+      username: uid,
       auth_type: uid.startsWith('g_') ? 'google' : 'guest',
       name: uid.startsWith('g_') ? 'Google User' : 'Guest Student',
       email: null,
-      picture: null
+      picture: null,
+      has_password: false
     };
     const isGoogle = profile.auth_type === 'google';
+    const handle = profile.username || uid;
+    const formattedHandle = isGoogle ? `@${handle}` : handle;
 
     // Top navbar pill
     const dispEl = document.getElementById('user-id-display');
     const navAvatar = document.getElementById('nav-user-avatar');
     const navDot = document.getElementById('nav-user-dot');
     if (dispEl) {
-      if (isGoogle && profile.name) {
-        dispEl.textContent = profile.name.split(' ')[0];
-      } else {
-        dispEl.textContent = 'Guest';
-      }
+      dispEl.textContent = formattedHandle;
     }
     if (navAvatar && navDot) {
       if (isGoogle && profile.picture) {
@@ -209,7 +224,12 @@ const app = {
 
     // Modal fields
     const fullEl = document.getElementById('workspace-id-full');
-    if (fullEl) fullEl.textContent = uid;
+    if (fullEl) fullEl.textContent = formattedHandle;
+
+    const handleLabel = document.getElementById('active-handle-label');
+    if (handleLabel) {
+      handleLabel.textContent = isGoogle ? 'Your Unique @Username' : 'Your Unique Guest ID';
+    }
 
     const mName = document.getElementById('modal-user-name');
     const mEmail = document.getElementById('modal-user-email');
@@ -218,17 +238,20 @@ const app = {
     const mFallback = document.getElementById('modal-user-fallback-avatar');
     const googleSection = document.getElementById('google-signin-section');
     const signedInActions = document.getElementById('google-signedin-actions');
-    const guestRestoreBox = document.getElementById('guest-sync-restore-box');
+    const usernameSection = document.getElementById('username-customize-section');
+    const customUsernameInput = document.getElementById('custom-username-input');
+    const pwStatusBadge = document.getElementById('password-status-badge');
+    const pwTitle = document.getElementById('password-section-title');
 
     if (mName) mName.textContent = profile.name || (isGoogle ? 'Google User' : 'Guest Student');
     if (mEmail) {
       mEmail.textContent = isGoogle
-        ? (profile.email || 'Synced across all your devices')
-        : 'Guest Mode · Use Sync ID below on other devices';
+        ? (profile.email || `Handle: @${handle}`)
+        : (profile.has_password ? `ID: ${handle} · Password Protected` : `ID: ${handle} · Set a password below`);
     }
     if (mBadge) {
-      mBadge.textContent = isGoogle ? 'Google Synced' : 'Guest';
-      mBadge.className = isGoogle ? 'badge success' : 'badge primary';
+      mBadge.textContent = isGoogle ? 'Google' : (profile.has_password ? 'Guest · Secured' : 'Guest');
+      mBadge.className = isGoogle ? 'badge success' : (profile.has_password ? 'badge success' : 'badge primary');
     }
     if (mAvatar && mFallback) {
       if (isGoogle && profile.picture) {
@@ -238,34 +261,490 @@ const app = {
       } else {
         mAvatar.style.display = 'none';
         mFallback.style.display = 'flex';
-        mFallback.textContent = (profile.name || 'G').charAt(0).toUpperCase();
+        mFallback.textContent = (profile.name || handle || 'G').charAt(0).toUpperCase();
       }
+    }
+
+    if (pwStatusBadge) {
+      pwStatusBadge.textContent = profile.has_password ? 'Password Set ✓' : 'Not Set';
+      pwStatusBadge.className = profile.has_password ? 'badge success' : 'badge warning';
+    }
+    if (pwTitle) {
+      pwTitle.textContent = profile.has_password
+        ? 'Update Account Password'
+        : 'Set a Password to Save & Protect Progress';
+    }
+
+    if (usernameSection) usernameSection.style.display = isGoogle ? 'block' : 'none';
+    if (customUsernameInput && isGoogle && document.activeElement !== customUsernameInput) {
+      customUsernameInput.value = handle;
     }
 
     if (googleSection) googleSection.style.display = isGoogle ? 'none' : 'block';
     if (signedInActions) signedInActions.style.display = isGoogle ? 'block' : 'none';
-    if (guestRestoreBox) guestRestoreBox.style.display = isGoogle ? 'none' : 'block';
   },
 
   async initAuth() {
     try {
       const [cfgRes, meRes] = await Promise.all([
-        this.apiFetch('/api/auth/config'),
-        this.apiFetch('/api/user/me')
+        fetch('/api/config/public', { credentials: 'same-origin' }),
+        fetch('/api/user/me', { credentials: 'same-origin' })
       ]);
       const cfg = await cfgRes.json();
       const me = await meRes.json();
+
       if (cfg.success) {
         this.authConfig = cfg;
+        this.applyBrandConfig(cfg);
       }
-      if (me.success && me.profile) {
+
+      if (me.success && me.authenticated && me.profile) {
+        this.isAuthenticated = true;
         this.userProfile = me.profile;
+        this.csrfToken = me.csrf_token || '';
+        this.setActiveUserId(me.user_id);
+
+        if (me.profile.needs_handle) {
+          this.showLandingOrApp(false);
+          this.openAuthScreen('choose-id');
+          return false;
+        }
+
+        const legacyBanner = document.getElementById('legacy-claim-banner');
+        if (legacyBanner) {
+          legacyBanner.style.display = me.legacy_pending ? 'flex' : 'none';
+        }
+        this.showLandingOrApp(true);
+        this.updateWorkspaceUI();
+        return true;
+      } else {
+        this.isAuthenticated = false;
+        this.userProfile = null;
+        this.showLandingOrApp(false);
+        this.loadLandingStats();
+        this.handleInitialPublicRoute();
+        return false;
       }
     } catch (e) {
-      console.warn("Auth config fetch fallback:", e);
+      console.warn("Auth init error:", e);
+      this.showLandingOrApp(false);
+      return false;
+    } finally {
+      const overlay = document.getElementById('cold-start-overlay');
+      if (overlay) overlay.style.display = 'none';
     }
+  },
+
+  applyBrandConfig(cfg) {
+    document.querySelectorAll('[data-brand-name]').forEach(el => {
+      el.textContent = cfg.brand_name || 'PrepLedger';
+    });
+    document.querySelectorAll('[data-brand-descriptor]').forEach(el => {
+      el.textContent = cfg.brand_descriptor || 'CA Final SPOM practice and mocks';
+    });
+    const contactLink = document.getElementById('landing-contact-link');
+    if (contactLink && cfg.support_email) {
+      contactLink.href = `mailto:${cfg.support_email}`;
+    }
+    document.title = `${cfg.brand_name || 'PrepLedger'} · ${cfg.brand_descriptor || 'CA Final SPOM practice and mocks'}`;
+  },
+
+  showLandingOrApp(authenticated) {
+    const landing = document.getElementById('landing-view');
+    const shell = document.getElementById('app-shell');
+    if (landing) landing.style.display = authenticated ? 'none' : 'block';
+    if (shell) shell.style.display = authenticated ? 'block' : 'none';
+  },
+
+  async loadLandingStats() {
+    try {
+      const res = await fetch('/api/landing/stats');
+      const d = await res.json();
+      if (d.success && d.data) {
+        const s = d.data;
+        const map = {
+          'landing-set-a-mcqs': s.set_a_mcqs,
+          'landing-set-a-ch': s.set_a_chapters,
+          'landing-set-b-mcqs': s.set_b_mcqs,
+          'landing-set-b-ch': s.set_b_chapters
+        };
+        Object.entries(map).forEach(([id, val]) => {
+          const el = document.getElementById(id);
+          if (el && val !== undefined) el.textContent = val;
+        });
+      }
+    } catch (e) {}
+  },
+
+  handleInitialPublicRoute() {
+    const p = window.location.pathname;
+    if (p === '/login') this.openAuthScreen('login');
+    else if (p === '/signup') this.openAuthScreen('signup');
+    else if (p === '/recover') this.openAuthScreen('recover');
+    else if (p === '/privacy') this.openLegalModal('privacy');
+    else if (p === '/terms') this.openLegalModal('terms');
+  },
+
+  navigateRoute(route) {
+    try { history.pushState({}, '', route); } catch (e) {}
+  },
+
+  openAuthScreen(mode = 'login', preferred = null) {
+    const modal = document.getElementById('auth-screen-modal');
+    if (!modal) return;
+    this.switchAuthScreen(mode);
+    modal.classList.add('active');
+    if (mode === 'login' && preferred === 'google') {
+      this.renderAuthGoogleButton();
+    }
+  },
+
+  closeAuthScreen() {
+    const modal = document.getElementById('auth-screen-modal');
+    if (modal) modal.classList.remove('active');
+  },
+
+  switchAuthScreen(mode) {
+    const panes = ['login', 'signup', 'choose-id', 'recover'];
+    panes.forEach(p => {
+      const el = document.getElementById(`auth-pane-${p}`);
+      if (el) el.style.display = p === mode ? 'block' : 'none';
+      const tab = document.getElementById(`auth-tab-${p}`);
+      if (tab) tab.classList.toggle('active', p === mode);
+    });
+
+    const tabsBar = document.getElementById('auth-screen-tabs');
+    const closeBtn = document.getElementById('auth-modal-close-btn');
+    const titleEl = document.getElementById('auth-modal-title');
+    if (tabsBar) tabsBar.style.display = mode === 'choose-id' ? 'none' : 'flex';
+    if (closeBtn) closeBtn.style.display = mode === 'choose-id' ? 'none' : 'block';
+
+    if (titleEl) {
+      const titles = {
+        login: `Log in to ${this.authConfig?.brand_name || 'PrepLedger'}`,
+        signup: 'Create Guest Account',
+        'choose-id': 'Choose Your Unique @Handle',
+        recover: 'Reset Password with Recovery Code'
+      };
+      titleEl.textContent = titles[mode] || 'Sign in';
+    }
+
+    if (mode === 'login') {
+      this.renderAuthGoogleButton();
+      const inp = document.getElementById('auth-login-id');
+      if (inp) setTimeout(() => inp.focus(), 50);
+    } else if (mode === 'signup') {
+      document.getElementById('signup-form-step').style.display = 'block';
+      document.getElementById('signup-recovery-step').style.display = 'none';
+      this.regenerateSignupGuestId();
+    }
+  },
+
+  renderAuthGoogleButton() {
+    const btnBox = document.getElementById('auth-google-btn');
+    const fbBox = document.getElementById('auth-google-fallback');
+    if (!btnBox || !fbBox) return;
+    const cfg = this.authConfig;
+    if (cfg && cfg.google_enabled && cfg.google_client_id && window.google?.accounts?.id) {
+      fbBox.style.display = 'none';
+      btnBox.style.display = 'flex';
+      btnBox.innerHTML = '';
+      window.google.accounts.id.initialize({
+        client_id: cfg.google_client_id,
+        callback: (resp) => this.handleGoogleCredentialResponse(resp)
+      });
+      window.google.accounts.id.renderButton(btnBox, {
+        theme: 'outline',
+        size: 'large',
+        width: 300,
+        text: 'continue_with'
+      });
+    } else {
+      btnBox.style.display = 'none';
+      fbBox.style.display = 'block';
+    }
+  },
+
+  regenerateSignupGuestId() {
+    const inp = document.getElementById('signup-guest-id');
+    if (inp) {
+      const num = Math.floor(10000 + Math.random() * 90000);
+      inp.value = `guest${num}`;
+    }
+  },
+
+  copyTextValue(val) {
+    if (!val) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(val).then(() => this.showToast(`Copied ${val}`, 'success'));
+    } else {
+      this.showToast(`ID: ${val}`, 'info');
+    }
+  },
+
+  togglePwVisibility(inputId, btn) {
+    const inp = document.getElementById(inputId);
+    if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    if (btn) btn.textContent = show ? 'Hide' : 'Show';
+  },
+
+  checkCapsLock(ev, warnId) {
+    const el = document.getElementById(warnId);
+    if (el && ev.getModifierState) {
+      el.style.display = ev.getModifierState('CapsLock') ? 'block' : 'none';
+    }
+  },
+
+  updateStrengthMeter(pw) {
+    const fill = document.getElementById('signup-strength-fill');
+    const txt = document.getElementById('signup-strength-text');
+    if (!fill || !txt) return;
+    let score = 0;
+    if (pw.length >= 8) score++;
+    if (pw.length >= 12) score++;
+    if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
+    if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score++;
+    const pct = [0, 25, 50, 75, 100][score];
+    const colors = ['#dc3545', '#dc3545', '#f59e0b', '#10b981', '#059669'];
+    const labels = ['', 'Weak', 'Fair', 'Good', 'Strong'];
+    fill.style.width = `${pct}%`;
+    fill.style.background = colors[score];
+    txt.textContent = pw ? `Strength: ${labels[score]}` : '';
+  },
+
+  async submitLoginForm(e) {
+    e.preventDefault();
+    const idEl = document.getElementById('auth-login-id');
+    const pwEl = document.getElementById('auth-login-pw');
+    const remEl = document.getElementById('auth-login-remember');
+    const errEl = document.getElementById('auth-login-error');
+    const btn = document.getElementById('auth-login-submit');
+    if (errEl) errEl.style.display = 'none';
+    if (btn) btn.disabled = true;
+
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          identifier: (idEl?.value || '').trim(),
+          password: (pwEl?.value || '').trim(),
+          remember_me: Boolean(remEl?.checked)
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.user) {
+        this.csrfToken = data.csrf_token || '';
+        this.userProfile = data.user;
+        this.isAuthenticated = true;
+        this.setActiveUserId(data.user_id);
+        this.closeAuthScreen();
+        this.showLandingOrApp(true);
+        await this.bootstrapAuthenticatedApp();
+        this.showToast(`Welcome back, @${data.user.handle || data.user.user_id}`, 'success');
+      } else {
+        if (errEl) {
+          errEl.textContent = data.error || 'Incorrect ID or password';
+          errEl.style.display = 'block';
+        }
+      }
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = 'Network error. Please try again.';
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  async submitGuestSignup(e) {
+    e.preventDefault();
+    const guestId = (document.getElementById('signup-guest-id')?.value || '').trim();
+    const pw = (document.getElementById('signup-pw')?.value || '').trim();
+    const hp = (document.getElementById('signup-hp')?.value || '').trim();
+    const errEl = document.getElementById('auth-signup-error');
+    const btn = document.getElementById('auth-signup-submit');
+    if (errEl) errEl.style.display = 'none';
+    if (btn) btn.disabled = true;
+
+    try {
+      const res = await fetch('/api/auth/guest/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ sync_id: guestId, password: pw, hp_field: hp, remember_me: true })
+      });
+      const data = await res.json();
+      if (data.success && data.user) {
+        this.csrfToken = data.csrf_token || '';
+        this.userProfile = data.user;
+        this.isAuthenticated = true;
+        this.setActiveUserId(data.user_id);
+        this._pendingRecoveryCodes = data.recovery_codes || [];
+
+        const grid = document.getElementById('recovery-codes-grid');
+        if (grid) {
+          grid.innerHTML = this._pendingRecoveryCodes.map(c => `<div>${c}</div>`).join('');
+        }
+        document.getElementById('signup-form-step').style.display = 'none';
+        document.getElementById('signup-recovery-step').style.display = 'block';
+      } else {
+        if (errEl) {
+          errEl.textContent = data.error || 'Could not create account.';
+          errEl.style.display = 'block';
+        }
+      }
+    } catch (err) {
+      if (errEl) {
+        errEl.textContent = 'Network error creating account.';
+        errEl.style.display = 'block';
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
+  downloadRecoveryCodes() {
+    const codes = this._pendingRecoveryCodes || [];
+    const handle = this.userProfile?.handle || this.userProfile?.user_id || 'guest';
+    const text = `${this.authConfig?.brand_name || 'PrepLedger'} Recovery Codes\nAccount: ${handle}\n\nKeep these one-time codes safe:\n${codes.join('\n')}\n`;
+    const blob = new Blob([text], { type: 'text/plain' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `prepledger-recovery-${handle}.txt`;
+    a.click();
+  },
+
+  async finishGuestSignupFlow() {
+    this.closeAuthScreen();
+    this.showLandingOrApp(true);
+    await this.bootstrapAuthenticatedApp();
+    this.showToast(`Welcome, ${this.userProfile?.handle || 'Guest'}!`, 'success');
+  },
+
+  debouncedHandleCheck(val) {
+    clearTimeout(this._handleTimer);
+    const statusEl = document.getElementById('choose-id-status');
+    const sugEl = document.getElementById('choose-id-suggestions');
+    if (statusEl) statusEl.textContent = 'Checking availability...';
+    if (sugEl) sugEl.innerHTML = '';
+
+    this._handleTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/handles/check?handle=${encodeURIComponent(val.trim())}`, { credentials: 'same-origin' });
+        const d = await res.json();
+        if (statusEl) {
+          statusEl.textContent = d.status === 'available' ? `✓ @${val.trim()} is available` : `✕ ${d.reason}`;
+          statusEl.style.color = d.status === 'available' ? 'var(--success)' : '#dc3545';
+        }
+        if (sugEl && d.suggestions && d.suggestions.length) {
+          sugEl.innerHTML = d.suggestions.map(s => `<button type="button" class="handle-chip" onclick="document.getElementById('choose-id-input').value='${s}'; app.debouncedHandleCheck('${s}')">@${s}</button>`).join('');
+        }
+      } catch (e) {}
+    }, 400);
+  },
+
+  async submitChooseId() {
+    const val = (document.getElementById('choose-id-input')?.value || '').trim();
+    const statusEl = document.getElementById('choose-id-status');
+    try {
+      const res = await this.apiFetch('/api/auth/choose-id', {
+        method: 'POST',
+        body: { handle: val }
+      });
+      const d = await res.json();
+      if (d.success && d.user) {
+        this.userProfile = d.user;
+        this.closeAuthScreen();
+        this.showLandingOrApp(true);
+        await this.bootstrapAuthenticatedApp();
+        this.showToast(`Handle @${d.user.handle} claimed!`, 'success');
+      } else if (statusEl) {
+        statusEl.textContent = `✕ ${d.error || 'Could not claim handle'}`;
+        statusEl.style.color = '#dc3545';
+      }
+    } catch (e) {}
+  },
+
+  async submitRecoverForm(e) {
+    e.preventDefault();
+    const id = (document.getElementById('recover-id')?.value || '').trim();
+    const code = (document.getElementById('recover-code')?.value || '').trim();
+    const pw = (document.getElementById('recover-new-pw')?.value || '').trim();
+    const msgEl = document.getElementById('auth-recover-msg');
+    try {
+      const res = await fetch('/api/auth/recover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: id, recovery_code: code, new_password: pw })
+      });
+      const d = await res.json();
+      if (msgEl) {
+        msgEl.textContent = d.message || d.error || 'Done';
+        msgEl.style.color = d.success ? 'var(--success)' : '#dc3545';
+        msgEl.style.display = 'block';
+      }
+      if (d.success) {
+        setTimeout(() => this.switchAuthScreen('login'), 1500);
+      }
+    } catch (err) {}
+  },
+
+  answerLandingDemo(btn, isCorrect) {
+    const fb = document.getElementById('landing-demo-feedback');
+    document.querySelectorAll('.landing-demo-opt').forEach(b => b.classList.remove('demo-correct', 'demo-wrong'));
+    btn.classList.add(isCorrect ? 'demo-correct' : 'demo-wrong');
+    if (fb) {
+      fb.style.display = 'block';
+      fb.textContent = isCorrect
+        ? 'Correct! Under Section 149(1) & Rule 3, every listed company and every public company with paid-up share capital ≥ ₹100 crore or turnover ≥ ₹300 crore must appoint at least one woman director.'
+        : 'Not quite — Section 149(1) applies to every listed company, and public companies with paid-up capital ≥ ₹100 cr or turnover ≥ ₹300 cr.';
+    }
+  },
+
+  openLegalModal(kind) {
+    const modal = document.getElementById('legal-modal');
+    const title = document.getElementById('legal-modal-title');
+    const body = document.getElementById('legal-modal-body');
+    const brand = this.authConfig?.brand_name || '[Brand Name]';
+    const email = this.authConfig?.support_email || '[support@yourdomain.com]';
+    if (!modal || !title || !body) return;
+    if (kind === 'privacy') {
+      title.textContent = 'Privacy Policy';
+      body.innerHTML = `<p><strong>${brand}</strong> stores your practice attempts, bookmarks, Mistakes Book notes, and account credentials solely to provide your study workspace across devices.</p><p>Google Sign-In requests only your basic OpenID profile and verified email. Guest accounts require no email. We do not sell or share personal data with third parties. Contact: <strong>${email}</strong>.</p>`;
+    } else {
+      title.textContent = 'Terms of Service';
+      body.innerHTML = `<p><strong>${brand}</strong> is an independent CA Final SPOM practice and mock-test study aid and is not affiliated with ICAI. Questions and explanations are provided for educational practice only.</p><p>You are responsible for safeguarding your guest password and recovery codes. Contact: <strong>${email}</strong>.</p>`;
+    }
+    modal.classList.add('active');
+  },
+
+  async resolveLegacyClaim(claim) {
+    try {
+      await this.apiFetch('/api/user/claim-legacy', {
+        method: 'POST',
+        body: { claim }
+      });
+      const banner = document.getElementById('legacy-claim-banner');
+      if (banner) banner.style.display = 'none';
+      await this.refreshAllUserData();
+      this.showToast(claim ? 'Previous progress claimed into your account!' : 'Previous progress kept archived.', 'success');
+    } catch (e) {}
+  },
+
+  async bootstrapAuthenticatedApp() {
     this.updateWorkspaceUI();
-    this.renderGoogleSignInButton();
+    await this.switchSet('A', false);
+    await this.renderChapterSelectionGrid();
+    await this.fetchQuestionBankCoverage();
+    await this.fetchStats();
+    await this.fetchReadiness();
+    await this.fetchBookmarks();
+    await this.loadResearchLogs();
   },
 
   renderGoogleSignInButton() {
@@ -321,11 +800,25 @@ const app = {
       });
       const data = await res.json();
       if (data.success && data.user_id) {
+        this.csrfToken = data.csrf_token || '';
         this.setActiveUserId(data.user_id);
         this.userProfile = data.user;
-        this.updateWorkspaceUI();
-        await this.refreshAllUserData();
+        this.isAuthenticated = true;
         this.closeWorkspaceModal();
+
+        if (data.needs_handle) {
+          const inp = document.getElementById('choose-id-input');
+          if (inp && data.suggested_handle) {
+            inp.value = data.suggested_handle;
+            this.debouncedHandleCheck(data.suggested_handle);
+          }
+          this.openAuthScreen('choose-id');
+          return;
+        }
+
+        this.closeAuthScreen();
+        this.showLandingOrApp(true);
+        await this.bootstrapAuthenticatedApp();
         this.showToast(
           data.merged
             ? `Signed in as ${data.user.name || 'Google User'} — guest progress merged!`
@@ -346,65 +839,142 @@ const app = {
       if (window.google && window.google.accounts && window.google.accounts.id) {
         window.google.accounts.id.disableAutoSelect();
       }
-      const res = await this.apiFetch('/api/auth/guest', { method: 'POST', body: {} });
-      const data = await res.json();
-      if (data.success && data.user_id) {
-        this.setActiveUserId(data.user_id);
-        this.userProfile = data.user;
-        this.updateWorkspaceUI();
-        this.renderGoogleSignInButton();
-        await this.refreshAllUserData();
-        this.showToast("Signed out to Guest Mode", 'info');
-      }
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      this.isAuthenticated = false;
+      this.userProfile = null;
+      this.csrfToken = '';
+      this.closeWorkspaceModal();
+      this.showLandingOrApp(false);
+      this.loadLandingStats();
+      this.showToast("Logged out safely.", 'info');
     } catch (err) {
       console.error("Sign out error:", err);
       this.showToast("Failed to sign out", 'error');
     }
   },
 
-  async switchGuestSyncId() {
-    const input = document.getElementById('guest-sync-input');
-    const syncId = (input ? input.value : '').trim();
-    if (!syncId || syncId.length < 4) {
-      this.showToast("Please enter a valid Guest Sync ID", 'warning');
+  async saveAccountPassword() {
+    const pwInput = document.getElementById('account-password-input');
+    const password = (pwInput ? pwInput.value : '').trim();
+    if (password.length < 4) {
+      this.showToast("Password must be at least 4 characters.", 'warning');
       return;
     }
     try {
-      const res = await this.apiFetch('/api/auth/guest', {
+      const res = await this.apiFetch('/api/auth/set-password', {
         method: 'POST',
-        body: { sync_id: syncId }
+        body: { password }
+      });
+      const data = await res.json();
+      if (data.success && data.user) {
+        this.userProfile = data.user;
+        if (pwInput) pwInput.value = '';
+        this.updateWorkspaceUI();
+        this.showToast("Password saved! Your account is now protected across devices.", 'success');
+      } else {
+        this.showToast(data.error || "Failed to save password", 'error');
+      }
+    } catch (err) {
+      console.error("Set password error:", err);
+      this.showToast("Network error saving password", 'error');
+    }
+  },
+
+  async updateCustomUsername() {
+    const input = document.getElementById('custom-username-input');
+    const username = (input ? input.value : '').trim();
+    if (!username) {
+      this.showToast("Please enter a username", 'warning');
+      return;
+    }
+    try {
+      const res = await this.apiFetch('/api/auth/username', {
+        method: 'POST',
+        body: { username }
+      });
+      const data = await res.json();
+      if (data.success && data.user) {
+        this.userProfile = data.user;
+        this.updateWorkspaceUI();
+        this.showToast(`Username updated to @${data.user.username}!`, 'success');
+      } else {
+        this.showToast(data.error || "Could not update username", 'error');
+      }
+    } catch (err) {
+      console.error("Username update error:", err);
+      this.showToast("Network error updating username", 'error');
+    }
+  },
+
+  async loginWithCredentials() {
+    const idInput = document.getElementById('guest-sync-input');
+    const pwInput = document.getElementById('login-password-input');
+    const identifier = (idInput ? idInput.value : '').trim();
+    const password = (pwInput ? pwInput.value : '').trim();
+
+    if (!identifier || identifier.length < 3) {
+      this.showToast("Please enter a valid Guest ID (e.g. guest48291) or @username", 'warning');
+      return;
+    }
+    try {
+      const res = await this.apiFetch('/api/auth/login', {
+        method: 'POST',
+        body: { identifier, password }
       });
       const data = await res.json();
       if (data.success && data.user_id) {
         this.setActiveUserId(data.user_id);
         this.userProfile = data.user;
-        if (input) input.value = '';
+        if (idInput) idInput.value = '';
+        if (pwInput) pwInput.value = '';
         this.updateWorkspaceUI();
         await this.refreshAllUserData();
         this.closeWorkspaceModal();
-        this.showToast("Guest workspace restored! Progress synced.", 'success');
+        const label = data.user.auth_type === 'google' ? `@${data.user.username}` : data.user.user_id;
+        this.showToast(`Logged in as ${label}! Progress synced.`, 'success');
       } else {
-        this.showToast(data.error || "Could not restore Guest Sync ID", 'error');
+        this.showToast(data.error || "Login failed. Check your ID and password.", 'error');
       }
     } catch (err) {
-      console.error("Guest restore error:", err);
-      this.showToast("Network error restoring Guest Sync ID", 'error');
+      console.error("Login error:", err);
+      this.showToast("Network error during login", 'error');
     }
   },
 
+  async switchGuestSyncId() {
+    return this.loginWithCredentials();
+  },
+
   async startNewGuestSession() {
-    if (!confirm("Start a brand new Guest session? Your previous Guest Sync ID can still be restored later if you copied it.")) {
+    const pwInput = document.getElementById('new-guest-password-input');
+    const password = (pwInput ? pwInput.value : '').trim();
+    if (password && password.length < 4) {
+      this.showToast("Password must be at least 4 characters (or leave blank to set later).", 'warning');
+      return;
+    }
+    if (!confirm("Create a brand new Guest ID (guest#####)? Your previous account can still be accessed anytime using its ID and password.")) {
       return;
     }
     try {
-      const res = await this.apiFetch('/api/auth/guest', { method: 'POST', body: {} });
+      const res = await this.apiFetch('/api/auth/guest', {
+        method: 'POST',
+        body: password ? { password } : {}
+      });
       const data = await res.json();
       if (data.success && data.user_id) {
         this.setActiveUserId(data.user_id);
         this.userProfile = data.user;
+        if (pwInput) pwInput.value = '';
         this.updateWorkspaceUI();
         await this.refreshAllUserData();
-        this.showToast("Started a fresh Guest workspace", 'success');
+        this.showToast(
+          password
+            ? `Created ${data.user_id} with password protection!`
+            : `Created ${data.user_id}! Set a password above to save across devices.`,
+          'success'
+        );
+      } else {
+        this.showToast(data.error || "Failed to create guest session", 'error');
       }
     } catch (err) {
       console.error(err);
@@ -413,15 +983,18 @@ const app = {
   },
 
   copyWorkspaceId() {
-    const uid = this.getUserId();
+    const profile = this.userProfile;
+    const val = (profile && profile.auth_type === 'google' && profile.username)
+      ? `@${profile.username}`
+      : this.getUserId();
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(uid).then(() => {
-        this.showToast("Sync ID copied to clipboard", 'success');
+      navigator.clipboard.writeText(val).then(() => {
+        this.showToast(`Copied ${val} to clipboard`, 'success');
       }).catch(() => {
-        this.showToast(`Sync ID: ${uid}`, 'info');
+        this.showToast(`ID: ${val}`, 'info');
       });
     } else {
-      this.showToast(`Sync ID: ${uid}`, 'info');
+      this.showToast(`ID: ${val}`, 'info');
     }
   },
 
@@ -488,14 +1061,10 @@ const app = {
   async init() {
     this.initTheme();
     this.initKeyboardShortcuts();
-    await this.initAuth();
-    await this.switchSet('A', false);
-    await this.renderChapterSelectionGrid();
-    await this.fetchQuestionBankCoverage();
-    await this.fetchStats();
-    await this.fetchReadiness();
-    await this.fetchBookmarks();
-    await this.loadResearchLogs();
+    const ok = await this.initAuth();
+    if (ok) {
+      await this.bootstrapAuthenticatedApp();
+    }
   },
 
   // Keyboard Shortcuts for Rapid Exam Navigation

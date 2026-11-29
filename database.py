@@ -12,15 +12,139 @@ Features:
 import sqlite3
 import json
 import os
+import re
 import shutil
-from datetime import datetime
+import hashlib
+import secrets
+import random
+from datetime import datetime, timedelta
+
+import config
 
 DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spom_portal.db")
 BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
 
+_pg_pool = None
+
+
+class _DualRow(dict):
+    """Row dict that also supports integer indexing (row[0]) like sqlite3.Row."""
+    def __getitem__(self, key):
+        if isinstance(key, int):
+            return list(self.values())[key]
+        return super().__getitem__(key)
+
+
+class _PgCursorWrapper:
+    """Thin cursor wrapper so sqlite3-style '?' queries & DDL work seamlessly on Neon Postgres."""
+    def __init__(self, cur):
+        self._cur = cur
+        self._last_id = None
+
+    def execute(self, sql, params=()):
+        pg_sql = sql.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+        if "INSERT OR IGNORE INTO" in pg_sql:
+            pg_sql = pg_sql.replace("INSERT OR IGNORE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
+        elif "INSERT OR REPLACE INTO" in pg_sql:
+            pg_sql = pg_sql.replace("INSERT OR REPLACE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
+        if params:
+            pg_sql = re.sub(r'%(?!s)', '%%', pg_sql.replace("?", "%s"))
+            self._cur.execute(pg_sql, params)
+        else:
+            self._cur.execute(pg_sql)
+        self._last_id = None
+        if pg_sql.lstrip().upper().startswith("INSERT ") and "ON CONFLICT" not in pg_sql.upper():
+            try:
+                self._cur.execute("SELECT LASTVAL() AS id")
+                row = self._cur.fetchone()
+                if row:
+                    self._last_id = row["id"] if isinstance(row, dict) else row[0]
+            except Exception:
+                pass
+        return self
+
+    def executemany(self, sql, seq_of_params):
+        pg_sql = sql.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+        if "INSERT OR IGNORE INTO" in pg_sql:
+            pg_sql = pg_sql.replace("INSERT OR IGNORE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
+        elif "INSERT OR REPLACE INTO" in pg_sql:
+            pg_sql = pg_sql.replace("INSERT OR REPLACE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
+        pg_sql = re.sub(r'%(?!s)', '%%', pg_sql.replace("?", "%s"))
+        self._cur.executemany(pg_sql, seq_of_params)
+        return self
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        return _DualRow(row) if isinstance(row, dict) else row
+
+    def fetchall(self):
+        return [_DualRow(r) if isinstance(r, dict) else r for r in self._cur.fetchall()]
+
+    @property
+    def lastrowid(self):
+        return self._last_id
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+
+class _PgConnectionWrapper:
+    def __init__(self, pool):
+        self._pool = pool
+        self._conn = pool.getconn()
+
+    def cursor(self):
+        return _PgCursorWrapper(self._conn.cursor())
+
+    def execute(self, sql, params=()):
+        cur = self.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        if self._conn is not None:
+            try:
+                if self._conn.info.transaction_status:
+                    self._conn.rollback()
+            except Exception:
+                pass
+            self._pool.putconn(self._conn)
+            self._conn = None
+
+
+def _get_pg_pool():
+    global _pg_pool
+    if _pg_pool is None:
+        from psycopg_pool import ConnectionPool
+        from psycopg.rows import dict_row
+        dsn = config.DATABASE_URL
+        if "sslmode=" not in dsn:
+            sep = "&" if "?" in dsn else "?"
+            dsn = f"{dsn}{sep}sslmode=require"
+        _pg_pool = ConnectionPool(
+            conninfo=dsn,
+            min_size=1,
+            max_size=10,
+            kwargs={"row_factory": dict_row},
+        )
+    return _pg_pool
+
+
 def get_db_connection():
+    if config.IS_POSTGRES:
+        return _PgConnectionWrapper(_get_pg_pool())
     conn = sqlite3.connect(DB_FILE)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
 def backup_database():
@@ -82,8 +206,7 @@ def init_db():
     """)
 
     # Check and add new columns to mcqs safely
-    cursor.execute("PRAGMA table_info(mcqs)")
-    existing_mcq_cols = {row['name'] for row in cursor.fetchall()}
+    existing_mcq_cols = _get_table_columns(cursor, "mcqs")
     
     new_mcq_cols = {
         'subtopic': "TEXT DEFAULT ''",
@@ -246,7 +369,9 @@ def init_db():
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS users (
         user_id TEXT PRIMARY KEY,
+        username TEXT,
         auth_type TEXT NOT NULL DEFAULT 'guest',
+        password_hash TEXT,
         google_sub TEXT UNIQUE,
         email TEXT,
         name TEXT,
@@ -255,15 +380,19 @@ def init_db():
         last_login_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
+    user_cols = _get_table_columns(cursor, "users")
+    if 'username' not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN username TEXT")
+    if 'password_hash' not in user_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username) WHERE username IS NOT NULL")
 
     # Multi-User Migration: Ensure user_id column and constraints exist on all user-scoped tables
-    cursor.execute("PRAGMA table_info(attempts)")
-    attempt_cols = {row['name'] for row in cursor.fetchall()}
+    attempt_cols = _get_table_columns(cursor, "attempts")
     if 'user_id' not in attempt_cols:
         cursor.execute("ALTER TABLE attempts ADD COLUMN user_id TEXT DEFAULT 'default'")
 
-    cursor.execute("PRAGMA table_info(bookmarks)")
-    bm_cols = {row['name'] for row in cursor.fetchall()}
+    bm_cols = _get_table_columns(cursor, "bookmarks")
     if 'user_id' not in bm_cols:
         cursor.execute("""
         CREATE TABLE bookmarks_v2 (
@@ -280,8 +409,7 @@ def init_db():
         cursor.execute("DROP TABLE bookmarks")
         cursor.execute("ALTER TABLE bookmarks_v2 RENAME TO bookmarks")
 
-    cursor.execute("PRAGMA table_info(mistakes_book)")
-    mb_cols = {row['name'] for row in cursor.fetchall()}
+    mb_cols = _get_table_columns(cursor, "mistakes_book")
     if 'user_id' not in mb_cols:
         cursor.execute("""
         CREATE TABLE mistakes_book_v2 (
@@ -307,8 +435,7 @@ def init_db():
         cursor.execute("DROP TABLE mistakes_book")
         cursor.execute("ALTER TABLE mistakes_book_v2 RENAME TO mistakes_book")
 
-    cursor.execute("PRAGMA table_info(question_progress)")
-    qp_cols = {row['name'] for row in cursor.fetchall()}
+    qp_cols = _get_table_columns(cursor, "question_progress")
     if 'user_id' not in qp_cols:
         cursor.execute("""
         CREATE TABLE question_progress_v2 (
@@ -336,6 +463,334 @@ def init_db():
     # Backfill or synchronize question_progress safely from attempts and mistakes
     _sync_question_progress(conn)
 
+    conn.commit()
+    conn.close()
+
+    # Run versioned schema migrations (001_auth, etc.)
+    run_migrations()
+
+
+def _get_table_columns(cursor, table_name):
+    """Return a set of column names for a table (works on both SQLite and Postgres)."""
+    if config.IS_POSTGRES:
+        cursor.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = ?",
+            (table_name,)
+        )
+        return {row['column_name'] for row in cursor.fetchall()}
+    cursor.execute(f"PRAGMA table_info({table_name})")
+    return {row['name'] for row in cursor.fetchall()}
+
+
+def run_migrations():
+    """Idempotent, versioned migration runner tracked via schema_version."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS schema_version (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    conn.commit()
+
+    cursor.execute("SELECT version FROM schema_version")
+    applied = {row[0] if not isinstance(row, dict) else row['version'] for row in cursor.fetchall()}
+
+    if 1 not in applied:
+        _apply_001_auth(conn)
+        cursor.execute("INSERT INTO schema_version (version, name) VALUES (1, '001_auth')")
+        conn.commit()
+
+    conn.close()
+
+
+def _apply_001_auth(conn):
+    """Migration 001: Auth, sessions, recovery codes, handle history, rate limits, per-user revisions."""
+    cursor = conn.cursor()
+    pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    # 1. Server-side sessions (256-bit token stored as SHA-256 hash)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS sessions (
+        id {pk_auto},
+        token_hash TEXT UNIQUE NOT NULL,
+        user_id TEXT NOT NULL,
+        csrf_token TEXT NOT NULL,
+        ip_address TEXT DEFAULT '',
+        user_agent TEXT DEFAULT '',
+        remember_me INTEGER DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        expires_at TIMESTAMP NOT NULL
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(token_hash)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id)")
+
+    # 2. One-time hashed recovery codes for guest accounts
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        used_at TIMESTAMP NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_recovery_codes_user_id ON recovery_codes(user_id)")
+
+    # 3. Handle change history & cool-down tracking
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS handle_history (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        old_handle TEXT NOT NULL,
+        old_handle_lower TEXT NOT NULL,
+        changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        available_after TIMESTAMP NOT NULL
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_handle_history_lower ON handle_history(old_handle_lower)")
+
+    # 4. Per-IP / per-ID rate limiting counters
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS login_attempts (
+        id {pk_auto},
+        key TEXT UNIQUE NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'login',
+        fail_count INTEGER DEFAULT 0,
+        locked_until TIMESTAMP NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_login_attempts_key ON login_attempts(key)")
+
+    # 5. Auth & security audit log
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS auth_audit_logs (
+        id {pk_auto},
+        user_id TEXT,
+        event_type TEXT NOT NULL,
+        ip_address TEXT DEFAULT '',
+        user_agent TEXT DEFAULT '',
+        metadata_json TEXT DEFAULT '{{}}',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_auth_audit_user ON auth_audit_logs(user_id)")
+
+    # 6. Per-user topic revision status (replaces global topics.is_revised)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS topic_revisions (
+        user_id TEXT NOT NULL,
+        topic_id INTEGER NOT NULL,
+        is_revised INTEGER DEFAULT 0,
+        last_revised_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, topic_id)
+    )
+    """)
+    cursor.execute("""
+    INSERT OR IGNORE INTO topic_revisions (user_id, topic_id, is_revised, last_revised_at)
+    SELECT 'default', id, is_revised, COALESCE(last_revised_at, CURRENT_TIMESTAMP)
+    FROM topics WHERE is_revised = 1
+    """)
+
+    # 7. Per-user preferences
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS user_preferences (
+        user_id TEXT PRIMARY KEY,
+        preferred_set TEXT DEFAULT 'A',
+        theme TEXT DEFAULT 'light',
+        exam_date TEXT,
+        daily_goal INTEGER DEFAULT 20,
+        study_intensity TEXT DEFAULT 'normal',
+        onboarding_done INTEGER DEFAULT 0,
+        prefs_json TEXT DEFAULT '{}',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    # 8. Extend users table safely
+    u_cols = _get_table_columns(cursor, "users")
+    for col_name, col_def in [
+        ("handle", "TEXT"),
+        ("handle_lower", "TEXT"),
+        ("display_name", "TEXT"),
+        ("email_verified", "INTEGER DEFAULT 0"),
+        ("avatar_url", "TEXT"),
+        ("role", "TEXT DEFAULT 'user'"),
+        ("is_active", "INTEGER DEFAULT 1"),
+        ("legacy_claimed", "INTEGER DEFAULT 0"),
+        ("recovery_acknowledged", "INTEGER DEFAULT 0"),
+        ("handle_changed_at", "TIMESTAMP"),
+    ]:
+        if col_name not in u_cols:
+            cursor.execute(f"ALTER TABLE users ADD COLUMN {col_name} {col_def}")
+    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_handle_lower ON users(handle_lower) WHERE handle_lower IS NOT NULL")
+
+    # 9. Ownership & visibility on mcqs + research_records
+    m_cols = _get_table_columns(cursor, "mcqs")
+    if "created_by_user_id" not in m_cols:
+        cursor.execute("ALTER TABLE mcqs ADD COLUMN created_by_user_id TEXT DEFAULT NULL")
+    if "visibility" not in m_cols:
+        cursor.execute("ALTER TABLE mcqs ADD COLUMN visibility TEXT DEFAULT 'global'")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcqs_creator ON mcqs(created_by_user_id)")
+
+    r_cols = _get_table_columns(cursor, "research_records")
+    if "created_by_user_id" not in r_cols:
+        cursor.execute("ALTER TABLE research_records ADD COLUMN created_by_user_id TEXT DEFAULT NULL")
+
+    # 10. Ensure flashcard_progress exists and add indexes on user_id across user-owned tables
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS flashcard_progress (
+        id {pk_auto},
+        user_id TEXT NOT NULL DEFAULT 'default',
+        card_key TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'unmastered',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, card_key)
+    )
+    """)
+    for tbl in ["attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress"]:
+        cursor.execute(f"CREATE INDEX IF NOT EXISTS idx_{tbl}_user_id ON {tbl}(user_id)")
+
+    conn.commit()
+
+
+# =========================================================================
+# PHASE 2: SERVER-SIDE SESSIONS, RATE LIMITING & AUTH AUDIT LOGS
+# =========================================================================
+
+def _hash_token(raw_token):
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def create_session(user_id, ip_address="", user_agent="", remember_me=False):
+    """Create a 256-bit opaque server-side session and return (raw_token, csrf_token, expires_at)."""
+    raw_token = secrets.token_urlsafe(32)
+    csrf_token = secrets.token_urlsafe(24)
+    token_hash = _hash_token(raw_token)
+    days = 30 if remember_me else 7
+    expires_at = (datetime.utcnow() + timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT INTO sessions (token_hash, user_id, csrf_token, ip_address, user_agent, remember_me, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (token_hash, user_id, csrf_token, ip_address[:64], user_agent[:255], 1 if remember_me else 0, expires_at))
+    conn.commit()
+    conn.close()
+    return raw_token, csrf_token, expires_at
+
+
+def get_session_by_token(raw_token):
+    """Look up an active session by raw token, checking expiry and updating last_seen_at."""
+    if not raw_token:
+        return None
+    token_hash = _hash_token(raw_token)
+    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT id, user_id, csrf_token, remember_me, expires_at
+    FROM sessions
+    WHERE token_hash = ? AND expires_at > ?
+    """, (token_hash, now_str))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None
+
+    sess = dict(row)
+    cursor.execute("UPDATE sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?", (sess["id"],))
+    conn.commit()
+    conn.close()
+    return sess
+
+
+def revoke_session(raw_token):
+    if not raw_token:
+        return False
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM sessions WHERE token_hash = ?", (_hash_token(raw_token),))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def revoke_all_sessions(user_id):
+    if not user_id:
+        return False
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def check_rate_limit(key, max_attempts=5):
+    """Return (allowed: bool, retry_after_seconds: int)."""
+    now = datetime.utcnow()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT fail_count, locked_until FROM login_attempts WHERE key = ?", (key,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return True, 0
+    locked_until = row["locked_until"]
+    if locked_until:
+        try:
+            lock_dt = datetime.strptime(str(locked_until)[:19], "%Y-%m-%d %H:%M:%S")
+            if lock_dt > now:
+                return False, int((lock_dt - now).total_seconds())
+        except ValueError:
+            pass
+    return True, 0
+
+
+def record_auth_attempt(key, kind="login", success=False, max_attempts=5, lock_minutes=15):
+    """Record a login/handle/recovery attempt and apply exponential/15m lock on repeated failures."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    if success:
+        cursor.execute("DELETE FROM login_attempts WHERE key = ?", (key,))
+        conn.commit()
+        conn.close()
+        return
+
+    cursor.execute("SELECT fail_count FROM login_attempts WHERE key = ?", (key,))
+    row = cursor.fetchone()
+    new_count = (row["fail_count"] if row else 0) + 1
+    locked_until = None
+    if new_count >= max_attempts:
+        locked_until = (datetime.utcnow() + timedelta(minutes=lock_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+
+    cursor.execute("""
+    INSERT INTO login_attempts (key, kind, fail_count, locked_until, updated_at)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(key) DO UPDATE SET
+        fail_count = excluded.fail_count,
+        locked_until = excluded.locked_until,
+        updated_at = CURRENT_TIMESTAMP
+    """, (key, kind, new_count, locked_until))
+    conn.commit()
+    conn.close()
+
+
+def log_auth_event(user_id, event_type, ip_address="", user_agent="", metadata=None):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT INTO auth_audit_logs (user_id, event_type, ip_address, user_agent, metadata_json)
+    VALUES (?, ?, ?, ?, ?)
+    """, (user_id, event_type, ip_address[:64], user_agent[:255], json.dumps(metadata or {})))
     conn.commit()
     conn.close()
 
@@ -554,14 +1009,17 @@ def upsert_topic(topic_data):
     conn.close()
 
 
-def mark_topic_revised(topic_id, is_revised=1):
+def mark_topic_revised(topic_id, is_revised=1, user_id='default'):
+    user_id = (user_id or 'default').strip()
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-    UPDATE topics 
-    SET is_revised = ?, last_revised_at = CURRENT_TIMESTAMP
-    WHERE id = ?
-    """, (is_revised, topic_id))
+    INSERT INTO topic_revisions (user_id, topic_id, is_revised, last_revised_at)
+    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id, topic_id) DO UPDATE SET
+        is_revised = excluded.is_revised,
+        last_revised_at = CURRENT_TIMESTAMP
+    """, (user_id, topic_id, is_revised))
     conn.commit()
     conn.close()
 
@@ -621,9 +1079,9 @@ def get_mcqs(set_name=None, chapter_code=None, source_tag=None, section_group=No
         FROM mcqs m
         LEFT JOIN bookmarks b ON m.id = b.mcq_id AND b.user_id = ?
         LEFT JOIN mistakes_book mb ON m.id = mb.mcq_id AND mb.user_id = ?
-        WHERE 1=1
+        WHERE (m.visibility = 'global' OR m.visibility IS NULL OR m.created_by_user_id = ?)
     """
-    params = [user_id, user_id]
+    params = [user_id, user_id, user_id]
     
     if set_name:
         query += " AND m.set_name = ?"
@@ -691,7 +1149,7 @@ def get_mcq_by_id(mcq_id, user_id='default'):
     conn.close()
     return dict(row) if row else None
 
-def add_mcq(data):
+def add_mcq(data, user_id=None, is_admin=False):
     conn = get_db_connection()
     cursor = conn.cursor()
     
@@ -705,6 +1163,13 @@ def add_mcq(data):
         else:
             section_group = 'Part II: Strategic Performance Management (50 Marks)' if chapter_code in ['B_PERF', 'B_EVA_DIV', 'B_TP', 'B_STD'] else 'Part I: Strategic Cost Management (50 Marks)'
 
+    if is_admin:
+        visibility = 'global'
+    elif data.get('submit_for_review'):
+        visibility = 'pending_review'
+    else:
+        visibility = 'private'
+
     cursor.execute("""
         INSERT INTO mcqs (
             set_name, section_group, chapter_code, topic, subtopic, question, 
@@ -713,8 +1178,8 @@ def add_mcq(data):
             exam_tip, source_tag, difficulty, is_case_study, case_scenario,
             why_incorrect_a, why_incorrect_b, why_incorrect_c, why_incorrect_d,
             source_url_or_ref, source_date, verification_status, is_outdated_law, amendment_notes,
-            is_user_uploaded
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            is_user_uploaded, created_by_user_id, visibility
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         set_name,
         section_group,
@@ -744,7 +1209,9 @@ def add_mcq(data):
         data.get('verification_status', 'Verified'),
         1 if data.get('is_outdated_law') else 0,
         data.get('amendment_notes', '').strip(),
-        1 if data.get('is_user_uploaded', True) else 0
+        1 if data.get('is_user_uploaded', True) else 0,
+        user_id,
+        visibility
     ))
     new_id = cursor.lastrowid
     conn.commit()
@@ -752,10 +1219,16 @@ def add_mcq(data):
 
     return new_id
 
-def delete_mcq(mcq_id):
+def delete_mcq(mcq_id, user_id=None, is_admin=False):
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("DELETE FROM mcqs WHERE id = ?", (mcq_id,))
+    if is_admin:
+        cursor.execute("DELETE FROM mcqs WHERE id = ?", (mcq_id,))
+    elif user_id:
+        cursor.execute("DELETE FROM mcqs WHERE id = ? AND created_by_user_id = ?", (mcq_id, user_id))
+    else:
+        conn.close()
+        return False
     deleted = cursor.rowcount > 0
     conn.commit()
     conn.close()
@@ -1483,72 +1956,532 @@ def reset_user_progress(user_id, allow_default=False):
 
 
 # =========================================================================
-# USER ACCOUNTS, GOOGLE SIGN-IN & GUEST WORKSPACE MIGRATION
+# USER ACCOUNTS, GOOGLE SIGN-IN, PASSWORDS & UNIQUE USERNAMES
 # =========================================================================
 
-def upsert_google_user(google_sub, email="", name="", picture=""):
-    """Create or update a Google-authenticated user profile and return it."""
+RESERVED_HANDLES = {
+    "admin", "administrator", "root", "support", "help", "api", "login", "logout",
+    "signup", "settings", "me", "null", "undefined", "icai", "ca", "official",
+    "moderator", "system", "guest", "prepledger", "privacy", "terms", "contact",
+    "choose-id", "recover", "profile", "health", "healthz"
+}
+
+COMMON_PASSWORDS = {
+    "password", "12345678", "123456789", "1234567890", "qwerty123", "admin123",
+    "letmein", "welcome1", "password1", "iloveyou", "sunshine", "princess",
+    "football", "baseball", "charlie1", "donald12", "qwertyui"
+}
+
+
+def _normalize_lookalike(text):
+    trans = str.maketrans({"1": "i", "0": "o", "3": "e", "4": "a", "5": "s", "7": "t", "@": "a", "$": "s"})
+    return re.sub(r'[._-]+', '', text.lower().translate(trans))
+
+
+def validate_handle(handle):
+    """Validate handle rules: 3-24 chars, starts with alnum, no consecutive separators, not reserved/email/URL."""
+    h = (handle or "").strip()
+    if len(h) < 3 or len(h) > 24:
+        return False, "Handle must be between 3 and 24 characters."
+    if "@" in h or "://" in h or h.lower().startswith("www."):
+        return False, "Handle cannot look like an email address or URL."
+    if not h[0].isalnum():
+        return False, "Handle must start with a letter or digit."
+    if h[-1] in "._-":
+        return False, "Handle cannot end with '.', '_', or '-'."
+    if not re.match(r'^[A-Za-z0-9][A-Za-z0-9._-]{1,22}[A-Za-z0-9]$', h):
+        return False, "Handle may only contain letters, digits, '.', '_', and '-'."
+    if ".." in h or "__" in h or "--" in h:
+        return False, "Handle cannot contain consecutive '.', '_', or '-'."
+    lower = h.lower()
+    norm = _normalize_lookalike(h)
+    if lower in RESERVED_HANDLES or norm in RESERVED_HANDLES:
+        return False, "This handle is reserved and cannot be claimed."
+    return True, ""
+
+
+def _is_handle_taken(cursor, handle_lower, exclude_user_id=None):
+    if exclude_user_id:
+        cursor.execute(
+            "SELECT 1 FROM users WHERE (LOWER(handle_lower) = ? OR LOWER(username) = ?) AND user_id != ?",
+            (handle_lower, handle_lower, exclude_user_id)
+        )
+    else:
+        cursor.execute(
+            "SELECT 1 FROM users WHERE LOWER(handle_lower) = ? OR LOWER(username) = ?",
+            (handle_lower, handle_lower)
+        )
+    if cursor.fetchone():
+        return True
+    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute(
+        "SELECT 1 FROM handle_history WHERE old_handle_lower = ? AND available_after > ?",
+        (handle_lower, now_str)
+    )
+    return bool(cursor.fetchone())
+
+
+def check_handle_availability(handle, exclude_user_id=None):
+    """Return {status, reason, suggestions} for live debounced availability checks."""
+    h = re.sub(r'^@+', '', (handle or "").strip())
+    ok, reason = validate_handle(h)
+    if not ok:
+        status = "reserved" if "reserved" in reason.lower() else "invalid"
+        return {"status": status, "reason": reason, "suggestions": []}
+
+    lower = h.lower()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    taken = _is_handle_taken(cursor, lower, exclude_user_id=exclude_user_id)
+    if not taken:
+        conn.close()
+        return {"status": "available", "reason": "Handle is available.", "suggestions": []}
+
+    suggestions = []
+    candidates = [
+        f"{h[:19]}_{random.randint(10, 99)}",
+        f"{h[:18]}.{random.randint(100, 999)}",
+        h.replace("_", "-") if "_" in h else f"{h[:19]}-ca"
+    ]
+    for cand in candidates:
+        c_ok, _ = validate_handle(cand)
+        if c_ok and not _is_handle_taken(cursor, cand.lower(), exclude_user_id=exclude_user_id):
+            suggestions.append(cand)
+    conn.close()
+    return {
+        "status": "taken",
+        "reason": f"@{h} is already taken.",
+        "suggestions": suggestions[:3]
+    }
+
+
+def _format_user_row(row):
+    """Convert a users DB row to a safe public profile dict (never exposing password_hash)."""
+    d = dict(row)
+    pw_hash = d.pop('password_hash', None)
+    d['has_password'] = bool(pw_hash)
+    if not d.get('handle') and d.get('username'):
+        d['handle'] = d['username']
+    if not d.get('username') and d.get('handle'):
+        d['username'] = d['handle']
+    if not d.get('handle'):
+        d['handle'] = d['user_id']
+        d['username'] = d['user_id']
+    if not d.get('display_name') and d.get('name'):
+        d['display_name'] = d['name']
+    return d
+
+
+def hash_password(password):
+    """Hash a password using salted PBKDF2-HMAC-SHA256 (>= 600,000 iterations)."""
+    salt = secrets.token_hex(16)
+    iters = 600_000
+    dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt.encode('utf-8'), iters)
+    return f"pbkdf2${iters}${salt}${dk.hex()}"
+
+
+def verify_password(password, stored_hash):
+    """Verify plaintext password against stored 600k (or legacy 100k) PBKDF2-HMAC-SHA256 hash."""
+    if not password or not stored_hash:
+        return False
+    parts = stored_hash.split('$')
+    if len(parts) == 4 and parts[0] == 'pbkdf2':
+        iters = int(parts[1])
+        salt, hex_dk = parts[2], parts[3]
+    elif len(parts) == 2:
+        iters = 100_000
+        salt, hex_dk = parts[0], parts[1]
+    else:
+        return False
+    dk = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt.encode('utf-8'), iters)
+    return secrets.compare_digest(dk.hex(), hex_dk)
+
+
+def validate_password_strength(password, handle_or_id=""):
+    pw = password or ""
+    if len(pw) < 8:
+        return False, "Password must be at least 8 characters long."
+    if pw.lower() in COMMON_PASSWORDS:
+        return False, "This password is too common. Please choose a stronger one."
+    if handle_or_id and pw.lower() == handle_or_id.lower():
+        return False, "Password cannot be the same as your ID or handle."
+    return True, ""
+
+
+def generate_recovery_codes(user_id, count=8):
+    """Generate 8 one-time recovery codes, store SHA-256 hashes, and return plaintext codes once."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM recovery_codes WHERE user_id = ?", (user_id,))
+    codes = []
+    for _ in range(count):
+        raw = f"{secrets.token_hex(2).upper()}-{secrets.token_hex(2).upper()}"
+        code_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        cursor.execute("INSERT INTO recovery_codes (user_id, code_hash) VALUES (?, ?)", (user_id, code_hash))
+        codes.append(raw)
+    conn.commit()
+    conn.close()
+    return codes
+
+
+def recover_password_with_code(identifier, recovery_code, new_password):
+    """Verify one-time recovery code, set new password, and revoke all sessions."""
+    clean_id = re.sub(r'^@+', '', (identifier or '').strip()).lower()
+    clean_code = (recovery_code or '').strip().upper()
+    if not clean_id or not clean_code:
+        return False, "ID and recovery code are required."
+
+    ok_pw, pw_err = validate_password_strength(new_password, clean_id)
+    if not ok_pw:
+        return False, pw_err
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT user_id FROM users WHERE LOWER(user_id) = ? OR LOWER(handle_lower) = ? OR LOWER(username) = ?",
+        (clean_id, clean_id, clean_id)
+    )
+    user_row = cursor.fetchone()
+    if not user_row:
+        conn.close()
+        return False, "Invalid ID or recovery code."
+
+    uid = user_row['user_id']
+    code_hash = hashlib.sha256(clean_code.encode("utf-8")).hexdigest()
+    cursor.execute(
+        "SELECT id FROM recovery_codes WHERE user_id = ? AND code_hash = ? AND used_at IS NULL",
+        (uid, code_hash)
+    )
+    rc_row = cursor.fetchone()
+    if not rc_row:
+        conn.close()
+        return False, "Invalid or already used recovery code."
+
+    pw_hash = hash_password(new_password)
+    cursor.execute("UPDATE recovery_codes SET used_at = CURRENT_TIMESTAMP WHERE id = ?", (rc_row['id'],))
+    cursor.execute("UPDATE users SET password_hash = ? WHERE user_id = ?", (pw_hash, uid))
+    cursor.execute("DELETE FROM sessions WHERE user_id = ?", (uid,))
+    conn.commit()
+    conn.close()
+    log_auth_event(uid, "password_recovered")
+    return True, "Password reset successfully. Please log in with your new password."
+
+
+def _determine_initial_role(cursor, handle_lower=""):
+    if config.ADMIN_HANDLE and handle_lower == config.ADMIN_HANDLE:
+        return "admin"
+    cursor.execute("SELECT COUNT(*) AS c FROM users")
+    row = cursor.fetchone()
+    count = row['c'] if isinstance(row, dict) else row[0]
+    return "admin" if count == 0 else "user"
+
+
+def generate_unique_guest_id(conn=None):
+    """Generate a unique guest##### ID (e.g. guest48291)."""
+    own_conn = conn is None
+    if own_conn:
+        conn = get_db_connection()
+    cursor = conn.cursor()
+    for _ in range(50):
+        digits = f"{random.randint(10000, 99999)}"
+        candidate = f"guest{digits}"
+        cursor.execute("SELECT 1 FROM users WHERE user_id = ? OR LOWER(username) = LOWER(?)", (candidate, candidate))
+        if not cursor.fetchone():
+            if own_conn:
+                conn.close()
+            return candidate
+    # Fallback to 7 digits if 5-digit space ever gets crowded
+    candidate = f"guest{random.randint(1000000, 9999999)}"
+    if own_conn:
+        conn.close()
+    return candidate
+
+
+def generate_unique_username(name="", email="", conn=None):
+    """Generate a Discord/LinkedIn-style unique lowercase handle (a-z0-9_)."""
+    raw = (name or '').strip()
+    if not raw and email:
+        raw = email.split('@', 1)[0]
+    base = re.sub(r'[^a-z0-9_]+', '_', raw.lower()).strip('_')
+    if len(base) < 3:
+        base = f"ca_{base}" if base else "spom_user"
+    base = base[:18].strip('_') or "spom_user"
+
+    own_conn = conn is None
+    if own_conn:
+        conn = get_db_connection()
+    cursor = conn.cursor()
+
+    candidate = base
+    cursor.execute("SELECT 1 FROM users WHERE LOWER(username) = LOWER(?)", (candidate,))
+    if not cursor.fetchone():
+        if own_conn:
+            conn.close()
+        return candidate
+
+    for _ in range(40):
+        suffix = random.randint(10, 9999)
+        candidate = f"{base[:18]}_{suffix}"
+        cursor.execute("SELECT 1 FROM users WHERE LOWER(username) = LOWER(?)", (candidate,))
+        if not cursor.fetchone():
+            if own_conn:
+                conn.close()
+            return candidate
+
+    candidate = f"{base[:12]}_{secrets.token_hex(3)}"
+    if own_conn:
+        conn.close()
+    return candidate
+
+
+def upsert_google_user(google_sub, email="", name="", picture="", email_verified=True):
+    """Create or update a Google-authenticated user profile. First-time users get needs_handle=True."""
     clean_sub = ''.join(c for c in str(google_sub) if c.isalnum() or c in '-_')[:58]
     user_id = f"g_{clean_sub}"
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-    INSERT INTO users (user_id, auth_type, google_sub, email, name, picture, last_login_at)
-    VALUES (?, 'google', ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(user_id) DO UPDATE SET
-        auth_type = 'google',
-        email = excluded.email,
-        name = excluded.name,
-        picture = excluded.picture,
-        last_login_at = CURRENT_TIMESTAMP
-    """, (user_id, clean_sub, email, name, picture))
+
+    cursor.execute("SELECT user_id, handle, handle_lower FROM users WHERE user_id = ?", (user_id,))
+    existing = cursor.fetchone()
+    role = _determine_initial_role(cursor) if not existing else None
+
+    if existing:
+        cursor.execute("""
+        UPDATE users
+        SET auth_type = CASE WHEN password_hash IS NOT NULL THEN 'both' ELSE 'google' END,
+            email = ?, email_verified = ?, name = ?, display_name = COALESCE(display_name, ?),
+            picture = ?, avatar_url = ?, last_login_at = CURRENT_TIMESTAMP
+        WHERE user_id = ?
+        """, (email, 1 if email_verified else 0, name, name, picture, picture, user_id))
+    else:
+        cursor.execute("""
+        INSERT INTO users (user_id, auth_type, google_sub, email, email_verified, name, display_name, picture, avatar_url, role, last_login_at)
+        VALUES (?, 'google', ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (user_id, clean_sub, email, 1 if email_verified else 0, name, name, picture, picture, role or 'user'))
+
     conn.commit()
-    cursor.execute("SELECT user_id, auth_type, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
+    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+    row = cursor.fetchone()
+    suggested = generate_unique_username(name=name, email=email, conn=conn) if not (row and row['handle']) else None
+    conn.close()
+
+    prof = _format_user_row(row) if row else {
+        "user_id": user_id, "auth_type": "google", "email": email, "name": name, "picture": picture, "has_password": False
+    }
+    prof["needs_handle"] = not bool(row and row['handle'])
+    if suggested:
+        prof["suggested_handle"] = suggested
+    return prof
+
+
+def create_guest_account(password=None, custom_id=None, name="Guest Student"):
+    """Create a new guest##### account (optionally with password)."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    user_id = custom_id or generate_unique_guest_id(conn=conn)
+    pw_hash = hash_password(password) if password else None
+    role = _determine_initial_role(cursor, user_id.lower())
+
+    cursor.execute("""
+    INSERT INTO users (user_id, username, handle, handle_lower, auth_type, password_hash, name, display_name, role, last_login_at)
+    VALUES (?, ?, ?, ?, 'guest', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(user_id) DO UPDATE SET
+        username = COALESCE(users.username, excluded.username),
+        handle = COALESCE(users.handle, excluded.handle),
+        handle_lower = COALESCE(users.handle_lower, excluded.handle_lower),
+        password_hash = COALESCE(excluded.password_hash, users.password_hash),
+        last_login_at = CURRENT_TIMESTAMP
+    """, (user_id, user_id, user_id, user_id.lower(), pw_hash, name, name, role))
+    conn.commit()
+    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
-    return dict(row) if row else {
-        "user_id": user_id, "auth_type": "google", "email": email, "name": name, "picture": picture
-    }
+    return _format_user_row(row)
+
+
+def claim_handle_atomic(user_id, new_handle, enforce_cooldown=True):
+    """Atomically claim or change a unique handle. Returns (profile, error_msg)."""
+    clean = re.sub(r'^@+', '', (new_handle or '').strip())
+    ok, reason = validate_handle(clean)
+    if not ok:
+        return None, reason
+
+    lower = clean.lower()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+    user_row = cursor.fetchone()
+    if not user_row:
+        conn.close()
+        return None, "Account not found."
+
+    old_handle = user_row['handle']
+    old_lower = user_row['handle_lower']
+    if old_lower == lower:
+        # Case-only update is always allowed
+        cursor.execute("UPDATE users SET handle = ?, username = ? WHERE user_id = ?", (clean, clean, user_id))
+        conn.commit()
+        cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+        prof = _format_user_row(cursor.fetchone())
+        conn.close()
+        return prof, None
+
+    if enforce_cooldown and old_handle and user_row['handle_changed_at']:
+        try:
+            changed_dt = datetime.strptime(str(user_row['handle_changed_at'])[:19], "%Y-%m-%d %H:%M:%S")
+            if (datetime.utcnow() - changed_dt).days < 30:
+                days_left = 30 - (datetime.utcnow() - changed_dt).days
+                conn.close()
+                return None, f"You can change your handle once every 30 days ({days_left} day(s) remaining)."
+        except ValueError:
+            pass
+
+    # Check 30-day cool-down in handle_history
+    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute(
+        "SELECT 1 FROM handle_history WHERE old_handle_lower = ? AND available_after > ? AND user_id != ?",
+        (lower, now_str, user_id)
+    )
+    if cursor.fetchone():
+        conn.close()
+        return None, f"@{clean} is in a 30-day cool-down period and cannot be claimed yet."
+
+    try:
+        cursor.execute(
+            "UPDATE users SET handle = ?, handle_lower = ?, username = ?, handle_changed_at = CURRENT_TIMESTAMP WHERE user_id = ?",
+            (clean, lower, clean, user_id)
+        )
+        if old_handle and old_lower:
+            avail_after = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+            cursor.execute(
+                "INSERT INTO handle_history (user_id, old_handle, old_handle_lower, available_after) VALUES (?, ?, ?, ?)",
+                (user_id, old_handle, old_lower, avail_after)
+            )
+        conn.commit()
+    except Exception as e:
+        conn.rollback()
+        conn.close()
+        if "unique" in str(e).lower() or "constraint" in str(e).lower():
+            return None, f"@{clean} is already taken."
+        return None, "Could not claim handle. Please try another."
+
+    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+    prof = _format_user_row(cursor.fetchone())
+    conn.close()
+    log_auth_event(user_id, "handle_changed", metadata={"old": old_handle, "new": clean})
+    return prof, None
 
 
 def upsert_guest_user(user_id, name="Guest Student"):
     """Ensure a guest profile row exists and return it."""
     if not user_id or user_id == 'default':
-        return {"user_id": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None}
+        return {"user_id": "default", "username": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None, "has_password": False}
+    return create_guest_account(password=None, custom_id=user_id, name=name)
+
+
+def set_user_password(user_id, new_password):
+    """Set or update a user's password."""
+    if not user_id or user_id == 'default':
+        return None
+    pw_hash = hash_password(new_password)
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-    INSERT INTO users (user_id, auth_type, name, last_login_at)
-    VALUES (?, 'guest', ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(user_id) DO UPDATE SET
-        last_login_at = CURRENT_TIMESTAMP
-    """, (user_id, name))
+    cursor.execute("SELECT 1 FROM users WHERE user_id = ?", (user_id,))
+    if not cursor.fetchone():
+        auth_type = 'google' if user_id.startswith('g_') else 'guest'
+        cursor.execute("INSERT INTO users (user_id, username, auth_type, password_hash, name) VALUES (?, ?, ?, ?, ?)",
+                       (user_id, user_id, auth_type, pw_hash, "Guest Student" if auth_type == 'guest' else "Google User"))
+    else:
+        cursor.execute("UPDATE users SET password_hash = ? WHERE user_id = ?", (pw_hash, user_id))
     conn.commit()
-    cursor.execute("SELECT user_id, auth_type, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
+    cursor.execute("SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
-    return dict(row) if row else {
-        "user_id": user_id, "auth_type": "guest", "email": None, "name": name, "picture": None
-    }
+    return _format_user_row(row) if row else None
+
+
+def update_username(user_id, new_username):
+    """Update unique @username (Discord/LinkedIn style). Returns (profile, error_msg)."""
+    clean = re.sub(r'^@+', '', (new_username or '').strip().lower())
+    if not re.match(r'^[a-z0-9_.]{3,24}$', clean):
+        return None, "Username must be 3–24 characters using lowercase letters, numbers, underscores, or dots."
+    if clean.startswith('guest') and len(clean) > 5 and clean[5:].isdigit():
+        return None, "Usernames starting with 'guest' + digits are reserved for Guest IDs."
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT user_id FROM users WHERE LOWER(username) = LOWER(?) AND user_id != ?", (clean, user_id))
+    if cursor.fetchone():
+        conn.close()
+        return None, f"@{clean} is already taken. Please try another username."
+
+    cursor.execute("UPDATE users SET username = ? WHERE user_id = ?", (clean, user_id))
+    conn.commit()
+    cursor.execute("SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row:
+        return None, "Account not found."
+    return _format_user_row(row), None
+
+
+def login_with_credentials(identifier, password):
+    """Authenticate by user_id or @username + password. Returns (profile, error_msg)."""
+    clean_id = re.sub(r'^@+', '', (identifier or '').strip())
+    if not clean_id:
+        return None, "Please enter your Guest ID or @username."
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(
+        "SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ? OR LOWER(username) = LOWER(?)",
+        (clean_id, clean_id)
+    )
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None, "No account found with that Guest ID or @username."
+
+    pw_hash = row['password_hash']
+    if not pw_hash:
+        # Legacy/unprotected guest account: allow login if no password was ever set
+        if row['auth_type'] == 'guest' and not password:
+            cursor.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE user_id = ?", (row['user_id'],))
+            conn.commit()
+            conn.close()
+            return _format_user_row(row), None
+        conn.close()
+        return None, "This account has no password set. Leave password empty to restore an unprotected guest ID, or sign in with Google."
+
+    if not password or not verify_password(password, pw_hash):
+        conn.close()
+        return None, "Incorrect password. Please try again."
+
+    cursor.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE user_id = ?", (row['user_id'],))
+    conn.commit()
+    conn.close()
+    return _format_user_row(row), None
 
 
 def get_user_profile(user_id):
     """Fetch user profile for either Google or Guest session."""
     if not user_id or user_id == 'default':
-        return {"user_id": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None}
+        return {"user_id": "default", "username": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None, "has_password": False}
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT user_id, auth_type, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
+    cursor.execute("SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
     if row:
-        return dict(row)
+        return _format_user_row(row)
     return {
         "user_id": user_id,
+        "username": user_id,
         "auth_type": "google" if user_id.startswith("g_") else "guest",
         "email": None,
         "name": "Google User" if user_id.startswith("g_") else "Guest Student",
-        "picture": None
+        "picture": None,
+        "has_password": False
     }
 
 
@@ -1861,3 +2794,153 @@ def get_exam_readiness(user_id='default', set_name='A'):
         "mastered_flashcards": mastered_cards,
         "mocks_taken": len(recent_mocks)
     }
+
+
+# =========================================================================
+# PHASE 5 / 7 / 9: SESSIONS, LEGACY CLAIM, EXPORT, DELETE & ADMIN
+# =========================================================================
+
+def get_user_sessions(user_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute("""
+    SELECT id, ip_address, user_agent, remember_me, created_at, last_seen_at, expires_at
+    FROM sessions
+    WHERE user_id = ? AND expires_at > ?
+    ORDER BY last_seen_at DESC
+    """, (user_id, now_str))
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
+
+
+def revoke_session_by_id(user_id, session_id):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM sessions WHERE id = ? AND user_id = ?", (session_id, user_id))
+    deleted = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
+
+
+def export_user_data(user_id):
+    """Export all user-owned data as a JSON-serializable dict."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    profile = get_user_profile(user_id)
+    data = {"exported_at": datetime.utcnow().isoformat() + "Z", "profile": profile}
+    for tbl in ["attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress", "topic_revisions", "user_preferences"]:
+        cursor.execute(f"SELECT * FROM {tbl} WHERE user_id = ?", (user_id,))
+        data[tbl] = [dict(r) for r in cursor.fetchall()]
+    cursor.execute("SELECT * FROM mcqs WHERE created_by_user_id = ?", (user_id,))
+    data["created_mcqs"] = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return data
+
+
+def delete_user_account(user_id):
+    """Hard-delete a user account and all of their personal data."""
+    if not user_id or user_id == 'default':
+        return False
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    for tbl in ["sessions", "recovery_codes", "handle_history", "auth_audit_logs", "topic_revisions",
+                "user_preferences", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress"]:
+        cursor.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM mcqs WHERE created_by_user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def has_unclaimed_legacy_data(user_id):
+    """Return True if 'default' has legacy progress and this user hasn't decided yet."""
+    if not user_id or user_id == 'default':
+        return False
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT legacy_claimed FROM users WHERE user_id = ?", (user_id,))
+    u = cursor.fetchone()
+    if not u or u['legacy_claimed']:
+        conn.close()
+        return False
+    cursor.execute("SELECT COUNT(*) AS c FROM attempts WHERE user_id = 'default'")
+    a_cnt = cursor.fetchone()['c']
+    cursor.execute("SELECT COUNT(*) AS c FROM mistakes_book WHERE user_id = 'default'")
+    m_cnt = cursor.fetchone()['c']
+    cursor.execute("SELECT COUNT(*) AS c FROM question_progress WHERE user_id = 'default'")
+    q_cnt = cursor.fetchone()['c']
+    conn.close()
+    return (a_cnt + m_cnt + q_cnt) > 0
+
+
+def claim_legacy_data(user_id, claim=True):
+    """Assign legacy 'default' progress to user_id, or mark declined/archived."""
+    if not user_id or user_id == 'default':
+        return False
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    if claim:
+        migrate_guest_progress('default', user_id)
+        cursor.execute("""
+        INSERT OR IGNORE INTO topic_revisions (user_id, topic_id, is_revised, last_revised_at)
+        SELECT ?, topic_id, is_revised, last_revised_at FROM topic_revisions WHERE user_id = 'default'
+        """, (user_id,))
+        cursor.execute("DELETE FROM topic_revisions WHERE user_id = 'default'")
+    cursor.execute("UPDATE users SET legacy_claimed = 1 WHERE user_id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return True
+
+
+def get_landing_stats():
+    """Public aggregate counts for the landing page (no personal data)."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT set_name, COUNT(*) AS c FROM mcqs WHERE visibility = 'global' OR visibility IS NULL GROUP BY set_name")
+    counts = {r['set_name']: r['c'] for r in cursor.fetchall()}
+    cursor.execute("SELECT set_name, COUNT(*) AS c FROM chapters GROUP BY set_name")
+    ch_counts = {r['set_name']: r['c'] for r in cursor.fetchall()}
+    conn.close()
+    return {
+        "set_a_mcqs": counts.get("A", 0),
+        "set_b_mcqs": counts.get("B", 0),
+        "total_mcqs": counts.get("A", 0) + counts.get("B", 0),
+        "set_a_chapters": ch_counts.get("A", 0),
+        "set_b_chapters": ch_counts.get("B", 0),
+    }
+
+
+def get_admin_overview():
+    """Admin metrics: user count, active today, failed-login spikes, pending review MCQs."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT COUNT(*) AS c FROM users")
+    total_users = cursor.fetchone()['c']
+    cursor.execute("SELECT COUNT(*) AS c FROM users WHERE CAST(last_login_at AS DATE) = CURRENT_DATE")
+    active_today = cursor.fetchone()['c']
+    cursor.execute("SELECT COUNT(*) AS c FROM login_attempts WHERE fail_count >= 3")
+    failed_spikes = cursor.fetchone()['c']
+    cursor.execute("SELECT id, set_name, chapter_code, topic, question, created_by_user_id FROM mcqs WHERE visibility = 'pending_review'")
+    pending_mcqs = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return {
+        "total_users": total_users,
+        "active_today": active_today,
+        "failed_login_spikes": failed_spikes,
+        "pending_mcqs": pending_mcqs,
+    }
+
+
+def approve_pending_mcq(mcq_id, approve=True):
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    new_vis = "global" if approve else "private"
+    cursor.execute("UPDATE mcqs SET visibility = ? WHERE id = ?", (new_vis, mcq_id))
+    updated = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return updated
