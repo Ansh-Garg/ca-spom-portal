@@ -17,6 +17,7 @@ import shutil
 import hashlib
 import secrets
 import random
+import threading
 from datetime import datetime, timedelta
 
 import config
@@ -25,6 +26,7 @@ DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spom_portal.
 BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
 
 _pg_pool = None
+_pg_pool_lock = threading.Lock()
 
 
 class _DualRow(dict):
@@ -92,7 +94,9 @@ class _PgCursorWrapper:
 class _PgConnectionWrapper:
     def __init__(self, pool):
         self._pool = pool
-        self._conn = pool.getconn()
+        self._conn = None   # set before any call that might raise
+        # Always pass a timeout so getconn() never blocks indefinitely.
+        self._conn = pool.getconn(timeout=15.0)
 
     def cursor(self):
         return _PgCursorWrapper(self._conn.cursor())
@@ -110,36 +114,92 @@ class _PgConnectionWrapper:
 
     def close(self):
         if self._conn is not None:
+            conn = self._conn
+            self._conn = None
             try:
-                if self._conn.info.transaction_status:
-                    self._conn.rollback()
+                if not conn.closed and conn.info.transaction_status:
+                    conn.rollback()
             except Exception:
                 pass
-            self._pool.putconn(self._conn)
-            self._conn = None
+            try:
+                self._pool.putconn(conn)
+            except Exception:
+                pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        if exc_type is not None:
+            try:
+                self.rollback()
+            except Exception:
+                pass
+        self.close()
+        return False
+
+    def __del__(self):
+        self.close()
 
 
 def _get_pg_pool():
     global _pg_pool
     if _pg_pool is None:
-        from psycopg_pool import ConnectionPool
-        from psycopg.rows import dict_row
-        dsn = config.DATABASE_URL
-        if "sslmode=" not in dsn:
-            sep = "&" if "?" in dsn else "?"
-            dsn = f"{dsn}{sep}sslmode=require"
-        _pg_pool = ConnectionPool(
-            conninfo=dsn,
-            min_size=1,
-            max_size=10,
-            kwargs={"row_factory": dict_row},
-        )
+        with _pg_pool_lock:
+            if _pg_pool is None:
+                from psycopg_pool import ConnectionPool
+                from psycopg.rows import dict_row
+                dsn = config.DATABASE_URL
+                if "sslmode=" not in dsn:
+                    sep = "&" if "?" in dsn else "?"
+                    dsn = f"{dsn}{sep}sslmode=require"
+                pool = ConnectionPool(
+                    conninfo=dsn,
+                    min_size=1,
+                    max_size=20,
+                    open=True,          # open eagerly so connections exist before first request
+                    timeout=15.0,       # getconn() max wait
+                    max_idle=120.0,     # return idle conns after 2 min
+                    max_lifetime=600.0, # recycle conns every 10 min
+                    reconnect_timeout=30.0,
+                    kwargs={
+                        "row_factory": dict_row,
+                        "connect_timeout": 10,
+                    },
+                )
+                # Block until the pool has at least one live connection.
+                # Prevents the first request from racing against pool startup.
+                try:
+                    pool.wait(timeout=15.0)
+                except Exception as e:
+                    print(f"[pool] wait() warning: {e} — continuing anyway")
+                _pg_pool = pool
     return _pg_pool
+
+
+def _reset_pg_pool():
+    """Clear cached pool so next call to _get_pg_pool() creates a fresh one."""
+    global _pg_pool
+    with _pg_pool_lock:
+        old = _pg_pool
+        _pg_pool = None
+        if old is not None:
+            try:
+                old.close()
+            except Exception:
+                pass
 
 
 def get_db_connection():
     if config.IS_POSTGRES:
-        return _PgConnectionWrapper(_get_pg_pool())
+        try:
+            return _PgConnectionWrapper(_get_pg_pool())
+        except Exception as first_err:
+            # Pool may have gone stale (PoolClosed, all conns bad, etc.).
+            # Reset and retry once with a fresh pool.
+            print(f"[db] pool error ({first_err}), resetting pool and retrying…")
+            _reset_pg_pool()
+            return _PgConnectionWrapper(_get_pg_pool())
     conn = sqlite3.connect(DB_FILE)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -2434,8 +2494,10 @@ def login_with_credentials(identifier, password):
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ? OR LOWER(username) = LOWER(?)",
-        (clean_id, clean_id)
+        """SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at
+           FROM users
+           WHERE user_id = ? OR LOWER(username) = LOWER(?) OR LOWER(handle) = LOWER(?)""",
+        (clean_id, clean_id, clean_id)
     )
     row = cursor.fetchone()
     if not row:

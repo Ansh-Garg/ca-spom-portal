@@ -16,6 +16,7 @@ import sys
 import csv
 import io
 import random
+import traceback
 from datetime import datetime
 
 import database
@@ -172,6 +173,16 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        try:
+            return self._do_GET_impl()
+        except Exception as e:
+            traceback.print_exc()
+            try:
+                self.send_json({"success": False, "error": "Temporary server error. Please retry."}, status_code=503)
+            except Exception:
+                pass
+
+    def _do_GET_impl(self):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
         query = urllib.parse.parse_qs(parsed_url.query)
@@ -179,6 +190,17 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         # 0. Dedicated Lightweight Health Check for Render & Uptime Pingers
         if path in ["/health", "/healthz"]:
             self.send_health_response()
+            return
+
+        # 0a. DB connectivity check (hits Neon with one SELECT 1)
+        if path == "/api/db/ping":
+            try:
+                conn = database.get_db_connection()
+                conn.cursor().execute("SELECT 1")
+                conn.close()
+                self.send_json({"success": True, "db": "ok"})
+            except Exception as e:
+                self.send_json({"success": False, "db": "error", "error": str(e)}, status_code=503)
             return
 
         sess, profile = self.get_authenticated_session()
@@ -826,6 +848,16 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        try:
+            return self._do_POST_impl()
+        except Exception as e:
+            traceback.print_exc()
+            try:
+                self.send_json({"success": False, "error": "Temporary server error. Please retry."}, status_code=503)
+            except Exception:
+                pass
+
+    def _do_POST_impl(self):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
 
@@ -1654,6 +1686,16 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.send_json({"success": False, "error": f"Endpoint not found: {path}"}, status_code=404)
 
     def do_DELETE(self):
+        try:
+            return self._do_DELETE_impl()
+        except Exception as e:
+            traceback.print_exc()
+            try:
+                self.send_json({"success": False, "error": "Temporary server error. Please retry."}, status_code=503)
+            except Exception:
+                pass
+
+    def _do_DELETE_impl(self):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
         query = urllib.parse.parse_qs(parsed_url.query)
@@ -1693,9 +1735,24 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.send_json({"success": False, "error": f"Endpoint not found: {path}"}, status_code=404)
 
 def run_server(port=PORT):
+    import threading
+
     database.init_db()
-    seed_data.seed_database()
-    seed_intelligence.seed_intelligence()
+
+    # Seed in a background thread so the HTTP server starts immediately.
+    # On Neon, seed operations can take 5-15 s on cold start; we don't want
+    # the render health-check to time out waiting for them.
+    def _seed():
+        try:
+            seed_data.seed_database()
+        except Exception as e:
+            print(f"[seed_data] warning: {e}")
+        try:
+            seed_intelligence.seed_intelligence()
+        except Exception as e:
+            print(f"[seed_intelligence] warning: {e}")
+
+    threading.Thread(target=_seed, daemon=True, name="seed-thread").start()
 
     server_address = ('', port)
     httpd = ThreadingHTTPServer(server_address, SPOMRequestHandler)
