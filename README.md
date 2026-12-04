@@ -1,23 +1,23 @@
-# PrepLedger
-**CA Final SPOM practice and mocks** — Set A (Corporate & Economic Laws) and Set B (Strategic Cost & Performance Management).
+# PrepLedger — CA Final SPOM Practice & Mocks
 
-## Features
-- **Authentication & Multi-Device Sync**: Google Sign-In (`google-auth`) + Guest accounts (`guest#####` with PBKDF2-SHA256 passwords & 8 recovery codes) and unique `@handle` identities.
-- **100-Mark CBT Simulator**: 50 questions × 2 marks, 180-minute timer, section tabs, option shuffling, and 5-state palette.
-- **10 Practice Modes**: Instant option-by-option explanations, statutory references, and exam trap alerts.
-- **Mistakes Book & Handbook**: Spaced revision tracking, flashcards, and quick-reference limits/formulas.
-- **Database**: SQLite locally (offline-capable) or managed Neon PostgreSQL via `DATABASE_URL` in production.
+PrepLedger is an exam-focused study platform for **ICAI CA Final SPOM** (**Set A: Corporate & Economic Laws** and **Set B: Strategic Cost & Performance Management**).
 
-## Quick Start (Local)
+## Key Features
+- **Authentication & Isolation:** Guest ID + PBKDF2 password + 8 one-time recovery codes, Google Sign-In, unique `@handle` claiming, server-side HttpOnly sessions, CSRF protection, and strict per-user data isolation.
+- **Dashboard & Onboarding:** Exam countdown, daily streak (1 grace day), daily goal ring, 90-day heatmap, weak-chapter 1-click drill, resume-where-you-left-off, and achievements.
+- **Practice Engine:** 10 modes, spaced repetition (`1, 3, 7, 21` days), confidence tags (`Sure`/`Unsure`/`Guess`), issue reporting, offline retry queue with idempotency keys, and device-adaptive inline/sheet feedback.
+- **CBT Mock Simulator:** ICAI section-weighted mocks, server-authoritative timer & crash resume, palette drawer on phones, 5m/1m warnings, and sectional scorecards.
+- **Mistakes Book & Handbook:** Auto-promotion after 3 consecutive correct answers, reason tags, notes, CSV/print export, collapsible handbook, and Admin moderation console.
+
+## Quick Start (Local SQLite)
 ```bash
-python server.py 8080
+pip install -r requirements.txt
+python server.py
 ```
-Open `http://localhost:8080` in your browser.
+Open `http://localhost:8080`. Set `DATABASE_URL` in `.env` (see `.env.example`) for Neon Postgres.
 
-For Neon PostgreSQL and Google OAuth setup, copy `.env.example` to `.env` and see [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md).
-
-## Backups
-```bash
-python scripts/backup_restore.py backup
-python scripts/backup_restore.py restore backups/prepledger_backup_YYYYMMDD_HHMMSS.json
-```
+## Tests & Operations
+- Auth & Security: `python tests/test_auth_and_security.py`
+- Reliability & Cache: `python tests/test_reliability_and_cache.py`
+- Responsive & Adaptive UI (Playwright): `python tests/test_ui_adaptive.py`
+- Operations & Backup Runbook: `docs/RUNBOOK.md`

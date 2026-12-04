@@ -10,7 +10,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="manifest" href="/manifest.json">
   <link rel="stylesheet" href="styles.css?v=20261204">
+  <link rel="stylesheet" href="design-system.css?v=20261204">
+  <link rel="stylesheet" href="adaptive.css?v=20261204">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -197,10 +201,12 @@
         <li><button class="nav-item-btn" id="nav-practice" onclick="app.showTab('practice')">Testing Centre</button></li>
         <li><button class="nav-item-btn" id="nav-mistakes" onclick="app.showTab('mistakes')">Mistakes <span class="nav-count-badge" id="nav-mistakes-count">0</span></button></li>
         <li><button class="nav-item-btn" id="nav-studio" onclick="app.showTab('studio')">Studio</button></li>
+        <li><button class="nav-item-btn" id="nav-admin-btn" style="display:none" onclick="plFeatures.loadAdminOverview(); plOverlayMgr.open(document.getElementById('pl-admin-modal'))">Admin</button></li>
       </ul>
 
       <div class="nav-right-actions">
-        <button class="user-workspace-pill" id="workspace-pill" onclick="app.openWorkspaceModal()" title="Account, Google Sign-In & Multi-Device Sync">
+        <button class="btn-icon" id="nav-settings-btn" title="Settings" onclick="plFeatures.openSettingsModal()" aria-label="Settings">⚙</button>
+        <button class="user-workspace-pill" id="workspace-pill" onclick="plFeatures.openSettingsModal('account')" title="Account, Google Sign-In & Multi-Device Sync">
           <img id="nav-user-avatar" class="nav-user-avatar" src="" alt="" style="display: none;">
           <span class="user-status-dot" id="nav-user-dot"></span>
           <span class="user-id-text" id="user-id-display">Guest</span>
@@ -219,6 +225,14 @@
          TAB 1: DASHBOARD & TODAY'S PRIORITIES
          ========================================================================= -->
     <section id="tab-home" class="tab-pane active">
+      <div id="google-nudge-banner" class="ui-card" style="display:none;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap">
+        <span>You've studied 3+ sessions as a Guest. Link Google in Settings to back up across devices.</span>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.openSettingsModal('account')">Link Google</button>
+          <button type="button" class="ui-btn ui-btn--ghost" onclick="localStorage.setItem('pl_google_nudge_dismissed','1'); document.getElementById('google-nudge-banner').style.display='none'">Dismiss</button>
+        </div>
+      </div>
+      <div id="pl-dashboard-enhanced"></div>
       <!-- Editorial Hero Header -->
       <div class="hero-card">
         <div class="hero-tag">Official ICAI Syllabus • 0 Negative Marking • 50% Passing Standard</div>
@@ -933,20 +947,41 @@
             <!-- Populated dynamically -->
           </div>
 
-          <!-- Solution & Rationale Panel -->
-          <div id="practice-feedback-panel" class="explanation-box" style="display: none;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;">
-              <h6 style="margin: 0;">Statutory Rationale & Options Breakdown</h6>
-              <span id="practice-result-pill" class="badge success">Correct</span>
+          <!-- Confidence & Report Bar -->
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px" id="practice-meta-controls">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <span style="font-size:12px;color:var(--ds-text-muted)">Confidence:</span>
+              <button type="button" class="ui-badge" onclick="window._plConfidence='Sure'; document.querySelectorAll('#practice-meta-controls .ui-badge').forEach(b=>b.classList.remove('ui-badge--success')); this.classList.add('ui-badge--success')">Sure</button>
+              <button type="button" class="ui-badge" onclick="window._plConfidence='Unsure'; document.querySelectorAll('#practice-meta-controls .ui-badge').forEach(b=>b.classList.remove('ui-badge--success')); this.classList.add('ui-badge--success')">Unsure</button>
+              <button type="button" class="ui-badge" onclick="window._plConfidence='Guess'; document.querySelectorAll('#practice-meta-controls .ui-badge').forEach(b=>b.classList.remove('ui-badge--success')); this.classList.add('ui-badge--success')">Guess</button>
             </div>
-            <p id="practice-explanation-text" style="font-size: 0.92rem; margin-bottom: 1rem; line-height: 1.6;"></p>
+            <button type="button" class="ui-btn ui-btn--ghost" style="min-height:36px;font-size:12px" onclick="plFeatures.openReportModal(app.practiceState?.questions?.[app.practiceState.currentIndex]?.id)">⚑ Report problem</button>
+          </div>
 
-            <div id="practice-options-breakdown" style="margin-bottom: 1rem;">
-              <!-- Populated by JS -->
+          <!-- Solution & Rationale Panel (Inline on mobile, sheet on tablet, panel on desktop) -->
+          <div id="practice-feedback-panel" class="explanation-box practice-feedback-inline" style="display: none;">
+            <div class="practice-feedback-summary">
+              <div style="display:flex;align-items:center;gap:8px">
+                <span id="practice-result-pill" class="badge success">✓ Correct</span>
+                <span id="practice-oneline-answer" style="font-size:13px;font-weight:600"></span>
+              </div>
+              <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px;padding:0 12px" onclick="const w=document.getElementById('practice-feedback-why'); w.style.display=w.style.display==='none'?'block':'none'">Why?</button>
             </div>
+            <div id="practice-feedback-why" class="practice-feedback-why">
+              <p id="practice-explanation-text" style="font-size: 0.92rem; margin-bottom: 1rem; line-height: 1.6;"></p>
+              <div id="practice-options-breakdown" style="margin-bottom: 1rem;">
+                <!-- Populated by JS -->
+              </div>
+              <div id="practice-section-ref" style="font-weight: 600; color: var(--accent-gold); font-size: 0.88rem;"></div>
+              <div id="practice-exam-tip" class="exam-trap-box"></div>
+            </div>
+          </div>
 
-            <div id="practice-section-ref" style="font-weight: 600; color: var(--accent-gold); font-size: 0.88rem;"></div>
-            <div id="practice-exam-tip" class="exam-trap-box"></div>
+          <!-- Sticky Bottom Bar on Phones -->
+          <div class="practice-sticky-bar" id="practice-sticky-bar">
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.prevPracticeQuestion()">← Prev</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.toggleBookmark(app.practiceState?.questions?.[app.practiceState.currentIndex]?.id)">★ Star</button>
+            <button type="button" class="ui-btn ui-btn--primary" id="btn-practice-next-sticky" onclick="app.nextPracticeQuestion()">Next →</button>
           </div>
 
           <div style="display: flex; justify-content: space-between; margin-top: 1.5rem; align-items: center;">
@@ -1848,8 +1883,122 @@
     </div>
   </div>
 
-  <!-- App Script -->
+  <!-- App Scripts -->
   <script src="app.js?v=20261204"></script>
+  <script src="features.js?v=20261204"></script>
+
+  <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
+  <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
+    <div class="modal-content" style="max-width:680px;max-height:90dvh;overflow-y:auto">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h3 style="margin:0">Account &amp; Study Settings</h3>
+        <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()" aria-label="Close">&times;</button>
+      </div>
+      <div class="ui-tabs" id="pl-settings-tabs">
+        <button type="button" class="ui-tab active" data-tab="profile" onclick="plFeatures.switchSettingsTab('profile')">Profile</button>
+        <button type="button" class="ui-tab" data-tab="account" onclick="plFeatures.switchSettingsTab('account')">Account</button>
+        <button type="button" class="ui-tab" data-tab="security" onclick="plFeatures.switchSettingsTab('security')">Security</button>
+        <button type="button" class="ui-tab" data-tab="sessions" onclick="plFeatures.switchSettingsTab('sessions')">Active sessions</button>
+        <button type="button" class="ui-tab" data-tab="prefs" onclick="plFeatures.switchSettingsTab('prefs')">Preferences</button>
+        <button type="button" class="ui-tab" data-tab="data" onclick="plFeatures.switchSettingsTab('data')">Data</button>
+      </div>
+      <div class="pl-settings-pane" data-pane="profile" style="padding-top:14px">
+        <p>Handle: <strong id="set-prof-handle">@guest</strong> <span class="ui-badge" id="set-prof-type">Guest</span></p>
+        <div class="ui-field"><label for="set-display-name">Display Name</label><input id="set-display-name" type="text"></div>
+        <button type="button" class="ui-btn ui-btn--secondary" onclick="app.openWorkspaceModal()">Edit Handle / Workspace</button>
+      </div>
+      <div class="pl-settings-pane" data-pane="account" style="display:none;padding-top:14px">
+        <p>Link Google or manage your login method.</p>
+        <button type="button" class="ui-btn ui-btn--primary" onclick="plOverlayMgr.closeTop(); app.openWorkspaceModal()">Open Account Linker</button>
+        <button type="button" class="ui-btn ui-btn--ghost" onclick="app.signOutToGuest()">Log out</button>
+      </div>
+      <div class="pl-settings-pane" data-pane="security" style="display:none;padding-top:14px">
+        <p>Regenerate your 8 one-time recovery codes or update your password.</p>
+        <button type="button" class="ui-btn ui-btn--secondary" onclick="app.openWorkspaceModal()">Manage Password</button>
+      </div>
+      <div class="pl-settings-pane" data-pane="sessions" style="display:none;padding-top:14px">
+        <div id="set-sessions-list">Loading sessions...</div>
+      </div>
+      <div class="pl-settings-pane" data-pane="prefs" style="display:none;padding-top:14px">
+        <form onsubmit="plFeatures.savePreferencesForm(event)">
+          <div class="ui-field"><label for="pref-set">Default Set</label><select id="pref-set"><option value="A">Set A</option><option value="B">Set B</option><option value="BOTH">Both</option></select></div>
+          <div class="ui-field"><label for="pref-theme">Theme</label><select id="pref-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+          <div class="ui-field"><label for="pref-exam-date">Target Exam Date</label><input id="pref-exam-date" type="date"></div>
+          <div class="ui-field"><label for="pref-goal">Daily Question Target</label><input id="pref-goal" type="number" min="5" max="200" value="20"></div>
+          <div class="ui-field"><label for="pref-density">Density</label><select id="pref-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
+          <div class="ui-field"><label for="pref-font">Font Size</label><select id="pref-font"><option value="md">Standard</option><option value="lg">Large</option><option value="xl">Extra Large</option></select></div>
+          <label class="ui-toggle"><input type="checkbox" id="pref-achievements" checked><span>Show Achievements on Dashboard</span></label>
+          <button type="submit" class="ui-btn ui-btn--primary" style="width:100%;margin-top:12px">Save Preferences</button>
+        </form>
+      </div>
+      <div class="pl-settings-pane" data-pane="data" style="display:none;padding-top:14px">
+        <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.exportUserJson()">Export All My Data (JSON)</button>
+        <hr style="margin:16px 0;border-color:var(--ds-border)">
+        <h4 style="color:var(--ds-danger);margin:0 0 8px">Delete Account Permanently</h4>
+        <div class="ui-field"><label for="set-delete-confirm">Type your @handle to confirm</label><input id="set-delete-confirm" type="text" placeholder="your_handle"></div>
+        <button type="button" class="ui-btn ui-btn--danger" onclick="plFeatures.confirmDeleteAccount()">Delete My Account</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-Run Onboarding Wizard -->
+  <div class="modal-overlay" id="pl-onboarding-modal" role="dialog" aria-modal="true" aria-label="Study Setup">
+    <div class="modal-content" style="max-width:480px">
+      <h3 style="margin-top:0">Welcome to PrepLedger</h3>
+      <p style="font-size:13px;color:var(--ds-text-muted)">Personalize your SPOM study desk (you can skip or change anytime).</p>
+      <div class="ui-field"><label for="onb-set">Which SPOM Set?</label><select id="onb-set"><option value="A">Set A (Law)</option><option value="B">Set B (SCPM)</option><option value="BOTH">Both Sets</option></select></div>
+      <div class="ui-field"><label for="onb-exam">Target Exam Date</label><input id="onb-exam" type="date"></div>
+      <div class="ui-field"><label for="onb-goal">Daily Questions Goal</label><input id="onb-goal" type="number" value="20" min="5" max="200"></div>
+      <div class="ui-field"><label for="onb-theme">Theme</label><select id="onb-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+      <div style="display:flex;gap:8px;margin-top:12px">
+        <button type="button" class="ui-btn ui-btn--ghost" style="flex:1" onclick="plFeatures.finishOnboarding(true)">Skip</button>
+        <button type="button" class="ui-btn ui-btn--primary" style="flex:2" onclick="plFeatures.finishOnboarding(false)">Save &amp; Start</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report a Question Modal -->
+  <div class="modal-overlay" id="pl-report-modal" role="dialog" aria-modal="true" aria-label="Report Question">
+    <div class="modal-content" style="max-width:440px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Report a Problem</h3>
+        <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()">&times;</button>
+      </div>
+      <form onsubmit="plFeatures.submitQuestionReport(event)" style="margin-top:12px">
+        <div class="ui-field"><label for="rep-reason">Issue</label><select id="rep-reason"><option value="wrong_key">Wrong answer key</option><option value="outdated_law">Outdated law / amendment</option><option value="typo">Typo / formatting</option><option value="duplicate">Duplicate question</option></select></div>
+        <div class="ui-field"><label for="rep-details">Details (optional)</label><textarea id="rep-details" rows="3" placeholder="What should be fixed?"></textarea></div>
+        <button type="submit" class="ui-btn ui-btn--primary" style="width:100%">Submit Report</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Cheat Sheet -->
+  <div class="modal-overlay" id="pl-shortcuts-modal" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts">
+    <div class="modal-content" style="max-width:420px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">Keyboard Shortcuts</h3>
+        <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()">&times;</button>
+      </div>
+      <ul style="line-height:1.9;padding-left:18px;font-size:14px">
+        <li><code>A / B / C / D</code> or <code>1-4</code>: Select option</li>
+        <li><code>Enter</code>: Next / Save &amp; Next</li>
+        <li><code>ArrowLeft</code>: Previous question</li>
+        <li><code>?</code>: Toggle this cheat sheet</li>
+        <li><code>Esc</code>: Close active modal/sheet</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Admin Panel Modal -->
+  <div class="modal-overlay" id="pl-admin-modal" role="dialog" aria-modal="true" aria-label="Admin Console">
+    <div class="modal-content" style="max-width:780px;max-height:90dvh;overflow-y:auto">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h3 style="margin:0">Admin Console</h3>
+        <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()">&times;</button>
+      </div>
+      <div id="pl-admin-panel-body"></div>
+    </div>
+  </div>
 
   <!-- Mobile Bottom App Bar -->
   <nav class="mobile-bottom-nav" id="mobile-bottom-nav" aria-label="Mobile Navigation">

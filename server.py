@@ -21,6 +21,8 @@ import gzip
 import hashlib
 import threading
 import time
+import uuid
+import signal
 from datetime import datetime
 
 import database
@@ -128,6 +130,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         return super().do_HEAD()
 
     def end_headers(self):
+        req_id = getattr(self, '_request_id', None) or uuid.uuid4().hex[:12]
+        self._request_id = req_id
+        self.send_header('X-Request-ID', req_id)
         if not getattr(self, '_custom_cache_headers', False):
             self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
             self.send_header('Pragma', 'no-cache')
@@ -413,6 +418,54 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/user/legacy-status":
             self.send_json({"success": True, "legacy_pending": database.has_unclaimed_legacy_data(user_id)})
+            return
+
+        if path == "/api/user/preferences":
+            self.send_json({"success": True, "data": database.get_user_preferences(user_id)})
+            return
+
+        if path == "/api/dashboard/summary":
+            set_name = query.get('set', ['A'])[0].upper()
+            ck = f"user:{user_id}:dash:{set_name}"
+            cached = _CACHE.get(ck)
+            if cached:
+                summary = cached[0]
+            else:
+                summary = database.get_dashboard_summary(user_id, set_name=set_name)
+                _CACHE.set(ck, summary, ttl_sec=45)
+            self.send_json({"success": True, "data": summary})
+            return
+
+        if path == "/api/practice/session":
+            self.send_json({"success": True, "data": database.get_active_practice_session(user_id)})
+            return
+
+        if path == "/api/mock/active":
+            conn = database.get_db_connection()
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT * FROM mock_sessions WHERE user_id = ? AND status = 'active' ORDER BY started_at DESC LIMIT 1", (user_id,))
+                row = cur.fetchone()
+                data = dict(row) if row else None
+                if data and data.get('started_at'):
+                    st = data['started_at']
+                    st_dt = st if isinstance(st, datetime) else datetime.strptime(str(st)[:19], "%Y-%m-%d %H:%M:%S")
+                    elapsed = max(0, int((datetime.utcnow() - st_dt).total_seconds()))
+                    data['remaining_seconds'] = max(0, int(data.get('duration_seconds') or 10800) - elapsed)
+                self.send_json({"success": True, "data": data})
+            finally:
+                conn.close()
+            return
+
+        if path == "/api/mistakes/analytics":
+            self.send_json({"success": True, "data": database.get_mistakes_analytics(user_id)})
+            return
+
+        if path == "/api/mcqs/duplicates":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            self.send_json({"success": True, "data": database.find_duplicate_mcqs()})
             return
 
         if path == "/api/admin/overview":
@@ -1364,6 +1417,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     is_correct=is_correct,
                     selected_text=selected_text,
                     client_event_id=client_event_id,
+                    confidence=data.get('confidence'),
+                    time_spent_sec=data.get('time_spent_sec', 0),
                 )
                 _invalidate_user_cache(user_id)
                 self.send_json({"success": True, "user_id": user_id, **res})
@@ -1866,10 +1921,107 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
             mcq_id = int(data.get('mcq_id', 0))
             approve = bool(data.get('approve', True))
-            ok = database.approve_pending_mcq(mcq_id, approve=approve)
+            reject_reason = (data.get('reject_reason') or '').strip()
+            ok = database.approve_pending_mcq(mcq_id, approve=approve, reject_reason=reject_reason)
             if ok:
                 _invalidate_global_cache()
             self.send_json({"success": ok})
+            return
+
+        elif path == "/api/admin/report/resolve":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok = database.resolve_question_report(
+                int(data.get('report_id', 0)),
+                status=data.get('status', 'resolved'),
+                admin_notes=data.get('admin_notes', '')
+            )
+            self.send_json({"success": ok})
+            return
+
+        elif path == "/api/user/preferences":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            prefs = database.save_user_preferences(user_id, data)
+            _invalidate_user_cache(user_id)
+            self.send_json({"success": True, "data": prefs})
+            return
+
+        elif path == "/api/practice/report":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            mcq_id = int(data.get('mcq_id', 0))
+            if not mcq_id:
+                self.send_json({"success": False, "error": "mcq_id required"}, status_code=400)
+                return
+            rid = database.create_question_report(user_id, mcq_id, data.get('reason', 'wrong_key'), data.get('details', ''))
+            self.send_json({"success": True, "report_id": rid})
+            return
+
+        elif path == "/api/practice/session":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            sid = database.save_practice_session_state(
+                user_id=user_id,
+                set_name=data.get('set_name', 'A'),
+                mode=data.get('mode', 'mixed'),
+                question_ids=data.get('question_ids', []),
+                responses=data.get('responses', {}),
+                current_index=data.get('current_index', 0),
+                elapsed_seconds=data.get('elapsed_seconds', 0),
+                status=data.get('status', 'active')
+            )
+            _invalidate_user_cache(user_id)
+            self.send_json({"success": True, "session_id": sid})
+            return
+
+        elif path == "/api/mock/start":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ms = database.start_or_sync_mock_session(
+                user_id=user_id,
+                set_name=data.get('set_name', 'A'),
+                mode=data.get('mode', 'full_mock_50'),
+                question_ids=data.get('question_ids', []),
+                responses={},
+                statuses=data.get('statuses', []),
+                current_index=0,
+                duration_seconds=int(data.get('duration_seconds', 10800)),
+                tab_switches=0,
+                status='active'
+            )
+            self.send_json({"success": True, "data": ms})
+            return
+
+        elif path == "/api/mock/sync":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            sid = data.get('session_id')
+            if not sid:
+                self.send_json({"success": False, "error": "session_id required"}, status_code=400)
+                return
+            ms = database.start_or_sync_mock_session(
+                user_id=user_id,
+                set_name=data.get('set_name', 'A'),
+                mode=data.get('mode', 'full_mock_50'),
+                responses=data.get('responses', {}),
+                statuses=data.get('statuses', []),
+                current_index=data.get('current_index', 0),
+                tab_switches=data.get('tab_switches', 0),
+                status=data.get('status', 'active'),
+                session_id=sid
+            )
+            self.send_json({"success": True, "data": ms})
+            return
+
+        elif path == "/api/mistakes/bulk-status":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            cnt = database.bulk_update_mistakes(
+                user_id=user_id,
+                mistake_ids=data.get('ids', []),
+                status=data.get('status'),
+                archived=data.get('archived'),
+                reason_tag=data.get('reason_tag')
+            )
+            _invalidate_user_cache(user_id)
+            self.send_json({"success": True, "updated": cnt})
             return
 
         elif path == "/api/admin/cache/clear":
@@ -1968,6 +2120,16 @@ def run_server(port=PORT):
 
     server_address = ('', port)
     httpd = ThreadingHTTPServer(server_address, SPOMRequestHandler)
+
+    def _graceful_stop(signum, frame):
+        print(f"\nReceived signal {signum}, shutting down gracefully...")
+        threading.Thread(target=httpd.shutdown, daemon=True).start()
+
+    try:
+        signal.signal(signal.SIGTERM, _graceful_stop)
+        signal.signal(signal.SIGINT, _graceful_stop)
+    except Exception:
+        pass
     print(f"============================================================")
     print(f" CA FINAL SPOM HIGH-STAKES EXAM PORTAL")
     print(f" Port: {port} | Root: {PUBLIC_DIR}")

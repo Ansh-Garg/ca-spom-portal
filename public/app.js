@@ -757,6 +757,7 @@ const app = {
       this.fetchBookmarks(),
       this.loadResearchLogs()
     ]);
+    if (window.plFeatures) window.plFeatures.initAfterAuth();
   },
 
   _genClientEventId() {
@@ -2874,10 +2875,12 @@ const app = {
     this.reliableSave('/api/record-practice-attempt', {
       mcq_id: q.id,
       is_correct: isCorrect,
-      selected_text: selectedText
+      selected_text: selectedText,
+      confidence: window._plConfidence || null
     }, () => {
       this.fetchQuestionBankCoverage();
       this.fetchStats();
+      if (window.plFeatures) window.plFeatures.loadDashboardSummary();
     });
 
     // Highlight options in Review State
@@ -2899,17 +2902,36 @@ const app = {
       }
     }
 
-    // Populate statutory feedback panel
+    // Populate statutory feedback panel (device-adaptive K2)
     const feedbackPanel = document.getElementById('practice-feedback-panel');
     const resultPill = document.getElementById('practice-result-pill');
+    const oneLineEl = document.getElementById('practice-oneline-answer');
+    const whyBox = document.getElementById('practice-feedback-why');
 
+    feedbackPanel.classList.remove('is-correct', 'is-wrong', 'sheet-tablet');
     if (isCorrect) {
       resultPill.className = 'badge success';
-      resultPill.textContent = 'Correct (+2 Marks)';
+      resultPill.textContent = '✓ Correct (+2 Marks)';
+      feedbackPanel.classList.add('is-correct');
     } else {
       resultPill.className = 'badge danger';
-      resultPill.textContent = `Incorrect (Selected Option ${this.practiceState.selectedOption})`;
+      resultPill.textContent = `✕ Incorrect (Picked ${this.practiceState.selectedOption})`;
+      feedbackPanel.classList.add('is-wrong');
     }
+    if (oneLineEl) {
+      const corrTxt = (optsMap[correctKey] || '').slice(0, 72);
+      oneLineEl.textContent = `Right answer: ${correctKey} — ${corrTxt}`;
+    }
+    const vw = window.innerWidth;
+    if (whyBox) {
+      whyBox.style.display = vw < 768 ? 'none' : 'block';
+    }
+    if (vw >= 768 && vw <= 1023) {
+      feedbackPanel.classList.add('sheet-tablet');
+    }
+    setTimeout(() => {
+      try { feedbackPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+    }, 50);
 
     document.getElementById('practice-explanation-text').innerHTML = this.formatMCQText(q.explanation);
 

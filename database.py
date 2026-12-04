@@ -631,6 +631,11 @@ def run_migrations():
             _apply_002_constraints_and_indexes(conn)
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (2, '002_constraints_and_indexes')")
             conn.commit()
+
+        if 3 not in applied:
+            _apply_003_ux_features(conn)
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (3, '003_ux_features')")
+            conn.commit()
     except Exception:
         conn.rollback()
         raise
@@ -2000,10 +2005,12 @@ def record_question_progress(mcq_id, is_correct, user_id='default'):
         conn.close()
 
 
-def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text='', client_event_id=None):
-    """Record a single practice drill attempt + mistake/mastery + question_progress in 1 transaction with idempotency."""
+def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text='', client_event_id=None, confidence=None, time_spent_sec=0):
+    """Record a single practice drill attempt + mistake/mastery (3-streak auto-promote, 1/3/7/21d SR) + question_progress in 1 transaction."""
     user_id = (user_id or 'default').strip()
     evt_id = (client_event_id or '').strip() or None
+    conf = confidence if confidence in ('Sure', 'Unsure', 'Guess') else None
+    t_sec = max(0, int(time_spent_sec or 0))
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
@@ -2021,13 +2028,17 @@ def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text=''
         chapter_code = mcq['chapter_code']
 
         if is_correct:
-            cursor.execute("SELECT revision_status FROM mistakes_book WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
+            cursor.execute("SELECT revision_status, COALESCE(consecutive_correct, 0) AS cc FROM mistakes_book WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
             m_row = cursor.fetchone()
             if m_row:
-                new_status = 'Mastered' if m_row['revision_status'] == 'Reviewed' else 'Reviewed'
+                new_cc = int(m_row['cc'] or 0) + 1
+                new_status = 'Mastered' if new_cc >= 3 else 'Reviewed'
+                intervals = [1, 3, 7, 21]
+                days_ahead = intervals[min(new_cc - 1, len(intervals) - 1)]
+                next_rev = (datetime.utcnow() + timedelta(days=days_ahead)).strftime("%Y-%m-%d %H:%M:%S")
                 cursor.execute(
-                    "UPDATE mistakes_book SET revision_status = ?, last_attempted_at = CURRENT_TIMESTAMP WHERE mcq_id = ? AND user_id = ?",
-                    (new_status, mcq_id, user_id)
+                    "UPDATE mistakes_book SET revision_status = ?, consecutive_correct = ?, next_review_at = ?, last_attempted_at = CURRENT_TIMESTAMP WHERE mcq_id = ? AND user_id = ?",
+                    (new_status, new_cc, next_rev, mcq_id, user_id)
                 )
         else:
             orig_sel_key = 'A'
@@ -2035,29 +2046,35 @@ def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text=''
                 if mcq[f'option_{db_k.lower()}'] == selected_text:
                     orig_sel_key = db_k
                     break
+            next_rev = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute("""
-            INSERT INTO mistakes_book (user_id, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status)
-            VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, 'Unrevised')
+            INSERT INTO mistakes_book (user_id, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status, consecutive_correct, next_review_at)
+            VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, 'Unrevised', 0, ?)
             ON CONFLICT(user_id, mcq_id) DO UPDATE SET
                 incorrect_count = mistakes_book.incorrect_count + 1,
                 last_selected_option = excluded.last_selected_option,
                 last_attempted_at = CURRENT_TIMESTAMP,
-                revision_status = CASE WHEN mistakes_book.revision_status = 'Mastered' THEN 'Reviewed' ELSE mistakes_book.revision_status END
-            """, (user_id, mcq_id, set_name, chapter_code, orig_sel_key))
+                consecutive_correct = 0,
+                next_review_at = excluded.next_review_at,
+                revision_status = 'Unrevised'
+            """, (user_id, mcq_id, set_name, chapter_code, orig_sel_key, next_rev))
 
         last_res = 'correct' if is_correct else 'incorrect'
         cor_inc = 1 if is_correct else 0
         inc_inc = 0 if is_correct else 1
         cursor.execute("""
-        INSERT INTO question_progress (user_id, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at)
-        VALUES (?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO question_progress (user_id, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at, consecutive_correct, last_confidence, last_time_sec)
+        VALUES (?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?)
         ON CONFLICT(user_id, mcq_id) DO UPDATE SET
             attempt_count = question_progress.attempt_count + 1,
             correct_count = question_progress.correct_count + ?,
             incorrect_count = question_progress.incorrect_count + ?,
             last_result = excluded.last_result,
-            last_attempted_at = CURRENT_TIMESTAMP
-        """, (user_id, mcq_id, set_name, chapter_code, cor_inc, inc_inc, last_res, cor_inc, inc_inc))
+            last_attempted_at = CURRENT_TIMESTAMP,
+            consecutive_correct = CASE WHEN ? = 1 THEN COALESCE(question_progress.consecutive_correct, 0) + 1 ELSE 0 END,
+            last_confidence = COALESCE(excluded.last_confidence, question_progress.last_confidence),
+            last_time_sec = excluded.last_time_sec
+        """, (user_id, mcq_id, set_name, chapter_code, cor_inc, inc_inc, last_res, cor_inc, conf, t_sec, cor_inc, inc_inc, cor_inc))
 
         if evt_id:
             cursor.execute(
@@ -3312,32 +3329,510 @@ def get_landing_stats():
 
 
 def get_admin_overview():
-    """Admin metrics: user count, active today, failed-login spikes, pending review MCQs."""
+    """Admin metrics: user count, active today, failed-login spikes, pending review MCQs, reports & duplicates."""
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT COUNT(*) AS c FROM users")
-    total_users = cursor.fetchone()['c']
-    cursor.execute("SELECT COUNT(*) AS c FROM users WHERE CAST(last_login_at AS DATE) = CURRENT_DATE")
-    active_today = cursor.fetchone()['c']
-    cursor.execute("SELECT COUNT(*) AS c FROM login_attempts WHERE fail_count >= 3")
-    failed_spikes = cursor.fetchone()['c']
-    cursor.execute("SELECT id, set_name, chapter_code, topic, question, created_by_user_id FROM mcqs WHERE visibility = 'pending_review'")
-    pending_mcqs = [dict(r) for r in cursor.fetchall()]
-    conn.close()
-    return {
-        "total_users": total_users,
-        "active_today": active_today,
-        "failed_login_spikes": failed_spikes,
-        "pending_mcqs": pending_mcqs,
-    }
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) AS c FROM users WHERE user_id != 'default'")
+        total_users = cursor.fetchone()['c']
+        cursor.execute("SELECT COUNT(*) AS c FROM users WHERE user_id != 'default' AND CAST(last_login_at AS DATE) = CURRENT_DATE")
+        active_today = cursor.fetchone()['c']
+        cursor.execute("SELECT key, kind, fail_count, updated_at FROM login_attempts WHERE fail_count >= 3 ORDER BY updated_at DESC LIMIT 20")
+        spike_rows = [dict(r) for r in cursor.fetchall()]
+        cursor.execute("SELECT id, set_name, chapter_code, topic, question, created_by_user_id FROM mcqs WHERE visibility = 'pending_review'")
+        pending_mcqs = [dict(r) for r in cursor.fetchall()]
+        cursor.execute("""
+            SELECT qr.*, m.question AS mcq_question, m.set_name, m.chapter_code, u.handle
+            FROM question_reports qr
+            JOIN mcqs m ON qr.mcq_id = m.id
+            LEFT JOIN users u ON qr.user_id = u.user_id
+            WHERE qr.status = 'open'
+            ORDER BY qr.created_at DESC LIMIT 50
+        """)
+        open_reports = [dict(r) for r in cursor.fetchall()]
+        dups = find_duplicate_mcqs()
+        return {
+            "total_users": total_users,
+            "active_today": active_today,
+            "failed_login_spikes": len(spike_rows),
+            "spike_details": spike_rows,
+            "pending_mcqs": pending_mcqs,
+            "open_reports": open_reports,
+            "duplicate_mcqs": dups,
+        }
+    finally:
+        conn.close()
 
 
-def approve_pending_mcq(mcq_id, approve=True):
+def approve_pending_mcq(mcq_id, approve=True, reject_reason=None):
     conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        new_vis = "global" if approve else "rejected"
+        cursor.execute("UPDATE mcqs SET visibility = ?, rejected_reason = ? WHERE id = ?", (new_vis, None if approve else (reject_reason or "Rejected by admin"), mcq_id))
+        updated = cursor.rowcount > 0
+        conn.commit()
+        return updated
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def _apply_003_ux_features(conn):
+    """Migration 003: Question reports, practice/mock cross-device sessions, spaced repetition & mistake tags."""
     cursor = conn.cursor()
-    new_vis = "global" if approve else "private"
-    cursor.execute("UPDATE mcqs SET visibility = ? WHERE id = ?", (new_vis, mcq_id))
-    updated = cursor.rowcount > 0
+    pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS question_reports (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        mcq_id INTEGER NOT NULL,
+        reason TEXT NOT NULL,
+        details TEXT DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'open',
+        admin_notes TEXT DEFAULT '',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        resolved_at TIMESTAMP DEFAULT NULL
+    )
+    """)
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS practice_sessions (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        set_name TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        question_ids_json TEXT NOT NULL,
+        responses_json TEXT NOT NULL DEFAULT '{{}}',
+        current_index INTEGER NOT NULL DEFAULT 0,
+        elapsed_seconds INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS mock_sessions (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        set_name TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        question_ids_json TEXT NOT NULL,
+        responses_json TEXT NOT NULL DEFAULT '{{}}',
+        statuses_json TEXT NOT NULL DEFAULT '[]',
+        current_index INTEGER NOT NULL DEFAULT 0,
+        duration_seconds INTEGER NOT NULL DEFAULT 10800,
+        tab_switches INTEGER NOT NULL DEFAULT 0,
+        started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        status TEXT NOT NULL DEFAULT 'active',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    qp_cols = _get_table_columns(cursor, "question_progress")
+    if "consecutive_correct" not in qp_cols:
+        cursor.execute("ALTER TABLE question_progress ADD COLUMN consecutive_correct INTEGER DEFAULT 0")
+    if "last_confidence" not in qp_cols:
+        cursor.execute("ALTER TABLE question_progress ADD COLUMN last_confidence TEXT DEFAULT NULL")
+    if "last_time_sec" not in qp_cols:
+        cursor.execute("ALTER TABLE question_progress ADD COLUMN last_time_sec INTEGER DEFAULT 0")
+
+    mb_cols = _get_table_columns(cursor, "mistakes_book")
+    if "reason_tag" not in mb_cols:
+        cursor.execute("ALTER TABLE mistakes_book ADD COLUMN reason_tag TEXT DEFAULT NULL")
+    if "consecutive_correct" not in mb_cols:
+        cursor.execute("ALTER TABLE mistakes_book ADD COLUMN consecutive_correct INTEGER DEFAULT 0")
+    if "archived" not in mb_cols:
+        cursor.execute("ALTER TABLE mistakes_book ADD COLUMN archived INTEGER DEFAULT 0")
+    if "next_review_at" not in mb_cols:
+        cursor.execute("ALTER TABLE mistakes_book ADD COLUMN next_review_at TIMESTAMP DEFAULT NULL")
+
+    m_cols = _get_table_columns(cursor, "mcqs")
+    if "rejected_reason" not in m_cols:
+        cursor.execute("ALTER TABLE mcqs ADD COLUMN rejected_reason TEXT DEFAULT NULL")
+
+    u_cols = _get_table_columns(cursor, "users")
+    if "login_count" not in u_cols:
+        cursor.execute("ALTER TABLE users ADD COLUMN login_count INTEGER DEFAULT 0")
+
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_qreports_status ON question_reports(status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_psess_user_status ON practice_sessions(user_id, status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_msess_user_status ON mock_sessions(user_id, status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_mistakes_archived_due ON mistakes_book(user_id, archived, next_review_at)")
     conn.commit()
-    conn.close()
-    return updated
+
+
+def get_user_preferences(user_id):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM user_preferences WHERE user_id = ?", (user_id,))
+        row = cursor.fetchone()
+        if not row:
+            return {
+                "user_id": user_id,
+                "preferred_set": "A",
+                "theme": "system",
+                "exam_date": "",
+                "daily_goal": 20,
+                "study_intensity": "standard",
+                "onboarding_done": 0,
+                "prefs": {"density": "comfortable", "font_size": "md", "achievements": True, "reminders": False, "tour_done": False, "widgets": ["countdown", "streak", "heatmap", "mastery"]}
+            }
+        d = dict(row)
+        try:
+            d["prefs"] = json.loads(d.get("prefs_json") or "{}")
+        except Exception:
+            d["prefs"] = {}
+        return d
+    finally:
+        conn.close()
+
+
+def save_user_preferences(user_id, data):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cur_p = get_user_preferences(user_id)
+        pref_set = (data.get("preferred_set") or cur_p.get("preferred_set") or "A").upper()
+        if pref_set not in ("A", "B", "BOTH"):
+            pref_set = "A"
+        theme = data.get("theme") or cur_p.get("theme") or "system"
+        exam_date = data.get("exam_date") if "exam_date" in data else (cur_p.get("exam_date") or "")
+        daily_goal = int(data.get("daily_goal") or cur_p.get("daily_goal") or 20)
+        intensity = data.get("study_intensity") or cur_p.get("study_intensity") or "standard"
+        onboarding_done = int(data.get("onboarding_done", cur_p.get("onboarding_done", 0)))
+        merged_prefs = dict(cur_p.get("prefs") or {})
+        if isinstance(data.get("prefs"), dict):
+            merged_prefs.update(data["prefs"])
+        cursor.execute("""
+        INSERT INTO user_preferences (user_id, preferred_set, theme, exam_date, daily_goal, study_intensity, onboarding_done, prefs_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id) DO UPDATE SET
+            preferred_set = excluded.preferred_set,
+            theme = excluded.theme,
+            exam_date = excluded.exam_date,
+            daily_goal = excluded.daily_goal,
+            study_intensity = excluded.study_intensity,
+            onboarding_done = excluded.onboarding_done,
+            prefs_json = excluded.prefs_json,
+            updated_at = CURRENT_TIMESTAMP
+        """, (user_id, pref_set, theme, exam_date, daily_goal, intensity, onboarding_done, json.dumps(merged_prefs)))
+        conn.commit()
+        return get_user_preferences(user_id)
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_dashboard_summary(user_id, set_name='A'):
+    """Aggregated dashboard payload: streak (1 grace day), daily goal ring, heatmap, trend, mastery, weak chapters, achievements."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        set_name = (set_name or 'A').upper()
+        prefs = get_user_preferences(user_id)
+
+        # Daily activity from attempts + question_progress
+        cursor.execute("""
+            SELECT CAST(last_attempted_at AS DATE) AS d, COUNT(*) AS c
+            FROM question_progress
+            WHERE user_id = ? AND last_attempted_at IS NOT NULL
+            GROUP BY CAST(last_attempted_at AS DATE)
+            ORDER BY d DESC LIMIT 90
+        """, (user_id,))
+        day_counts = {str(r['d'])[:10]: int(r['c']) for r in cursor.fetchall()}
+
+        today = datetime.utcnow().date()
+        today_str = today.isoformat()
+        today_count = day_counts.get(today_str, 0)
+
+        # Streak with 1 grace day
+        streak = 0
+        grace_used = False
+        for delta in range(0, 90):
+            d_str = (today - timedelta(days=delta)).isoformat()
+            if day_counts.get(d_str, 0) > 0:
+                streak += 1
+            elif delta == 0:
+                continue  # today not started yet doesn't break yesterday's streak
+            elif not grace_used:
+                grace_used = True
+            else:
+                break
+
+        # Accuracy trend & mock sparkline
+        cursor.execute("""
+            SELECT id, set_name, mode, score, max_marks, percentage, passed, attempted_at
+            FROM attempts
+            WHERE user_id = ?
+            ORDER BY attempted_at DESC LIMIT 20
+        """, (user_id,))
+        recent_attempts = [dict(r) for r in cursor.fetchall()]
+
+        # Chapter mastery & weak chapters for selected set
+        cursor.execute("""
+            SELECT c.code, c.name, c.weightage,
+                   COUNT(m.id) AS total_mcqs,
+                   SUM(CASE WHEN qp.attempt_count > 0 THEN 1 ELSE 0 END) AS attempted,
+                   SUM(CASE WHEN qp.correct_count > 0 THEN qp.correct_count ELSE 0 END) AS total_correct,
+                   SUM(CASE WHEN qp.attempt_count > 0 THEN qp.attempt_count ELSE 0 END) AS total_tries
+            FROM chapters c
+            LEFT JOIN mcqs m ON c.code = m.chapter_code AND c.set_name = m.set_name
+            LEFT JOIN question_progress qp ON m.id = qp.mcq_id AND qp.user_id = ?
+            WHERE c.set_name = ?
+            GROUP BY c.id
+            ORDER BY c.order_seq ASC
+        """, (user_id, set_name))
+        mastery = []
+        for r in cursor.fetchall():
+            d = dict(r)
+            tries = int(d['total_tries'] or 0)
+            corr = int(d['total_correct'] or 0)
+            acc = round((corr / tries * 100), 1) if tries > 0 else None
+            mastery.append({
+                "code": d['code'],
+                "name": d['name'],
+                "weightage": d['weightage'],
+                "total_mcqs": int(d['total_mcqs'] or 0),
+                "attempted": int(d['attempted'] or 0),
+                "accuracy": acc
+            })
+        weak_chapters = sorted([m for m in mastery if m['accuracy'] is not None and m['accuracy'] < 65], key=lambda x: x['accuracy'])[:4]
+
+        # Revision queue due count
+        cursor.execute("""
+            SELECT COUNT(*) AS c FROM mistakes_book
+            WHERE user_id = ? AND COALESCE(archived, 0) = 0 AND revision_status != 'Mastered'
+              AND (next_review_at IS NULL OR next_review_at <= CURRENT_TIMESTAMP)
+        """, (user_id,))
+        rev_due = int(cursor.fetchone()['c'] or 0)
+
+        # Active sessions for Resume card
+        cursor.execute("SELECT id, set_name, mode, current_index, updated_at FROM practice_sessions WHERE user_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1", (user_id,))
+        active_p = cursor.fetchone()
+        cursor.execute("SELECT id, set_name, mode, current_index, started_at, duration_seconds FROM mock_sessions WHERE user_id = ? AND status = 'active' ORDER BY started_at DESC LIMIT 1", (user_id,))
+        active_m = cursor.fetchone()
+
+        total_q_answered = sum(day_counts.values())
+        achievements = [
+            {"id": "first_100", "title": "Century Club", "desc": "Answer 100 questions", "unlocked": total_q_answered >= 100, "progress": min(100, total_q_answered)},
+            {"id": "streak_7", "title": "7-Day Streak", "desc": "Study 7 days in a row", "unlocked": streak >= 7, "progress": min(7, streak)},
+            {"id": "mock_50", "title": "SPOM Pass Ready", "desc": "Score >= 50% in a mock", "unlocked": any(float(a.get("percentage") or 0) >= 50 for a in recent_attempts), "progress": 100 if any(float(a.get("percentage") or 0) >= 50 for a in recent_attempts) else 0},
+        ]
+
+        return {
+            "preferences": prefs,
+            "today_count": today_count,
+            "daily_goal": int(prefs.get("daily_goal") or 20),
+            "streak_days": streak,
+            "grace_used": grace_used,
+            "heatmap": day_counts,
+            "recent_attempts": recent_attempts,
+            "chapter_mastery": mastery,
+            "weak_chapters": weak_chapters,
+            "revision_due_count": rev_due,
+            "resume_practice": dict(active_p) if active_p else None,
+            "resume_mock": dict(active_m) if active_m else None,
+            "achievements": achievements,
+        }
+    finally:
+        conn.close()
+
+
+def create_question_report(user_id, mcq_id, reason, details=''):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO question_reports (user_id, mcq_id, reason, details) VALUES (?, ?, ?, ?)",
+            (user_id, int(mcq_id), (reason or 'other')[:64], (details or '')[:500])
+        )
+        rid = cursor.lastrowid
+        conn.commit()
+        return rid
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def resolve_question_report(report_id, status='resolved', admin_notes=''):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE question_reports SET status = ?, admin_notes = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?",
+            (status, admin_notes, int(report_id))
+        )
+        ok = cursor.rowcount > 0
+        conn.commit()
+        return ok
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def find_duplicate_mcqs():
+    """Detect potential duplicate MCQs by normalized question prefix."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, set_name, chapter_code, question FROM mcqs WHERE visibility != 'rejected' OR visibility IS NULL")
+        seen = {}
+        dups = []
+        for r in cursor.fetchall():
+            norm = re.sub(r'[^a-z0-9]+', '', (r['question'] or '').lower())[:90]
+            if not norm:
+                continue
+            if norm in seen:
+                dups.append({"original_id": seen[norm], "duplicate_id": r['id'], "set_name": r['set_name'], "chapter_code": r['chapter_code'], "snippet": (r['question'] or '')[:100]})
+            else:
+                seen[norm] = r['id']
+        return dups[:50]
+    finally:
+        conn.close()
+
+
+def save_practice_session_state(user_id, set_name, mode, question_ids, responses, current_index=0, elapsed_seconds=0, status='active'):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM practice_sessions WHERE user_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1", (user_id,))
+        row = cursor.fetchone()
+        if row:
+            sid = row['id']
+            cursor.execute("""
+                UPDATE practice_sessions
+                SET set_name = ?, mode = ?, question_ids_json = ?, responses_json = ?, current_index = ?, elapsed_seconds = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ?
+            """, (set_name, mode, json.dumps(question_ids), json.dumps(responses), int(current_index), int(elapsed_seconds), status, sid, user_id))
+        else:
+            cursor.execute("""
+                INSERT INTO practice_sessions (user_id, set_name, mode, question_ids_json, responses_json, current_index, elapsed_seconds, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (user_id, set_name, mode, json.dumps(question_ids), json.dumps(responses), int(current_index), int(elapsed_seconds), status))
+            sid = cursor.lastrowid
+        conn.commit()
+        return sid
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_active_practice_session(user_id):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM practice_sessions WHERE user_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1", (user_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d['question_ids'] = json.loads(d.get('question_ids_json') or '[]')
+        d['responses'] = json.loads(d.get('responses_json') or '{}')
+        return d
+    finally:
+        conn.close()
+
+
+def start_or_sync_mock_session(user_id, set_name, mode, question_ids=None, responses=None, statuses=None, current_index=0, duration_seconds=10800, tab_switches=0, status='active', session_id=None):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        if session_id:
+            cursor.execute("""
+                UPDATE mock_sessions
+                SET responses_json = ?, statuses_json = ?, current_index = ?, tab_switches = ?, status = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND user_id = ?
+            """, (json.dumps(responses or {}), json.dumps(statuses or []), int(current_index), int(tab_switches), status, int(session_id), user_id))
+            conn.commit()
+            cursor.execute("SELECT * FROM mock_sessions WHERE id = ? AND user_id = ?", (int(session_id), user_id))
+            row = cursor.fetchone()
+        else:
+            cursor.execute("UPDATE mock_sessions SET status = 'abandoned' WHERE user_id = ? AND status = 'active'", (user_id,))
+            cursor.execute("""
+                INSERT INTO mock_sessions (user_id, set_name, mode, question_ids_json, responses_json, statuses_json, current_index, duration_seconds, tab_switches, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+            """, (user_id, set_name, mode, json.dumps(question_ids or []), json.dumps(responses or {}), json.dumps(statuses or []), int(current_index), int(duration_seconds), int(tab_switches)))
+            sid = cursor.lastrowid
+            conn.commit()
+            cursor.execute("SELECT * FROM mock_sessions WHERE id = ?", (sid,))
+            row = cursor.fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        started = d.get('started_at')
+        elapsed = 0
+        if started:
+            try:
+                st_dt = started if isinstance(started, datetime) else datetime.strptime(str(started)[:19], "%Y-%m-%d %H:%M:%S")
+                elapsed = max(0, int((datetime.utcnow() - st_dt).total_seconds()))
+            except Exception:
+                pass
+        d['remaining_seconds'] = max(0, int(d.get('duration_seconds') or 10800) - elapsed)
+        return d
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def bulk_update_mistakes(user_id, mistake_ids, status=None, archived=None, reason_tag=None):
+    if not mistake_ids:
+        return 0
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        ids = [int(i) for i in mistake_ids]
+        ph = ",".join("?" for _ in ids)
+        sets = []
+        params = []
+        if status is not None:
+            sets.append("revision_status = ?")
+            params.append(status)
+        if archived is not None:
+            sets.append("archived = ?")
+            params.append(int(archived))
+        if reason_tag is not None:
+            sets.append("reason_tag = ?")
+            params.append(reason_tag)
+        if not sets:
+            return 0
+        sql = f"UPDATE mistakes_book SET {', '.join(sets)} WHERE user_id = ? AND id IN ({ph})"
+        cursor.execute(sql, params + [user_id] + ids)
+        cnt = cursor.rowcount
+        conn.commit()
+        return cnt
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_mistakes_analytics(user_id):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT COALESCE(reason_tag, 'untagged') AS tag, COUNT(*) AS c
+            FROM mistakes_book
+            WHERE user_id = ? AND COALESCE(archived, 0) = 0
+            GROUP BY COALESCE(reason_tag, 'untagged')
+        """, (user_id,))
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
