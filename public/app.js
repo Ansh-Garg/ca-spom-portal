@@ -286,16 +286,21 @@ const app = {
 
   async initAuth() {
     try {
+      const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined;
       const [cfgRes, meRes] = await Promise.all([
-        fetch('/api/config/public', { credentials: 'same-origin' }),
-        fetch('/api/user/me', { credentials: 'same-origin' })
+        fetch('/api/config/public', { credentials: 'same-origin', signal: sig }),
+        fetch('/api/user/me', { credentials: 'same-origin', signal: sig })
       ]);
-      const cfg = await cfgRes.json();
-      const me = await meRes.json();
+      const cfg = cfgRes.ok ? await cfgRes.json() : {};
+      const me = meRes.ok ? await meRes.json() : { success: false, authenticated: false };
 
       if (cfg.success) {
         this.authConfig = cfg;
         this.applyBrandConfig(cfg);
+      }
+
+      if (!meRes.ok && meRes.status >= 500) {
+        this.showToast("Server is waking up — please wait a moment and retry.", 'warning');
       }
 
       if (me.success && me.authenticated && me.profile) {
@@ -738,13 +743,19 @@ const app = {
 
   async bootstrapAuthenticatedApp() {
     this.updateWorkspaceUI();
-    await this.switchSet('A', false);
-    await this.renderChapterSelectionGrid();
-    await this.fetchQuestionBankCoverage();
-    await this.fetchStats();
-    await this.fetchReadiness();
-    await this.fetchBookmarks();
-    await this.loadResearchLogs();
+    try {
+      await this.switchSet('A', false);
+    } catch (e) {
+      console.warn("switchSet error:", e);
+    }
+    await Promise.allSettled([
+      this.renderChapterSelectionGrid(),
+      this.fetchQuestionBankCoverage(),
+      this.fetchStats(),
+      this.fetchReadiness(),
+      this.fetchBookmarks(),
+      this.loadResearchLogs()
+    ]);
   },
 
   renderGoogleSignInButton() {
