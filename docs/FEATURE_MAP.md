@@ -16,3 +16,8 @@ Every shipped feature maps to a real backend input, a visible user benefit, and 
 | **Methodology, Review Status & Amendments** | `mcqs.review_status`, `POST /api/v1/admin/amendment` | Dashboard `Methodology` button | `docs/METHODOLOGY.md` |
 | **Admin Item Analysis (`n >= 20`)** | `app/domain/item_analysis.py`, `GET /api/v1/admin/item-analysis` | Admin Panel -> `Item Analysis (n>=20)` | `tests/test_unit_domain.py` |
 | **Offline Read-Only Handbook Cache** | `public/sw.js` (`prepledger-readonly-v1`) | Automatic for `/api/chapters` & `/api/handbook` | `public/sw.js` |
+| **RBAC, Step-Up, TOTP & Audit Log** | `app/domain/permissions.py`, `app/domain/totp.py`, `admin_audit_log` | Separate `/admin` console (`404` for non-admins) | `tests/test_unit_domain.py`, `tests/test_auth_and_security.py` |
+| **Server-Authoritative Scoring & Set Lock** | `create_server_mock_session`, `score_server_mock_session`, `check_server_drill_answer` | Locked Set header in `public/app.js` | `tests/test_auth_and_security.py`, `tests/test_e2e_v1.py` |
+| **Linked Identities & Account Merge** | `identities`, `account_merges`, `/api/auth/identities/*` | Full-page Settings -> Sign-in Methods | `database.py` |
+| **Full-Page Settings Redesign** | `/settings` SPA route | `plFeatures.openSettingsPage()` | `tests/test_ui_adaptive.py` |
+| **Subscription Plans & Entitlements** | `plans`, `entitlements`, `can_user_access_feature()` | Settings -> Plan & Billing (`Free Plan`) | `docs/PAYWALL_PLAN.md` |

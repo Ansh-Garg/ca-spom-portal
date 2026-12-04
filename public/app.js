@@ -1254,7 +1254,59 @@ const app = {
   },
 
   // Switch Active Module: Set A vs Set B
+  isTestActive() {
+    const pqv = document.getElementById('practice-quiz-view');
+    const practiceOpen = !!(pqv && pqv.style.display === 'block' && this.practiceState && this.practiceState.questions && this.practiceState.questions.length > 0);
+    return Boolean((this.mockExam && this.mockExam.active) || practiceOpen);
+  },
+
+  syncExamSetLock() {
+    const active = this.isTestActive();
+    const lockedSet = (this.mockExam && this.mockExam.active)
+      ? (this.mockExam.set || this.currentSet)
+      : (this.practiceState && this.practiceState.set) || this.currentSet;
+    try {
+      if (active) sessionStorage.setItem('pl_active_test_set', lockedSet);
+      else sessionStorage.removeItem('pl_active_test_set');
+    } catch (e) {}
+
+    const setSel = document.querySelector('.set-selector');
+    const navTabs = document.querySelector('.nav-tabs');
+    if (setSel) setSel.style.display = active ? 'none' : '';
+    if (navTabs) navTabs.style.display = active ? 'none' : '';
+
+    let lockEl = document.getElementById('pl-locked-set-banner');
+    if (active) {
+      if (!lockEl) {
+        lockEl = document.createElement('div');
+        lockEl.id = 'pl-locked-set-banner';
+        lockEl.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 12px;border-radius:8px;background:var(--ds-surface-2,#f1f5f9);border:1px solid var(--ds-border,#cbd5e1);font-size:13px;font-weight:700';
+        const header = document.querySelector('header .header-inner, header');
+        if (header) header.appendChild(lockEl);
+      }
+      lockEl.style.display = 'flex';
+      lockEl.innerHTML = `<span aria-label="Locked Paper">🔒 Paper: Set ${lockedSet} (Locked)</span><button type="button" class="ui-btn ui-btn--ghost" style="min-height:36px;padding:0 10px" onclick="app.exitActiveTestFromLock()">Exit</button>`;
+    } else if (lockEl) {
+      lockEl.style.display = 'none';
+    }
+  },
+
+  exitActiveTestFromLock() {
+    if (this.mockExam && this.mockExam.active) {
+      this.mockExam.active = false;
+      clearInterval(this.mockExam.timerInterval);
+      this.syncExamSetLock();
+      this.showTab('mock');
+    } else {
+      this.exitPracticeSession();
+    }
+  },
+
   async switchSet(setName, showToastMessage = true) {
+    if (this.isTestActive()) {
+      this.showToast("Finish or exit this test to change set", 'warning');
+      return;
+    }
     this.currentSet = setName.toUpperCase();
 
     const btnA = document.getElementById('set-a-btn');
@@ -2705,10 +2757,13 @@ const app = {
         return;
       }
 
+      this.practiceState.sessionId = data.session_id || null;
+      this.practiceState.set = data.set_name || this.currentSet;
       this.practiceState.questions = data.questions;
       this.practiceState.currentIndex = 0;
       this.practiceState.selectedOption = null;
       this.practiceState.isAnswerChecked = false;
+      if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
 
       document.getElementById('practice-selector-view').style.display = 'none';
       document.getElementById('practice-quiz-view').style.display = 'block';
@@ -2741,6 +2796,7 @@ const app = {
     this.practiceState.active = false;
     document.getElementById('practice-quiz-view').style.display = 'none';
     document.getElementById('practice-selector-view').style.display = 'block';
+    this.syncExamSetLock();
     this.fetchQuestionBankCoverage();
   },
 
@@ -2865,9 +2921,48 @@ const app = {
     const q = this.practiceState.questions[this.practiceState.currentIndex];
     this.practiceState.isAnswerChecked = true;
 
-    // Verify against shuffled correct key or canonical
-    const correctKey = (q.shuffled_correct_key || q.correct_option || 'A').trim().toUpperCase();
-    const isCorrect = (this.practiceState.selectedOption === correctKey);
+    const letters = ['A', 'B', 'C', 'D'];
+    const selIdx = letters.indexOf(this.practiceState.selectedOption);
+    const selectedOptId = (q.options && selIdx >= 0 && q.options[selIdx]) ? q.options[selIdx].id : this.practiceState.selectedOption;
+
+    let correctKey = 'A';
+    let isCorrect = false;
+    const optsMap = { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d };
+
+    if (this.practiceState.sessionId) {
+      try {
+        this.setSaveStatus('saving', 'Checking...');
+        const chkRes = await this.apiFetch('/api/practice/check', {
+          method: 'POST',
+          body: {
+            session_id: this.practiceState.sessionId,
+            mcq_id: q.id,
+            selected_option_id: selectedOptId,
+            confidence: window._plConfidence || null,
+            client_event_id: this._genClientEventId(),
+          },
+        });
+        const chkData = await chkRes.json();
+        if (chkData.success && chkData.data) {
+          const d = chkData.data;
+          isCorrect = !!d.is_correct;
+          q.explanation = d.explanation || q.explanation || '';
+          if (q.options && d.correct_option_id) {
+            const cIdx = q.options.findIndex(o => o.id === d.correct_option_id);
+            if (cIdx >= 0) correctKey = letters[cIdx];
+          }
+          if (!isCorrect && d.why_incorrect) {
+            q[`why_incorrect_${this.practiceState.selectedOption.toLowerCase()}`] = d.why_incorrect;
+          }
+          this.setSaveStatus('saved', 'Saved ✓');
+          this.fetchQuestionBankCoverage();
+          this.fetchStats();
+          if (window.plFeatures) window.plFeatures.loadDashboardSummary();
+        }
+      } catch (e) {
+        this.setSaveStatus('retrying', 'Retry needed');
+      }
+    }
 
     if (isCorrect) {
       this.practiceState.correctCount++;
@@ -2875,22 +2970,6 @@ const app = {
     } else {
       this.practiceState.incorrectCount++;
     }
-
-    // Selected text for DB mapping
-    const optsMap = { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d };
-    const selectedText = optsMap[this.practiceState.selectedOption] || '';
-
-    // Record attempt reliably with idempotency key & retry queue
-    this.reliableSave('/api/record-practice-attempt', {
-      mcq_id: q.id,
-      is_correct: isCorrect,
-      selected_text: selectedText,
-      confidence: window._plConfidence || null
-    }, () => {
-      this.fetchQuestionBankCoverage();
-      this.fetchStats();
-      if (window.plFeatures) window.plFeatures.loadDashboardSummary();
-    });
 
     // Highlight options in Review State
     document.querySelectorAll('#practice-options-container .option-item').forEach(el => {
@@ -3275,6 +3354,8 @@ const app = {
       }
 
       this.mockExam.active = true;
+      this.mockExam.sessionId = data.session_id || null;
+      this.mockExam.set = data.set_name || setName;
       this.mockExam.questions = data.questions;
       this.mockExam.currentIndex = 0;
       this.mockExam.userResponses = {}; // q_id -> letter
@@ -3283,11 +3364,7 @@ const app = {
       this.mockExam.maxMarks = data.total_marks;
       this.mockExam.timeRemaining = data.duration_minutes * 60;
       this.mockExam.startTime = Date.now();
-
-      // Store server shuffled correct keys
-      this.mockExam.questions.forEach(q => {
-        this.mockExam.correctKeysMap[q.id] = q.shuffled_correct_key;
-      });
+      if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
 
       // Initialize statuses
       this.mockExam.statuses = new Array(this.mockExam.questions.length).fill('not-visited');
@@ -3662,29 +3739,21 @@ const app = {
     const timeSpent = Math.max(1, Math.floor((Date.now() - this.mockExam.startTime) / 1000));
 
     // Send complete questions list with user selected keys and presented options
+    const letters = ['A', 'B', 'C', 'D'];
+    const opaqueResponses = {};
+    this.mockExam.questions.forEach(q => {
+      const selLetter = this.mockExam.userResponses[q.id];
+      if (selLetter) {
+        const idx = letters.indexOf(selLetter);
+        opaqueResponses[q.id] = (q.options && idx >= 0 && q.options[idx]) ? q.options[idx].id : selLetter;
+      }
+    });
     const payload = {
-      set_name: this.currentSet,
+      session_id: this.mockExam.sessionId,
       mode: this.currentMockMode,
       time_taken_seconds: timeSpent,
-      responses: this.mockExam.userResponses,
-      correct_keys: this.mockExam.correctKeysMap,
-      questions: this.mockExam.questions.map(q => ({
-        id: q.id,
-        q_index: q.q_index,
-        question: q.question,
-        option_a: q.option_a,
-        option_b: q.option_b,
-        option_c: q.option_c,
-        option_d: q.option_d,
-        shuffled_correct_key: q.shuffled_correct_key || this.mockExam.correctKeysMap[q.id],
-        user_selected_key: this.mockExam.userResponses[q.id] || null,
-        marks: q.marks || 2,
-        chapter_code: q.chapter_code,
-        section_group: q.section_group || '',
-        topic: q.topic || '',
-        difficulty: q.difficulty || 'Moderate',
-        source_tag: q.source_tag || 'ICAI BoS Module'
-      }))
+      tab_switches: this.mockExam.tabSwitches || 0,
+      responses: opaqueResponses,
     };
 
     payload.client_event_id = this._genClientEventId();
@@ -3699,6 +3768,8 @@ const app = {
 
       if (res.ok && data.success) {
         this.setSaveStatus('saved', 'Saved ✓');
+        this.mockExam.active = false;
+        this.syncExamSetLock();
         try { localStorage.removeItem('pl_mock_draft_v1'); } catch (e) {}
         this.lastResult = data.result;
         this.renderTestResult();

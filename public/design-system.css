@@ -265,3 +265,61 @@ body[data-font="xl"] { font-size: 19px; }
   body { background: #fff !important; color: #000 !important; }
   .pl-print-sheet { display: block !important; }
 }
+
+/* Full-Page Settings Layout (Section 5) */
+.pl-settings-shell {
+  display: grid;
+  grid-template-columns: 240px 1fr;
+  gap: 20px;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 16px;
+}
+.pl-settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.pl-settings-nav-item {
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: var(--rad-md);
+  border: 1px solid transparent;
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  text-align: left;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pl-settings-nav-item.active {
+  background: var(--ds-primary);
+  color: var(--ds-primary-fg);
+}
+.pl-settings-back { display: none; }
+@media (max-width: 1023px) {
+  .pl-settings-shell { grid-template-columns: 1fr; }
+  .pl-settings-shell[data-mobile-detail="1"] .pl-settings-nav { display: none; }
+  .pl-settings-shell[data-mobile-detail="0"] .pl-settings-detail { display: none; }
+  .pl-settings-shell[data-mobile-detail="1"] .pl-settings-back { display: inline-flex; margin-bottom: 12px; }
+}
+
+/* Practice Split View >= 1280px & Sticky Action Bar (Section 7) */
+@media (min-width: 1280px) {
+  #practice-quiz-view .practice-card {
+    max-width: 1280px;
+    margin: 0 auto;
+  }
+  #practice-quiz-view .practice-actions-bar {
+    position: sticky;
+    bottom: 12px;
+    background: var(--ds-surface);
+    padding: 10px 14px;
+    border: 1px solid var(--ds-border);
+    border-radius: var(--rad-md);
+    box-shadow: var(--sh-sm);
+    z-index: 20;
+  }
+}
+@media (min-width: 1024px) {
+  .pl-mobile-bar { display: none !important; }
+}

@@ -295,8 +295,12 @@
       }
     },
 
-    // B. Settings Modal (6 Tabs)
+    // B. Full-page Settings (Section 5)
     async openSettingsModal(tab = 'profile') {
+      return this.openSettingsPage(tab);
+    },
+
+    async _openLegacySettingsModal(tab = 'profile') {
       const modal = document.getElementById('pl-settings-modal');
       if (!modal) return;
       OverlayMgr.open(modal);
@@ -774,7 +778,7 @@
         { label: 'Methodology, Sources & Scoring', hint: 'Trust', fn: () => { OverlayMgr.closeTop(); this.openMethodologyModal(); } },
         { label: 'Open Handbook', hint: 'Navigate', fn: () => { OverlayMgr.closeTop(); window.app?.showTab?.('handbook'); } },
         { label: 'Open Testing Centre / Mocks', hint: 'Navigate', fn: () => { OverlayMgr.closeTop(); window.app?.showTab?.('mock'); } },
-        { label: 'Open Settings & Theme (Light / Dark / High Contrast)', hint: 'Settings', fn: () => { OverlayMgr.closeTop(); this.openSettingsModal('prefs'); } },
+        { label: 'Open Settings & Theme (Light / Dark / High Contrast)', hint: 'Settings', fn: () => { OverlayMgr.closeTop(); this.openSettingsPage('prefs'); } },
       ];
       const modal = this._ensureModal('pl-cmdk-modal', 'Quick Command Palette', `
         <input id="pl-cmdk-input" type="search" placeholder="Type a command or screen..." style="width:100%;min-height:44px;padding:8px 12px;margin-bottom:10px;border:1px solid var(--ds-border);border-radius:var(--rad-md);background:var(--ds-surface);color:var(--ds-text)">
@@ -793,6 +797,232 @@
       render('');
       inputEl.addEventListener('input', () => render(inputEl.value));
       setTimeout(() => inputEl.focus(), 30);
+    },
+
+    openMockPreTest(setName = 'A', mode = 'full_mock_50') {
+      const sName = setName || window.app?.currentSet || 'A';
+      const isBlitz = mode === 'quick_blitz';
+      const modal = this._ensureModal('pl-pretest-modal', `Pre-Test Instructions · Paper Set ${sName}`, `
+        <div style="font-size:14px;line-height:1.6">
+          <div class="pl-dash-grid" style="margin-bottom:12px">
+            <div class="ui-card"><strong>Paper</strong><div>Set ${sName}</div></div>
+            <div class="ui-card"><strong>Duration</strong><div>${isBlitz ? '45 Minutes' : '180 Minutes'}</div></div>
+            <div class="ui-card"><strong>Marking Scheme</strong><div>2 marks per MCQ · 0 Negative Marking · 50% Pass</div></div>
+          </div>
+          <ul>
+            <li>The Paper (Set ${sName}) is locked for the duration of this test.</li>
+            <li>Answers are scored on the server upon submission.</li>
+            <li>System Check: Browser timer &amp; local draft recovery ready.</li>
+          </ul>
+          <label class="ui-toggle" style="margin:10px 0">
+            <input type="checkbox" id="pl-pretest-ack">
+            <span>I have read the instructions and am ready to begin.</span>
+          </label>
+          <button type="button" id="pl-pretest-start-btn" class="ui-btn ui-btn--primary" style="width:100%" disabled>Start Mock Exam</button>
+        </div>
+      `);
+      const ack = modal.querySelector('#pl-pretest-ack');
+      const startBtn = modal.querySelector('#pl-pretest-start-btn');
+      ack.onchange = () => { startBtn.disabled = !ack.checked; };
+      startBtn.onclick = () => {
+        OverlayMgr.closeTop();
+        window.app.startMockTest(sName, mode);
+      };
+    },
+
+    async openSettingsPage(section = 'profile') {
+      if (window.app && window.app.isTestActive && window.app.isTestActive()) {
+        window.app.showToast('Finish or exit this test before opening Settings', 'warning');
+        return;
+      }
+      let page = document.getElementById('pl-settings-page');
+      if (!page) {
+        page = document.createElement('section');
+        page.id = 'pl-settings-page';
+        page.style.cssText = 'position:fixed;inset:0;z-index:9500;background:var(--ds-bg);overflow-y:auto;padding-bottom:40px';
+        document.body.appendChild(page);
+      }
+      page.style.display = 'block';
+      const [meRes, idRes] = await Promise.all([
+        window.app.apiFetch('/api/v1/user/me').then(r => r.json()).catch(() => ({})),
+        window.app.apiFetch('/api/auth/identities').then(r => r.json()).catch(() => ({ data: [] })),
+      ]);
+      const prof = meRes.profile || window.app?.userProfile || {};
+      const plan = meRes.plan || { name: 'Free Plan' };
+      const ents = meRes.entitlements || {};
+      const identities = idRes.data || [];
+      const prefs = this.prefs || {};
+      const isAdmin = ['owner', 'admin'].includes((meRes.role || prof.role || '').toLowerCase());
+
+      const sections = [
+        ['profile', 'Profile'],
+        ['identities', 'Sign-in Methods'],
+        ['security', 'Security'],
+        ['prefs', 'Study Preferences'],
+        ['data', 'Data & Privacy'],
+        ['plan', 'Plan & Billing'],
+        ['help', 'Help & Legal'],
+      ];
+
+      page.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--ds-border);background:var(--ds-surface)">
+          <div style="display:flex;align-items:center;gap:10px">
+            <button type="button" class="ui-btn ui-btn--ghost" onclick="document.getElementById('pl-settings-page').style.display='none'">← Back to App</button>
+            <h2 style="margin:0;font-size:18px">Settings</h2>
+          </div>
+          <span id="pl-set-status" class="ui-badge"></span>
+        </div>
+        <div class="pl-settings-shell" data-mobile-detail="1">
+          <nav class="pl-settings-nav" aria-label="Settings sections">
+            ${sections.map(([k, lbl]) => `<button type="button" class="pl-settings-nav-item ${section === k ? 'active' : ''}" onclick="plFeatures.openSettingsPage('${k}')">${lbl}</button>`).join('')}
+            ${isAdmin ? `<a class="pl-settings-nav-item" href="/admin" style="text-decoration:none;border-color:var(--ds-primary)">Admin Console →</a>` : ''}
+          </nav>
+          <div class="pl-settings-detail ui-card">
+            <button type="button" class="ui-btn ui-btn--ghost pl-settings-back" onclick="document.querySelector('.pl-settings-shell').dataset.mobileDetail='0'">← All Settings</button>
+            <div id="pl-settings-detail-body"></div>
+          </div>
+        </div>`;
+
+      const body = page.querySelector('#pl-settings-detail-body');
+      const setStatus = (txt) => { const el = document.getElementById('pl-set-status'); if (el) el.textContent = txt; };
+
+      if (section === 'profile') {
+        body.innerHTML = `
+          <h3>Profile</h3>
+          <p><strong>Handle:</strong> @${prof.handle || prof.user_id}</p>
+          <div class="ui-field"><label for="sp-dn">Display Name</label><input id="sp-dn" type="text" value="${(prof.display_name || prof.name || '').replace(/"/g, '&quot;')}"></div>
+          <button type="button" class="ui-btn ui-btn--primary" id="sp-save-prof">Save Profile</button>`;
+        body.querySelector('#sp-save-prof').onclick = async () => {
+          setStatus('Saving...');
+          const r = await window.app.apiFetch('/api/user/profile', { method: 'POST', body: { display_name: document.getElementById('sp-dn').value } });
+          setStatus(r.ok ? 'Saved' : 'Failed');
+        };
+      } else if (section === 'identities') {
+        body.innerHTML = `
+          <h3>Linked Sign-In Methods</h3>
+          ${identities.map(i => `
+            <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--ds-border)">
+              <div><strong>${i.provider.toUpperCase()}</strong> ${i.is_primary ? '<span class="ui-badge ui-badge--success">Primary</span>' : ''}<br><span style="font-size:12px;color:var(--ds-text-muted)">${i.email || i.provider_subject}</span></div>
+              ${identities.length > 1 ? `<button type="button" class="ui-btn ui-btn--danger" onclick="plFeatures.unlinkIdentity('${i.provider}')">Unlink</button>` : '<span class="ui-badge">Only method</span>'}
+            </div>`).join('') || '<p>No linked identities found.</p>'}
+          <div style="margin-top:14px">
+            <label for="sp-new-pw">Set / Update Password (Minimum 8 characters)</label>
+            <div style="display:flex;gap:8px;margin-top:6px">
+              <input id="sp-new-pw" type="password" placeholder="New password (min 8 chars)" style="flex:1;min-height:44px;padding:8px 12px;border:1px solid var(--ds-border);border-radius:var(--rad-md)">
+              <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.setPasswordIdentity()">Save</button>
+            </div>
+          </div>`;
+      } else if (section === 'security') {
+        body.innerHTML = `
+          <h3>Security</h3>
+          ${isAdmin ? `<div class="ui-card" style="margin-bottom:12px"><strong>Two-Factor Authentication (TOTP)</strong><p style="font-size:13px">${prof.totp_enabled ? 'Enabled' : 'Not enabled'}</p><button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.setupTotpFromSettings()">${prof.totp_enabled ? 'Reconfigure 2FA' : 'Set up 2FA'}</button><div id="sp-totp-box" style="margin-top:8px"></div></div>` : ''}
+          <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.logoutOtherDevices()">Log out other devices</button>`;
+      } else if (section === 'prefs') {
+        body.innerHTML = `
+          <h3>Study Preferences</h3>
+          <form id="sp-prefs-form">
+            <div class="ui-field"><label for="sp-set">Default Paper</label><select id="sp-set"><option value="A">Set A</option><option value="B">Set B</option></select></div>
+            <div class="ui-field"><label for="sp-theme">Theme</label><select id="sp-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="high-contrast">High Contrast (AAA)</option></select></div>
+            <div class="ui-field"><label for="sp-exam">Target Exam Date</label><input id="sp-exam" type="date" value="${prefs.exam_date || ''}"></div>
+            <div class="ui-field"><label for="sp-goal">Daily Question Target</label><input id="sp-goal" type="number" min="5" max="200" value="${prefs.daily_goal || 20}"></div>
+            <button type="submit" class="ui-btn ui-btn--primary">Save Preferences</button>
+          </form>`;
+        body.querySelector('#sp-set').value = prefs.preferred_set || 'A';
+        body.querySelector('#sp-theme').value = prefs.theme || 'system';
+        body.querySelector('#sp-prefs-form').onsubmit = async (e) => {
+          e.preventDefault();
+          setStatus('Saving...');
+          const b = {
+            preferred_set: document.getElementById('sp-set').value,
+            theme: document.getElementById('sp-theme').value,
+            exam_date: document.getElementById('sp-exam').value,
+            daily_goal: Number(document.getElementById('sp-goal').value || 20),
+          };
+          const r = await window.app.apiFetch('/api/user/preferences', { method: 'POST', body: b });
+          this.applyPreferences(b);
+          setStatus(r.ok ? 'Saved' : 'Failed');
+        };
+      } else if (section === 'data') {
+        body.innerHTML = `
+          <h3>Data &amp; Privacy</h3>
+          <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.exportUserJson()">Export All My Data (JSON)</button>
+          <hr style="margin:16px 0;border-color:var(--ds-border)">
+          <p style="color:var(--ds-danger)"><strong>Delete Account:</strong> Type your handle (<code>${prof.handle || prof.user_id}</code>) to permanently delete all data.</p>
+          <input id="sp-del-handle" type="text" placeholder="Type your handle" style="min-height:44px;padding:8px 12px;border:1px solid var(--ds-border);border-radius:var(--rad-md);margin-right:8px">
+          <button type="button" class="ui-btn ui-btn--danger" onclick="plFeatures.deleteAccountFromSettings()">Delete Account</button>`;
+      } else if (section === 'plan') {
+        body.innerHTML = `
+          <h3>Plan &amp; Billing</h3>
+          <div class="ui-card"><strong>${plan.name || 'Free Plan'}</strong><p style="font-size:13px;color:var(--ds-text-muted)">All SPOM practice, mocks, spaced repetition, and revision sheets are free.</p>
+          <ul>${Object.entries(ents).map(([k, v]) => `<li><code>${k}</code>: ${v.enabled ? 'Included' : 'Locked'}</li>`).join('')}</ul></div>`;
+      } else {
+        body.innerHTML = `
+          <h3>Help &amp; Legal</h3>
+          <p>PrepLedger v3.0.0 · Independent CA Final SPOM study tool.</p>
+          <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.openMethodologyModal()">Methodology &amp; Sources</button>`;
+      }
+    },
+
+    async ensureStepUp() {
+      const pw = prompt('Confirm your password to continue:');
+      if (!pw) return false;
+      const r = await window.app.apiFetch('/api/auth/step-up', { method: 'POST', body: { password: pw } });
+      return r.ok;
+    },
+
+    async setPasswordIdentity() {
+      const pw = document.getElementById('sp-new-pw')?.value || '';
+      if (pw.length < 8) { window.app.showToast('Password must be at least 8 characters', 'error'); return; }
+      let r = await window.app.apiFetch('/api/auth/identities/set-password', { method: 'POST', body: { password: pw } });
+      if (r.status === 403 && await this.ensureStepUp()) {
+        r = await window.app.apiFetch('/api/auth/identities/set-password', { method: 'POST', body: { password: pw } });
+      }
+      const d = await r.json();
+      window.app.showToast(d.message || (d.success ? 'Password updated' : 'Failed'), d.success ? 'success' : 'error');
+      if (d.success) this.openSettingsPage('identities');
+    },
+
+    async unlinkIdentity(provider) {
+      let r = await window.app.apiFetch('/api/auth/identities/unlink', { method: 'POST', body: { provider } });
+      if (r.status === 403 && await this.ensureStepUp()) {
+        r = await window.app.apiFetch('/api/auth/identities/unlink', { method: 'POST', body: { provider } });
+      }
+      const d = await r.json();
+      window.app.showToast(d.message || (d.success ? 'Unlinked' : 'Failed'), d.success ? 'success' : 'error');
+      if (d.success) this.openSettingsPage('identities');
+    },
+
+    async setupTotpFromSettings() {
+      const r = await window.app.apiFetch('/api/auth/totp/setup', { method: 'POST', body: {} });
+      const d = await r.json();
+      if (!d.success) return;
+      const box = document.getElementById('sp-totp-box');
+      if (box) {
+        box.innerHTML = `<p style="font-size:12px">Secret: <code>${d.data.secret}</code></p><p style="font-size:12px;word-break:break-all">URI: <code>${d.data.otpauth_uri}</code></p><p style="font-size:12px">Backup codes: <code>${d.data.backup_codes.join(', ')}</code></p><input id="sp-totp-code" type="text" placeholder="6-digit code"><button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.enableTotpFromSettings()">Verify &amp; Enable</button>`;
+      }
+    },
+
+    async enableTotpFromSettings() {
+      const code = document.getElementById('sp-totp-code')?.value || '';
+      const r = await window.app.apiFetch('/api/auth/totp/enable', { method: 'POST', body: { code } });
+      const d = await r.json();
+      window.app.showToast(d.message || (d.success ? '2FA Enabled' : 'Invalid code'), d.success ? 'success' : 'error');
+    },
+
+    async logoutOtherDevices() {
+      await window.app.apiFetch('/api/auth/logout-all', { method: 'POST', body: {} });
+      location.reload();
+    },
+
+    async deleteAccountFromSettings() {
+      const h = document.getElementById('sp-del-handle')?.value || '';
+      let r = await window.app.apiFetch('/api/user/delete', { method: 'POST', body: { confirm_handle: h } });
+      if (r.status === 403 && await this.ensureStepUp()) {
+        r = await window.app.apiFetch('/api/user/delete', { method: 'POST', body: { confirm_handle: h } });
+      }
+      const d = await r.json();
+      if (d.success) location.reload();
+      else window.app.showToast(d.error || 'Could not delete account', 'error');
     }
   };
 

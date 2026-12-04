@@ -13,6 +13,8 @@ from app.domain.scoring import score_mock_responses
 from app.domain.memory import compute_retrievability, update_memory_state, simulate_memory_vs_fixed
 from app.domain.diagnosis import diagnose_weak_cause, rank_needle_movers
 from app.domain.item_analysis import analyze_question_item
+from app.domain.permissions import has_permission, permissions_for_role, is_admin_role
+from app.domain.totp import generate_totp_secret, compute_totp_code, verify_totp_code, build_otpauth_uri
 
 
 class TestDomainUnit(unittest.TestCase):
@@ -133,6 +135,23 @@ class TestDomainUnit(unittest.TestCase):
         self.assertTrue(flagged["sufficient_data"])
         self.assertTrue(flagged["flagged"])
         self.assertTrue(len(flagged["reasons"]) >= 1)
+
+    def test_permissions_and_totp_rfc6238(self):
+        self.assertTrue(has_permission("owner", "roles.manage"))
+        self.assertFalse(has_permission("admin", "roles.manage"))
+        self.assertTrue(has_permission("admin", "users.manage"))
+        self.assertEqual(permissions_for_role("user"), [])
+        self.assertTrue(is_admin_role("owner"))
+        self.assertTrue(is_admin_role("admin"))
+        self.assertFalse(is_admin_role("user"))
+
+        sec = generate_totp_secret()
+        uri = build_otpauth_uri(sec, "owner@prepledger")
+        self.assertTrue(uri.startswith("otpauth://totp/"))
+        code = compute_totp_code(sec, for_time=1700000000)
+        self.assertEqual(len(code), 6)
+        self.assertTrue(verify_totp_code(sec, code, for_time=1700000000))
+        self.assertFalse(verify_totp_code(sec, "000000" if code != "000000" else "999999", for_time=1700000000))
 
 
 if __name__ == "__main__":

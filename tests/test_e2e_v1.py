@@ -123,14 +123,15 @@ def run_e2e():
         assert len(d_n["data"]["notifications"]) >= 1, "Reporter notification not created!"
         print("[PASS] 4. Report -> Admin resolve -> Reporter notification")
 
-        # 5. Complete a mock -> daily_stats & dashboard update
+        # 5. Complete a mock via server-authoritative session -> daily_stats & dashboard update
+        st_m, mt = req(op, "GET", "/api/mock-test?set=A&mode=quick_blitz", csrf=csrf)
+        assert st_m == 200 and mt.get("session_id") and mt.get("questions")
+        mq0 = mt["questions"][0]
+        assert "correct_option" not in mq0 and "shuffled_correct_key" not in mq0, "Mock leaked answer keys!"
         st, ms = req(op, "POST", "/api/v1/submit-test", {
-            "set_name": "A", "mode": "quick_blitz", "time_taken_seconds": 30,
+            "session_id": mt["session_id"], "time_taken_seconds": 30,
             "client_event_id": f"e2e_mock_{int(time.time()*1000)}",
-            "questions": [{
-                "id": q1["id"], "selected_option": q1["correct_option"], "correct_option": q1["correct_option"],
-                "marks": 2, "chapter_code": q1["chapter_code"], "section_group": q1["section_group"], "topic": q1["topic"]
-            }]
+            "responses": {str(mq0["id"]): mq0["options"][0]["id"]},
         }, csrf=csrf)
         assert st == 200 and ms.get("success")
         st, d_end = req(op, "GET", "/api/v1/dashboard?set=A", csrf=csrf)

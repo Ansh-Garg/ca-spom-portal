@@ -25,7 +25,9 @@
     "saving": "Saving...",
     "saved": "Saved",
     "retrying": "Save failed — retrying",
-    "not_enough_data": "Not enough data yet"
+    "not_enough_data": "Not enough data yet",
+    "set_locked": "Finish or exit this test to change set",
+    "password_rule": "Minimum 8 characters"
   },
   "errors": {
     "auth_required": "Please sign in to continue.",

@@ -775,8 +775,8 @@
                 <button type="button" class="btn btn-outline btn-sm" onclick="app.launchCustomChapterMock()" id="btn-custom-mock" title="Launch exam simulation with timer and final score evaluation">
                   Timed CBT Mock
                 </button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCustomChapterDrill()" id="btn-custom-drill" title="Launch practice session with immediate rationale and mandatory answer testing">
-                  Interactive Drill (Mandatory Testing) →
+                <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCustomChapterDrill()" id="btn-custom-drill" title="Launch practice session with immediate rationale">
+                  Interactive Drill →
                 </button>
               </div>
             </div>
@@ -918,7 +918,6 @@
           <div class="question-meta-bar">
             <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
               <strong id="practice-q-counter" style="font-size: 0.9rem;">Question 1 of 10</strong>
-              <span class="badge warning" id="practice-mandatory-badge" style="font-size: 0.72rem; letter-spacing: 0.04em;">Mandatory Testing</span>
               <span class="badge primary" id="practice-q-chapter">Chapter</span>
               <span class="badge" id="practice-q-source">Source</span>
             </div>
@@ -1644,7 +1643,7 @@
             Set a password for your unique ID so only you can restore your progress on another phone or computer.
           </p>
           <div class="sync-input-row" style="margin-bottom: 0.4rem;">
-            <input type="password" id="account-password-input" class="form-input" placeholder="New password (min 4 chars)" style="font-size: 0.82rem; padding: 0.4rem 0.6rem;">
+            <input type="password" id="account-password-input" class="form-input" placeholder="New password (min 8 chars)" style="font-size: 0.82rem; padding: 0.4rem 0.6rem;">
             <button type="button" class="btn btn-primary btn-sm" onclick="app.saveAccountPassword()">Save Password</button>
           </div>
         </div>

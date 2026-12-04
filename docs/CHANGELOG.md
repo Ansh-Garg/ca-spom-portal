@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.1.0] - 2026-12-04
+### Security & Integrity
+- Removed first-user-is-admin and `ADMIN_HANDLE` role grants; added `ADMIN_EMAILS` verified Google allowlist, one-time `ADMIN_BOOTSTRAP_TOKEN` (`/api/admin/bootstrap`), and last-owner protection.
+- Moved mock and drill scoring strictly server-side (`mock_sessions` & `practice_sessions` with opaque option IDs, Set-bound validation, zero answer keys leaked before submit/check).
+- Fixed `NameError: name 're' is not defined` in `server.py` causing `503` on `POST /api/user/delete` and verified transactional 0-row cleanup across all user tables.
+- Added `app/domain/permissions.py` (RBAC), `app/domain/totp.py` (RFC 6238 2FA), 30m/8h admin session limits, 10-minute step-up auth, and append-only `admin_audit_log`.
+- Added `identities` & `account_merges` tables + `/api/auth/identities/*` endpoints with conflict detection and deduplicated merge.
+### UI, Admin & Groundwork
+- Added Set-lock header during active drills and mocks (`switchSet` blocked).
+- Redesigned Settings as a full-page responsive experience (`/settings` & `plFeatures.openSettingsPage`) and added Pre-Test Mock Instructions + `>= 1280px` Practice split/sticky bar.
+- Separated Admin Console into `/admin` (`public/admin.html`, `admin.js`, `admin.css`), returning `404` for non-admins.
+- Added `plans` & `entitlements` groundwork (`Free Plan`) and updated `docs/SECURITY.md`, `docs/PAYWALL_PLAN.md`, `docs/DEPLOY.md`, `docs/ADMIN_GUIDE.md`, and `.gitignore`.
+
 ## [3.0.0] - 2026-12-04
 ### Added
 - **Learning Engine:** FSRS/SM-2-inspired memory model (`app/domain/memory.py`) with stability, difficulty, retrievability, and synthetic-learner simulator; weak-area cause diagnosis and needle-mover chapter ranking (`app/domain/diagnosis.py`); anonymous `n >= 20` item analysis (`app/domain/item_analysis.py`).

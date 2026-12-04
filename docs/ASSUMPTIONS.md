@@ -10,3 +10,5 @@
 8. **Admin / Studio Visibility:** Studio, Admin, and bulk upload are hidden from non-admins in the UI and enforced with `403 Forbidden` on the server.
 9. **Lighthouse / Local CI:** Lighthouse CLI (`npx lighthouse`) is unavailable locally because `node`/`npm` are not installed; Core Web Vitals & Lighthouse CI budget are configured in `.github/workflows/ci.yml` and local API p50/p95 + bundle sizes are measured directly in `docs/PERFORMANCE_REPORT.md`.
 10. **Adaptive Memory Model Efficiency Criterion:** In `simulate_memory_vs_fixed()`, the adaptive FSRS-style model beats fixed `(1,3,7,21)`-day intervals by achieving higher retention per review while maintaining `>= 90%` mean retention across the horizon.
+11. **Account Merge Reversibility:** `account_merges` records `snapshot_json` and `reversible_until = +7 days`, while user-facing UI notes merges should be treated carefully; primary/secondary data is unioned and deduplicated cleanly.
+12. **Admin Bootstrap & First User:** Removing `_determine_initial_role()` means fresh databases have 0 admins until a verified `ADMIN_EMAILS` Google sign-in or one-time `ADMIN_BOOTSTRAP_TOKEN` call at `/api/admin/bootstrap`.

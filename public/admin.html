@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PrepLedger Admin Console</title>
+  <link rel="stylesheet" href="/design-system.css?v=20261204">
+  <link rel="stylesheet" href="/admin.css?v=20261204">
+</head>
+<body>
+  <div class="adm-shell">
+    <aside class="adm-sidebar" id="adm-sidebar">
+      <div style="font-weight:800;font-size:18px;margin-bottom:10px">PrepLedger Admin</div>
+      <button type="button" class="adm-nav-btn active" data-sec="overview" onclick="adm.show('overview')">Overview</button>
+      <button type="button" class="adm-nav-btn" data-sec="users" onclick="adm.show('users')">Users</button>
+      <button type="button" class="adm-nav-btn" data-sec="content" onclick="adm.show('content')">Content &amp; Reports</button>
+      <button type="button" class="adm-nav-btn" data-sec="analytics" onclick="adm.show('analytics')">Analytics</button>
+      <button type="button" class="adm-nav-btn" data-sec="system" onclick="adm.show('system')">System &amp; Flags</button>
+      <button type="button" class="adm-nav-btn" data-sec="audit" onclick="adm.show('audit')">Audit Log</button>
+      <div style="margin-top:auto;padding-top:14px;border-top:1px solid var(--ds-border)">
+        <button type="button" class="ui-btn ui-btn--secondary" style="width:100%" onclick="adm.switchToStudent()">Student View</button>
+      </div>
+    </aside>
+    <main class="adm-main">
+      <div class="adm-topbar">
+        <div style="display:flex;align-items:center;gap:10px">
+          <button type="button" class="ui-btn ui-btn--secondary adm-menu-toggle" onclick="document.getElementById('adm-sidebar').classList.toggle('open')">Menu</button>
+          <h1 id="adm-page-title" style="margin:0;font-size:22px">Overview</h1>
+        </div>
+        <div id="adm-actor-badge" class="ui-badge">Loading...</div>
+      </div>
+      <div id="adm-content"><div class="ui-skeleton" style="height:160px"></div></div>
+    </main>
+  </div>
+  <script src="/admin.js?v=20261204"></script>
+</body>
+</html>

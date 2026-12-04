@@ -69,28 +69,37 @@ def run_ui_tests():
             page.wait_for_selector("#pl-dashboard-enhanced .pl-dash-grid", state="visible", timeout=45000)
 
             # 2. Test Back button closes modal/sheet before navigating
-            page.evaluate("plFeatures.openSettingsModal('prefs')")
-            page.wait_for_selector("#pl-settings-modal.active", state="visible", timeout=5000)
+            page.evaluate("plFeatures.openShortcutsModal()")
+            page.wait_for_selector("#pl-shortcuts-modal.active", state="visible", timeout=5000)
             page.go_back()
             time.sleep(0.3)
-            is_open = page.evaluate("document.getElementById('pl-settings-modal').classList.contains('active')")
-            assert not is_open, "Back button did not close Settings sheet!"
+            is_open = page.evaluate("document.getElementById('pl-shortcuts-modal').classList.contains('active')")
+            assert not is_open, "Back button did not close Shortcuts sheet!"
             assert page.url.startswith(BASE), f"Back navigated away unexpectedly: {page.url}"
             print("[PASS] Back button closes topmost sheet before navigating")
 
-            # 3. Simulated on-screen keyboard viewport (390x520) on Settings
+            # 3. Full-page Settings at 390x844 & 1280x800 + Esc on modal
+            page.set_viewport_size({"width": 390, "height": 844})
+            page.evaluate("plFeatures.openSettingsPage('prefs')")
+            page.wait_for_selector("#pl-settings-page", state="visible", timeout=5000)
+            page.screenshot(path="docs/ui-checks/after_settings_390x844.png")
+            page.set_viewport_size({"width": 1280, "height": 800})
+            page.screenshot(path="docs/ui-checks/after_settings_1280x800.png")
+            page.evaluate("document.getElementById('pl-settings-page').style.display='none'")
             page.set_viewport_size({"width": 390, "height": 520})
-            page.evaluate("plFeatures.openSettingsModal('prefs')")
-            page.focus("#pref-goal")
-            page.wait_for_selector("#pl-settings-modal.active", state="visible")
+            page.evaluate("plFeatures.openShortcutsModal()")
+            page.wait_for_selector("#pl-shortcuts-modal.active", state="visible")
             page.screenshot(path="docs/ui-checks/after_keyboard_390x520.png")
             page.keyboard.press("Escape")
             time.sleep(0.2)
-            print("[PASS] On-screen keyboard viewport + Esc closes sheet")
+            print("[PASS] Full-page Settings & Esc sheet close verified")
 
-            # 4. Practice & Mock checks across all 7 viewports
+            # 4. Practice & Mock checks across viewports (including 1920x1080 + Set lock)
             page.evaluate("app.showTab('practice'); app.startPracticeSession('mixed', 5);")
             page.wait_for_selector("#practice-options-container .option-item", state="visible", timeout=15000)
+            page.evaluate("app.switchSet('B')")
+            assert page.evaluate("app.currentSet") == "A", "Set should be locked during active practice!"
+            print("[PASS] Set switching blocked during active drill")
             page.click("#practice-options-container .option-item >> nth=0")
             page.click("#btn-practice-primary-mobile")
             page.wait_for_selector("#practice-feedback-panel", state="visible", timeout=10000)
