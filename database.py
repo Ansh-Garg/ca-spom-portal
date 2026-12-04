@@ -68,12 +68,18 @@ class _PgCursorWrapper:
         self._last_id = None
         if pg_sql.lstrip().upper().startswith("INSERT ") and "ON CONFLICT" not in pg_sql.upper():
             try:
+                self._cur.execute("SAVEPOINT _pl_lastval")
                 self._cur.execute("SELECT LASTVAL() AS id")
                 row = self._cur.fetchone()
                 if row:
                     self._last_id = row["id"] if isinstance(row, dict) else row[0]
+                self._cur.execute("RELEASE SAVEPOINT _pl_lastval")
             except Exception:
-                pass
+                try:
+                    self._cur.execute("ROLLBACK TO SAVEPOINT _pl_lastval")
+                    self._cur.execute("RELEASE SAVEPOINT _pl_lastval")
+                except Exception:
+                    pass
         return self
 
     def executemany(self, sql, seq_of_params):
@@ -3035,7 +3041,7 @@ def migrate_guest_progress(from_user_id, to_user_id):
     FROM mistakes_book WHERE user_id = ?
     ON CONFLICT(user_id, mcq_id) DO UPDATE SET
         incorrect_count = mistakes_book.incorrect_count + excluded.incorrect_count,
-        last_attempted_at = MAX(mistakes_book.last_attempted_at, excluded.last_attempted_at)
+        last_attempted_at = CURRENT_TIMESTAMP
     """, (to_user_id, from_user_id))
     cursor.execute("DELETE FROM mistakes_book WHERE user_id = ?", (from_user_id,))
 
