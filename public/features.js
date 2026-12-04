@@ -831,6 +831,7 @@
     },
 
     async openSettingsPage(section = 'profile') {
+      if (section === 'account') section = 'profile';
       if (window.app && window.app.isTestActive && window.app.isTestActive()) {
         window.app.showToast('Finish or exit this test before opening Settings', 'warning');
         return;
@@ -889,9 +890,14 @@
       if (section === 'profile') {
         body.innerHTML = `
           <h3>Profile</h3>
-          <p><strong>Handle:</strong> @${prof.handle || prof.user_id}</p>
+          <p><strong>Handle:</strong> @${prof.handle || prof.user_id} <span class="ui-badge">${prof.auth_type || 'guest'}</span></p>
+          ${prof.email ? `<p><strong>Email:</strong> ${prof.email}</p>` : ''}
           <div class="ui-field"><label for="sp-dn">Display Name</label><input id="sp-dn" type="text" value="${(prof.display_name || prof.name || '').replace(/"/g, '&quot;')}"></div>
-          <button type="button" class="ui-btn ui-btn--primary" id="sp-save-prof">Save Profile</button>`;
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="ui-btn ui-btn--primary" id="sp-save-prof">Save Profile</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="document.getElementById('pl-settings-page').style.display='none'; app.openWorkspaceModal()">Account &amp; Sync</button>
+            <button type="button" class="ui-btn ui-btn--ghost" onclick="document.getElementById('pl-settings-page').style.display='none'; app.signOutToGuest()">Log out</button>
+          </div>`;
         body.querySelector('#sp-save-prof').onclick = async () => {
           setStatus('Saving...');
           const r = await window.app.apiFetch('/api/user/profile', { method: 'POST', body: { display_name: document.getElementById('sp-dn').value } });

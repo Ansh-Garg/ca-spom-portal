@@ -200,7 +200,7 @@ const app = {
       picture: null,
       has_password: false
     };
-    const isGoogle = profile.auth_type === 'google';
+    const isGoogle = (profile.auth_type === 'google' || profile.auth_type === 'both' || Boolean(profile.google_sub));
     const handle = profile.username || uid;
     const formattedHandle = isGoogle ? `@${handle}` : handle;
 

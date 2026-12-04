@@ -1611,7 +1611,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     token_info = google_id_token.verify_oauth2_token(
                         credential,
                         google_requests.Request(),
-                        GOOGLE_CLIENT_ID or None
+                        GOOGLE_CLIENT_ID or None,
+                        clock_skew_in_seconds=10,
                     )
                 except ImportError:
                     verify_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={urllib.parse.quote(credential)}"
