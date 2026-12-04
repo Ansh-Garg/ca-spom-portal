@@ -12,6 +12,7 @@ import urllib.parse
 import urllib.request
 import urllib.error
 import os
+import re
 import sys
 import csv
 import io
@@ -34,6 +35,7 @@ import config
 import seed_data
 import seed_intelligence
 from app.observability import metrics
+from app.domain.permissions import has_permission, permissions_for_role, is_admin_role
 
 PORT = config.PORT
 GOOGLE_CLIENT_ID = config.GOOGLE_CLIENT_ID
@@ -199,6 +201,38 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return True
         return False
 
+    def _require_permission(self, perm, sess, profile):
+        """Enforce RBAC permission and log denied attempts to admin_audit_log."""
+        if not sess or not profile:
+            self.send_json({"success": False, "error": "Authentication required"}, status_code=401)
+            return False
+        role = (profile.get("role") or "user").lower()
+        if has_permission(role, perm):
+            return True
+        database.log_admin_audit(
+            profile.get("user_id"),
+            profile.get("handle") or profile.get("user_id"),
+            "admin.access_denied",
+            "permission",
+            perm,
+            reason=f"role={role} path={self.path}",
+            ip=self.get_client_ip(),
+            user_agent=self.headers.get("User-Agent", ""),
+        )
+        self.send_json({"success": False, "error": "Admin permission required"}, status_code=403)
+        return False
+
+    def _require_step_up(self, sess):
+        """Require password or fresh Google sign-in within the last 10 minutes."""
+        if database.is_step_up_fresh(sess, max_age_sec=600):
+            return True
+        self.send_json({
+            "success": False,
+            "error": "Step-up authentication required. Please confirm your password.",
+            "step_up_required": True,
+        }, status_code=403)
+        return False
+
     def clear_session_cookies_headers(self):
         return [
             f"{config.SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
@@ -340,10 +374,25 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "db": "error", "error": str(e)}, status_code=503)
             return
 
-        # 0b. Static files & SPA routes (ZERO DB hits)
+        # 0b. Static files & SPA routes (ZERO DB hits unless /admin*)
+        if path == "/admin" or path.startswith("/admin/") or path in ("/admin.html", "/admin.js", "/admin.css"):
+            sess_adm, prof_adm = self.get_authenticated_session()
+            if not sess_adm or not prof_adm or not is_admin_role(prof_adm.get("role")):
+                self.send_response(404)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.end_headers()
+                self.wfile.write(b"Not found")
+                return
+            admin_target = "/admin.html" if (path == "/admin" or path.startswith("/admin/")) else path
+            if self._serve_static_optimized(admin_target, cache_control="no-store"):
+                return
+            self.send_response(404)
+            self.end_headers()
+            return
+
         spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/app", "/contact"}
         if not path.startswith("/api/"):
-            target = "/index.html" if (path in spa_routes or path.startswith("/profile/")) else path
+            target = "/index.html" if (path in spa_routes or path.startswith("/profile/") or path.startswith("/settings/")) else path
             if self._serve_static_optimized(target):
                 return
             if not os.path.splitext(path)[1]:
@@ -390,7 +439,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         sess, profile = self.get_authenticated_session()
         user_id = sess["user_id"] if sess else None
-        is_admin = bool(profile and profile.get("role") == "admin")
+        is_admin = bool(profile and is_admin_role(profile.get("role")))
         self._current_user_id = user_id or 'default'
 
         if path == "/api/handles/check":
@@ -409,10 +458,19 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": True, "authenticated": False, "user_id": None, "profile": None})
                 return
             stats = database.get_stats(user_id=user_id)
+            role = (profile.get("role") or "user").lower()
+            perms = permissions_for_role(role)
+            view_mode = "admin" if (is_admin_role(role) and profile.get("preferred_view_mode") != "student") else "student"
+            plan_info = database.get_user_plan_and_entitlements(user_id)
             self.send_json({
                 "success": True,
                 "authenticated": True,
                 "user_id": user_id,
+                "role": role,
+                "permissions": perms,
+                "view_mode": view_mode,
+                "plan": plan_info["plan"],
+                "entitlements": plan_info["entitlements"],
                 "profile": profile,
                 "csrf_token": sess["csrf_token"],
                 "legacy_pending": database.has_unclaimed_legacy_data(user_id),
@@ -480,34 +538,83 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "data": database.get_mistakes_analytics(user_id)})
             return
 
+        if path == "/api/auth/identities":
+            self.send_json({"success": True, "data": database.list_user_identities(user_id)})
+            return
+
         if path == "/api/mcqs/duplicates":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+            if not self._require_permission("content.edit", sess, profile):
                 return
             self.send_json({"success": True, "data": database.find_duplicate_mcqs()})
             return
 
         if path == "/api/admin/overview":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+            if not self._require_permission("analytics.view", sess, profile):
                 return
             self.send_json({"success": True, "data": database.get_admin_overview()})
             return
 
         if path == "/api/admin/system-health":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+            if not self._require_permission("system.view", sess, profile):
                 return
             hours = int(query.get('hours', [24])[0] or 24)
             self.send_json({"success": True, "data": metrics.get_system_health(window_hours=hours)})
             return
 
         if path == "/api/admin/item-analysis":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+            if not self._require_permission("analytics.view", sess, profile):
                 return
             set_name = query.get('set', ['A'])[0].upper()
             self.send_json({"success": True, "data": database.get_admin_item_analysis(set_name=set_name)})
+            return
+
+        if path == "/api/admin/audit":
+            if not self._require_permission("audit.view", sess, profile):
+                return
+            rows = database.get_admin_audit_logs(
+                actor=query.get('actor', [''])[0],
+                action=query.get('action', [''])[0],
+                target=query.get('target', [''])[0],
+                date_from=query.get('from', [''])[0],
+                date_to=query.get('to', [''])[0],
+                limit=int(query.get('limit', [100])[0] or 100),
+            )
+            if query.get('format', [''])[0] == 'csv':
+                buf = io.StringIO()
+                w = csv.writer(buf)
+                w.writerow(["id", "created_at", "actor_handle", "action", "target_type", "target_id", "reason", "ip"])
+                for r in rows:
+                    w.writerow([r["id"], r["created_at"], r["actor_handle"], r["action"], r["target_type"], r["target_id"], r["reason"], r["ip"]])
+                raw = buf.getvalue().encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="admin_audit_log.csv"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            self.send_json({"success": True, "data": rows})
+            return
+
+        if path == "/api/admin/users":
+            if not self._require_permission("users.view", sess, profile):
+                return
+            q_str = query.get('q', [''])[0]
+            limit = int(query.get('limit', [50])[0] or 50)
+            offset = int(query.get('offset', [0])[0] or 0)
+            self.send_json({"success": True, "data": database.admin_list_users(search=q_str, limit=limit, offset=offset)})
+            return
+
+        if path == "/api/admin/analytics/funnel":
+            if not self._require_permission("analytics.view", sess, profile):
+                return
+            self.send_json({"success": True, "data": database.admin_get_funnel_analytics()})
+            return
+
+        if path == "/api/admin/system/env-check":
+            if not self._require_permission("system.view", sess, profile):
+                return
+            self.send_json({"success": True, "data": database.admin_env_checklist(), "flags": database.get_system_flags()})
             return
 
         if path == "/api/today":
@@ -549,9 +656,11 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/admin/backup":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+            if not self._require_permission("system.manage", sess, profile):
                 return
+            if not self._require_step_up(sess):
+                return
+            database.log_admin_audit(user_id, profile.get("handle"), "system.backup_download", "system", "db", ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
             conn = database.get_db_connection()
             cur = conn.cursor()
             backup_payload = {"exported_at": datetime.utcnow().isoformat() + "Z", "tables": {}}
@@ -758,63 +867,20 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     q_copy['section_title'] = "Part II: Economic Laws (30 Marks)" if set_name == 'A' else "Part II: Strategic Performance Management (50 Marks)"
                     combined.append(q_copy)
 
-            # Build safe question payload with option shuffling
-            final_questions = []
-            for idx, q in enumerate(combined):
-                opts = [
-                    {"original_key": "A", "text": q['option_a']},
-                    {"original_key": "B", "text": q['option_b']},
-                    {"original_key": "C", "text": q['option_c']},
-                    {"original_key": "D", "text": q['option_d']}
-                ]
-
-                # Shuffle options if requested to prevent position memorization
-                if shuffle_options:
-                    random.shuffle(opts)
-
-                # Re-map to A, B, C, D
-                shuffled_opts = {
-                    "option_a": opts[0]["text"],
-                    "option_b": opts[1]["text"],
-                    "option_c": opts[2]["text"],
-                    "option_d": opts[3]["text"]
-                }
-                # Track which shuffled key corresponds to the true correct answer
-                correct_orig = q['correct_option'].strip().upper()
-                shuffled_correct_key = "A"
-                for letter, opt_obj in zip(["A", "B", "C", "D"], opts):
-                    if opt_obj["original_key"] == correct_orig:
-                        shuffled_correct_key = letter
-                        break
-
-                q_safe = {
-                    "id": q['id'],
-                    "q_index": idx + 1,
-                    "set_name": q['set_name'],
-                    "section_group": q['section_group'],
-                    "section_title": q['section_title'],
-                    "chapter_code": q['chapter_code'],
-                    "topic": q['topic'],
-                    "question": q['question'],
-                    "option_a": shuffled_opts["option_a"],
-                    "option_b": shuffled_opts["option_b"],
-                    "option_c": shuffled_opts["option_c"],
-                    "option_d": shuffled_opts["option_d"],
-                    "shuffled_correct_key": shuffled_correct_key, # Verified server-side on submit
-                    "marks": q.get('marks', 2),
-                    "difficulty": q['difficulty'],
-                    "source_tag": q.get('source_tag', 'ICAI BoS Module'),
-                    "is_case_study": q['is_case_study'],
-                    "case_scenario": q['case_scenario'],
-                    "is_bookmarked": q.get('is_bookmarked', 0)
-                }
-                final_questions.append(q_safe)
-
             duration = 180 if mode != 'quick_blitz' else 45
+            session_id, final_questions = database.create_server_mock_session(
+                user_id=user_id,
+                set_name=set_name,
+                mode=mode,
+                questions=combined,
+                shuffle_options=shuffle_options,
+                duration_seconds=duration * 60,
+            )
             total_marks = sum(q['marks'] for q in final_questions)
 
             self.send_json({
                 "success": True,
+                "session_id": session_id,
                 "set_name": set_name,
                 "mode": mode,
                 "total_questions": len(final_questions),
@@ -1059,70 +1125,16 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             shuffle_options = query.get('shuffle_options', ['true'])[0].lower() == 'true'
 
             questions = database.get_practice_questions(set_name, mode, chapter_code, count, cohort=cohort, user_id=user_id)
-            final_qs = []
-            for idx, q in enumerate(questions):
-                opts = [
-                    {"original_key": "A", "text": q['option_a']},
-                    {"original_key": "B", "text": q['option_b']},
-                    {"original_key": "C", "text": q['option_c']},
-                    {"original_key": "D", "text": q['option_d']}
-                ]
-                if shuffle_options:
-                    random.shuffle(opts)
-
-                shuffled_opts = {
-                    "option_a": opts[0]["text"],
-                    "option_b": opts[1]["text"],
-                    "option_c": opts[2]["text"],
-                    "option_d": opts[3]["text"]
-                }
-                correct_orig = q['correct_option'].strip().upper()
-                shuffled_correct_key = "A"
-                for letter, opt_obj in zip(["A", "B", "C", "D"], opts):
-                    if opt_obj["original_key"] == correct_orig:
-                        shuffled_correct_key = letter
-                        break
-
-                # Map why_incorrect rationale to match shuffled option positions
-                why_incorrect_mapped = {}
-                for letter, opt_obj in zip(["A", "B", "C", "D"], opts):
-                    orig_k = opt_obj["original_key"].lower()
-                    why_incorrect_mapped[f"why_incorrect_{letter.lower()}"] = q.get(f"why_incorrect_{orig_k}", "")
-
-                q_safe = {
-                    "id": q['id'],
-                    "q_index": idx + 1,
-                    "set_name": q['set_name'],
-                    "section_group": q['section_group'],
-                    "chapter_code": q['chapter_code'],
-                    "topic": q['topic'],
-                    "subtopic": q.get('subtopic', ''),
-                    "question": q['question'],
-                    "option_a": shuffled_opts["option_a"],
-                    "option_b": shuffled_opts["option_b"],
-                    "option_c": shuffled_opts["option_c"],
-                    "option_d": shuffled_opts["option_d"],
-                    "correct_option": shuffled_correct_key,
-                    "marks": q.get('marks', 2),
-                    "explanation": q.get('explanation', ''),
-                    "why_incorrect_a": why_incorrect_mapped["why_incorrect_a"],
-                    "why_incorrect_b": why_incorrect_mapped["why_incorrect_b"],
-                    "why_incorrect_c": why_incorrect_mapped["why_incorrect_c"],
-                    "why_incorrect_d": why_incorrect_mapped["why_incorrect_d"],
-                    "section_ref": q.get('section_ref', ''),
-                    "exam_tip": q.get('exam_tip', ''),
-                    "source_tag": q.get('source_tag', 'ICAI BoS Module'),
-                    "difficulty": q.get('difficulty', 'Moderate'),
-                    "is_case_study": q.get('is_case_study', 0),
-                    "case_scenario": q.get('case_scenario', ''),
-                    "is_bookmarked": q.get('is_bookmarked', 0),
-                    "mistake_count": q.get('mistake_count', 0),
-                    "mistake_status": q.get('mistake_status', '')
-                }
-                final_qs.append(q_safe)
-
+            drill_sid, final_qs = database.create_server_drill_session(
+                user_id=user_id,
+                set_name=set_name,
+                mode=mode,
+                questions=questions,
+                shuffle_options=shuffle_options,
+            )
             self.send_json({
                 "success": True,
+                "session_id": drill_sid,
                 "set_name": set_name,
                 "mode": mode,
                 "count": len(final_qs),
@@ -1174,7 +1186,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         sess, profile = self.get_authenticated_session()
         user_id = sess["user_id"] if sess else None
-        is_admin = bool(profile and profile.get("role") == "admin")
+        is_admin = bool(profile and is_admin_role(profile.get("role")))
         self._current_user_id = user_id or 'default'
 
         if path.startswith("/api/") and path not in PUBLIC_POST_PATHS:
@@ -1224,8 +1236,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/admin/amendment":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+            if not self._require_permission("content.edit", sess, profile):
                 return
             try:
                 data = json.loads(body_bytes.decode('utf-8'))
@@ -1250,239 +1261,69 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": f"Invalid JSON payload: {str(e)}"}, status_code=400)
                 return
 
-            set_name = data.get('set_name', 'A').upper()
-            mode = data.get('mode', 'full_mock_50')
-            time_taken_seconds = int(data.get('time_taken_seconds', 0))
+            session_id = data.get('session_id')
+            if not session_id:
+                self.send_json({"success": False, "error": "session_id is required for server-authoritative scoring"}, status_code=400)
+                return
 
-            submitted_questions = data.get('questions', [])
-            user_responses = data.get('responses', {})
-            correct_keys_map = data.get('correct_keys', {})
+            scored, err = database.score_server_mock_session(
+                user_id=user_id,
+                session_id=session_id,
+                responses=data.get('responses', {}),
+                time_taken_seconds=int(data.get('time_taken_seconds', 0) or 0),
+                tab_switches=int(data.get('tab_switches', 0) or 0),
+                confidence_map=data.get('confidence_map'),
+                time_map=data.get('time_map'),
+            )
+            if err:
+                self.send_json({"success": False, "error": err}, status_code=400)
+                return
 
-            evaluated_items = []
-            total_score = 0.0
-            max_marks = 0.0
-            correct_count = 0
-            incorrect_count = 0
-            unattempted_count = 0
-
-            part1_score = 0.0
-            part1_max = 0.0
-            part2_score = 0.0
-            part2_max = 0.0
-            chapter_breakdown = {}
-
-            if submitted_questions:
-                total_questions = len(submitted_questions)
-                for idx, q_item in enumerate(submitted_questions):
-                    q_id = q_item.get('id')
-                    mcq_db = database.get_mcq_by_id(q_id, user_id=user_id) if q_id else None
-
-                    marks = float(q_item.get('marks') or (mcq_db.get('marks', 2) if mcq_db else 2))
-                    max_marks += marks
-
-                    ch_code = q_item.get('chapter_code') or (mcq_db.get('chapter_code', 'GEN') if mcq_db else 'GEN')
-                    sec_group = q_item.get('section_group') or (mcq_db.get('section_group', '') if mcq_db else '')
-                    is_part1 = "Part I" in sec_group
-
-                    if is_part1:
-                        part1_max += marks
-                    else:
-                        part2_max += marks
-
-                    if ch_code not in chapter_breakdown:
-                        chapter_breakdown[ch_code] = {
-                            "name": ch_code,
-                            "section_group": sec_group,
-                            "total": 0, "correct": 0, "incorrect": 0, "unattempted": 0, "score": 0.0, "max_marks": 0.0
-                        }
-                    chapter_breakdown[ch_code]["total"] += 1
-                    chapter_breakdown[ch_code]["max_marks"] += marks
-
-                    # Exact options presented to candidate during exam (PRESERVED 100% WITHOUT RESHUFFLE)
-                    opt_a = q_item.get('option_a') or (mcq_db.get('option_a', '') if mcq_db else '')
-                    opt_b = q_item.get('option_b') or (mcq_db.get('option_b', '') if mcq_db else '')
-                    opt_c = q_item.get('option_c') or (mcq_db.get('option_c', '') if mcq_db else '')
-                    opt_d = q_item.get('option_d') or (mcq_db.get('option_d', '') if mcq_db else '')
-
-                    opts_dict = {'A': opt_a, 'B': opt_b, 'C': opt_c, 'D': opt_d}
-
-                    # Determine selected answer and correct answer for this presentation
-                    user_sel = (q_item.get('user_selected_key') or user_responses.get(str(q_id), '') or '').strip().upper()
-                    correct_key = (q_item.get('shuffled_correct_key') or correct_keys_map.get(str(q_id)) or (mcq_db.get('correct_option', 'A') if mcq_db else 'A')).strip().upper()
-
-                    is_attempted = bool(user_sel and user_sel in ['A', 'B', 'C', 'D'])
-                    is_correct = bool(is_attempted and user_sel == correct_key)
-
-                    selected_text = opts_dict.get(user_sel, '') if is_attempted else None
-                    correct_text = opts_dict.get(correct_key, '')
-
-                    # Map selected option back to database canonical key for Mistakes Book
-                    orig_sel_key = user_sel if is_attempted else None
-                    if is_attempted and mcq_db and selected_text:
-                        for db_k in ['A', 'B', 'C', 'D']:
-                            if mcq_db.get(f'option_{db_k.lower()}') == selected_text:
-                                orig_sel_key = db_k
-                                break
-
-                    if is_attempted:
-                        if is_correct:
-                            total_score += marks
-                            correct_count += 1
-                            chapter_breakdown[ch_code]["correct"] += 1
-                            chapter_breakdown[ch_code]["score"] += marks
-                            if is_part1:
-                                part1_score += marks
-                            else:
-                                part2_score += marks
-                        else:
-                            incorrect_count += 1
-                            chapter_breakdown[ch_code]["incorrect"] += 1
-                    else:
-                        unattempted_count += 1
-                        chapter_breakdown[ch_code]["unattempted"] += 1
-
-                    evaluated_items.append({
-                        "id": q_id,
-                        "q_index": idx + 1,
-                        "question": q_item.get('question') or (mcq_db.get('question', '') if mcq_db else ''),
-                        "section_group": sec_group,
-                        "chapter_code": ch_code,
-                        "topic": q_item.get('topic') or (mcq_db.get('topic', '') if mcq_db else ''),
-                        "option_a": opt_a,
-                        "option_b": opt_b,
-                        "option_c": opt_c,
-                        "option_d": opt_d,
-                        "selected_option": user_sel if is_attempted else None,
-                        "selected_text": selected_text,
-                        "correct_option": correct_key,
-                        "correct_text": correct_text,
-                        "canonical_selected_option": orig_sel_key,
-                        "is_correct": is_correct,
-                        "is_attempted": is_attempted,
-                        "marks_awarded": marks if is_correct else 0.0,
-                        "max_marks": marks,
-                        "explanation": mcq_db.get('explanation', '') if mcq_db else '',
-                        "section_ref": mcq_db.get('section_ref', '') if mcq_db else '',
-                        "exam_tip": mcq_db.get('exam_tip', '') if mcq_db else '',
-                        "source_tag": q_item.get('source_tag') or (mcq_db.get('source_tag', 'ICAI BoS Module') if mcq_db else 'ICAI BoS Module'),
-                        "is_bookmarked": mcq_db.get('is_bookmarked', 0) if mcq_db else 0
-                    })
-            else:
-                # Fallback if client sent only user_responses map
-                question_ids = list(user_responses.keys())
-                total_questions = len(question_ids)
-                for idx, q_id_str in enumerate(question_ids):
-                    try:
-                        q_id = int(q_id_str)
-                    except ValueError:
-                        continue
-                    mcq = database.get_mcq_by_id(q_id)
-                    if not mcq:
-                        continue
-
-                    marks = mcq.get('marks', 2)
-                    max_marks += marks
-                    ch_code = mcq.get('chapter_code', 'GEN')
-                    sec_group = mcq.get('section_group', '')
-                    is_part1 = "Part I" in sec_group
-
-                    if is_part1:
-                        part1_max += marks
-                    else:
-                        part2_max += marks
-
-                    if ch_code not in chapter_breakdown:
-                        chapter_breakdown[ch_code] = {
-                            "name": ch_code, "section_group": sec_group,
-                            "total": 0, "correct": 0, "incorrect": 0, "unattempted": 0, "score": 0.0, "max_marks": 0.0
-                        }
-                    chapter_breakdown[ch_code]["total"] += 1
-                    chapter_breakdown[ch_code]["max_marks"] += marks
-
-                    user_ans = (user_responses.get(q_id_str) or '').strip().upper()
-                    correct_clean = correct_keys_map.get(q_id_str, mcq.get('correct_option', 'A')).strip().upper()
-                    is_attempted = bool(user_ans and user_ans in ['A', 'B', 'C', 'D'])
-                    is_correct = bool(is_attempted and user_ans == correct_clean)
-
-                    if is_attempted:
-                        if is_correct:
-                            total_score += marks
-                            correct_count += 1
-                            chapter_breakdown[ch_code]["correct"] += 1
-                            chapter_breakdown[ch_code]["score"] += marks
-                            if is_part1: part1_score += marks
-                            else: part2_score += marks
-                        else:
-                            incorrect_count += 1
-                            chapter_breakdown[ch_code]["incorrect"] += 1
-                    else:
-                        unattempted_count += 1
-                        chapter_breakdown[ch_code]["unattempted"] += 1
-
-                    evaluated_items.append({
-                        "id": mcq['id'],
-                        "q_index": idx + 1,
-                        "question": mcq['question'],
-                        "section_group": sec_group,
-                        "chapter_code": ch_code,
-                        "topic": mcq['topic'],
-                        "option_a": mcq['option_a'],
-                        "option_b": mcq['option_b'],
-                        "option_c": mcq['option_c'],
-                        "option_d": mcq['option_d'],
-                        "selected_option": user_ans if is_attempted else None,
-                        "selected_text": mcq.get(f"option_{user_ans.lower()}") if is_attempted else None,
-                        "correct_option": correct_clean,
-                        "correct_text": mcq.get(f"option_{correct_clean.lower()}"),
-                        "canonical_selected_option": user_ans if is_attempted else None,
-                        "is_correct": is_correct,
-                        "is_attempted": is_attempted,
-                        "marks_awarded": marks if is_correct else 0.0,
-                        "max_marks": marks,
-                        "explanation": mcq['explanation'],
-                        "section_ref": mcq['section_ref'],
-                        "exam_tip": mcq['exam_tip'],
-                        "source_tag": mcq.get('source_tag', 'ICAI BoS Module'),
-                        "is_bookmarked": mcq.get('is_bookmarked', 0)
-                    })
-
-            # Percentage computed strictly on total possible exam marks (e.g. 100 Marks)
-            percentage = round((total_score / max_marks * 100), 2) if max_marks > 0 else 0.0
-            passed = bool(total_score >= (max_marks * 0.50)) # Mandatory 50% passing threshold
-
-            # Result record prepared for database and client
+            evaluated_items = scored["evaluated_items"]
+            set_name = scored["set_name"]
             result_record = {
                 "set_name": set_name,
-                "mode": mode,
-                "total_questions": total_questions,
-                "attempted": correct_count + incorrect_count,
-                "unattempted": unattempted_count,
-                "correct": correct_count,
-                "incorrect": incorrect_count,
-                "score": round(total_score, 1),
-                "max_marks": round(max_marks, 1),
-                "percentage": percentage,
-                "passed": passed,
-                "time_taken_seconds": time_taken_seconds,
+                "mode": scored["mode"],
+                "total_questions": scored["total_questions"],
+                "attempted": scored["attempted"],
+                "unattempted": scored["unattempted"],
+                "correct": scored["correct"],
+                "incorrect": scored["incorrect"],
+                "score": scored["score"],
+                "max_marks": scored["max_marks"],
+                "percentage": scored["percentage"],
+                "passed": scored["passed"],
+                "time_taken_seconds": scored["time_taken_seconds"],
                 "breakdown": {
-                    "part1": {"score": round(part1_score, 1), "max_marks": round(part1_max, 1), "percentage": round((part1_score/part1_max*100) if part1_max>0 else 0, 1)},
-                    "part2": {"score": round(part2_score, 1), "max_marks": round(part2_max, 1), "percentage": round((part2_score/part2_max*100) if part2_max>0 else 0, 1)},
-                    "chapters": chapter_breakdown
+                    "part1": {
+                        "score": scored["part1_score"],
+                        "max_marks": scored["part1_max"],
+                        "percentage": round((scored["part1_score"] / scored["part1_max"] * 100) if scored["part1_max"] > 0 else 0, 1),
+                    },
+                    "part2": {
+                        "score": scored["part2_score"],
+                        "max_marks": scored["part2_max"],
+                        "percentage": round((scored["part2_score"] / scored["part2_max"] * 100) if scored["part2_max"] > 0 else 0, 1),
+                    },
+                    "chapters": scored["chapter_breakdown"],
                 },
                 "responses": [
                     {
                         "id": it["id"],
                         "is_attempted": it["is_attempted"],
                         "is_correct": it["is_correct"],
-                        "selected_option": it.get("canonical_selected_option") or it.get("selected_option")
-                    } for it in evaluated_items
-                ]
+                        "selected_option": it.get("orig_sel_key"),
+                        "confidence": it.get("confidence"),
+                        "time_taken_sec": it.get("time_taken_sec"),
+                    }
+                    for it in evaluated_items
+                ],
             }
 
             saved_attempt = database.save_attempt(
                 result_record,
                 user_id=user_id,
-                client_event_id=data.get('client_event_id')
+                client_event_id=data.get('client_event_id'),
             )
             _invalidate_user_cache(user_id)
 
@@ -1490,27 +1331,48 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 "success": True,
                 "attempt_id": saved_attempt['id'],
                 "result": {
-                    "set_name": set_name,
-                    "mode": mode,
-                    "total_questions": total_questions,
-                    "attempted": correct_count + incorrect_count,
-                    "unattempted": unattempted_count,
-                    "correct": correct_count,
-                    "incorrect": incorrect_count,
-                    "score": round(total_score, 1),
-                    "max_marks": round(max_marks, 1),
-                    "percentage": percentage,
-                    "passed": passed,
-                    "time_taken_seconds": time_taken_seconds,
-                    "sectional_breakdown": {
-                        "part1": {"score": round(part1_score, 1), "max_marks": round(part1_max, 1), "percentage": round((part1_score/part1_max*100) if part1_max>0 else 0, 1)},
-                        "part2": {"score": round(part2_score, 1), "max_marks": round(part2_max, 1), "percentage": round((part2_score/part2_max*100) if part2_max>0 else 0, 1)}
-                    },
-                    "chapter_breakdown": chapter_breakdown,
+                    **scored,
+                    "sectional_breakdown": result_record["breakdown"],
                     "questions": evaluated_items,
-                    "responses": evaluated_items
-                }
+                    "responses": evaluated_items,
+                },
             })
+            return
+
+        elif path == "/api/practice/check":
+            try:
+                data = json.loads(body_bytes.decode('utf-8'))
+                res, err = database.check_server_drill_answer(
+                    user_id=user_id,
+                    session_id=int(data.get('session_id')),
+                    mcq_id=int(data.get('mcq_id')),
+                    selected_option_id=data.get('selected_option_id'),
+                    confidence=data.get('confidence'),
+                    time_spent_sec=int(data.get('time_spent_sec', 0) or 0),
+                    client_event_id=data.get('client_event_id'),
+                )
+                if err:
+                    msg, code = err
+                    self.send_json({"success": False, "error": msg}, status_code=code)
+                    return
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": True, "data": res})
+            except Exception:
+                self.send_json({"success": False, "error": "Invalid drill check payload"}, status_code=400)
+            return
+
+        elif path == "/api/admin/bootstrap":
+            try:
+                data = json.loads(body_bytes.decode('utf-8'))
+                ok, msg = database.bootstrap_owner(
+                    user_id=user_id,
+                    token=data.get('token', ''),
+                    ip=self.client_address[0],
+                    user_agent=self.headers.get('User-Agent', ''),
+                )
+                self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 403)
+            except Exception:
+                self.send_json({"success": False, "error": "Invalid bootstrap request"}, status_code=400)
             return
 
         # Record immediate practice drill question attempt (1 atomic transaction + idempotency)
@@ -1578,8 +1440,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 5. Bulk Upload (CSV / JSON) — Admin-only
         elif path in ["/api/mcqs/bulk-upload", "/api/upload"]:
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required for bulk upload."}, status_code=403)
+            if not self._require_permission("content.edit", sess, profile):
                 return
             content_str = body_bytes.decode('utf-8', errors='ignore')
             items_to_insert = []
@@ -1689,8 +1550,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 8. Research Ingestion Record (Admin-only)
         elif path == "/api/research/ingest":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required for Research Ingestion."}, status_code=403)
+            if not self._require_permission("content.edit", sess, profile):
                 return
             try:
                 data = json.loads(body_bytes.decode('utf-8'))
@@ -2018,19 +1878,236 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == "/api/user/delete":
+            if not self._require_step_up(sess):
+                return
             data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
             confirm_handle = re.sub(r'^@+', '', (data.get('confirm_handle') or '').strip()).lower()
             expected = (profile.get('handle_lower') or profile.get('handle') or user_id).lower()
             if not confirm_handle or confirm_handle != expected:
                 self.send_json({"success": False, "error": "Handle confirmation does not match."}, status_code=400)
                 return
-            database.delete_user_account(user_id)
+            try:
+                database.delete_user_account(user_id)
+            except ValueError as e:
+                self.send_json({"success": False, "error": str(e)}, status_code=400)
+                return
             self.send_json({"success": True}, extra_cookies=self.clear_session_cookies_headers())
             return
 
-        elif path == "/api/admin/mcq/approve":
-            if not is_admin:
+        elif path == "/api/user/view-mode":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            req_mode = (data.get('view_mode') or 'student').strip().lower()
+            if not is_admin_role(profile.get('role')):
+                req_mode = 'student'
+            saved_mode = database.set_user_view_mode(user_id, req_mode)
+            self.send_json({"success": True, "view_mode": saved_mode})
+            return
+
+        elif path == "/api/auth/step-up":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            pw = data.get('password') or ''
+            if pw:
+                conn = database.get_db_connection()
+                row = conn.cursor().execute("SELECT password_hash FROM users WHERE user_id = ?", (user_id,)).fetchone()
+                conn.close()
+                if not row or not database.verify_password(pw, row['password_hash']):
+                    self.send_json({"success": False, "error": "Incorrect password."}, status_code=401)
+                    return
+                database.record_step_up(sess['id'], user_id)
+                self.send_json({"success": True})
+                return
+            id_token = data.get('credential') or ''
+            if id_token and GOOGLE_CLIENT_ID:
+                try:
+                    from google.oauth2 import id_token as g_id_token
+                    from google.auth.transport import requests as g_requests
+                    idinfo = g_id_token.verify_oauth2_token(id_token, g_requests.Request(), GOOGLE_CLIENT_ID)
+                    if idinfo.get('sub') == profile.get('google_sub'):
+                        database.record_step_up(sess['id'], user_id)
+                        self.send_json({"success": True})
+                        return
+                except Exception:
+                    pass
+            self.send_json({"success": False, "error": "Password or fresh Google verification required."}, status_code=401)
+            return
+
+        elif path == "/api/auth/totp/setup":
+            if not is_admin_role(profile.get('role')):
                 self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            res = database.setup_totp_for_user(user_id, profile.get('handle') or user_id)
+            self.send_json({"success": True, "data": res})
+            return
+
+        elif path == "/api/auth/totp/enable":
+            if not is_admin_role(profile.get('role')):
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok, msg = database.enable_totp_for_user(user_id, data.get('code', ''))
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            return
+
+        elif path == "/api/auth/totp/verify":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok = database.verify_totp_or_backup_for_user(user_id, data.get('code', ''))
+            if ok:
+                database.record_step_up(sess['id'], user_id)
+            self.send_json({"success": ok}, status_code=200 if ok else 401)
+            return
+
+        elif path == "/api/auth/identities/link-google":
+            if not self._require_step_up(sess):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            cred = data.get('credential') or ''
+            if not cred or not GOOGLE_CLIENT_ID:
+                self.send_json({"success": False, "error": "Google token required"}, status_code=400)
+                return
+            try:
+                from google.oauth2 import id_token as g_id_token
+                from google.auth.transport import requests as g_requests
+                idinfo = g_id_token.verify_oauth2_token(cred, g_requests.Request(), GOOGLE_CLIENT_ID)
+                res = database.link_google_identity(
+                    user_id, idinfo['sub'], email=idinfo.get('email', ''),
+                    email_verified=bool(idinfo.get('email_verified')),
+                    ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+                )
+                self.send_json({"success": True, **res})
+            except Exception as e:
+                self.send_json({"success": False, "error": "Google token verification failed"}, status_code=400)
+            return
+
+        elif path == "/api/auth/identities/set-password":
+            if not self._require_step_up(sess):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok, msg = database.set_password_identity(user_id, data.get('password', ''), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            return
+
+        elif path == "/api/auth/identities/unlink":
+            if not self._require_step_up(sess):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok, msg = database.unlink_identity(user_id, data.get('provider', ''), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            return
+
+        elif path == "/api/auth/identities/primary":
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            database.set_primary_identity(user_id, data.get('provider', ''))
+            self.send_json({"success": True})
+            return
+
+        elif path == "/api/auth/identities/merge":
+            if not self._require_step_up(sess):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok, msg = database.merge_accounts(
+                keep_user_id=data.get('keep_user_id') or user_id,
+                merge_user_id=data.get('merge_user_id'),
+                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+            )
+            _invalidate_user_cache(user_id)
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            return
+
+        elif path == "/api/admin/user/role":
+            if not self._require_permission("roles.manage", sess, profile):
+                return
+            if not self._require_step_up(sess):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok, msg = database.set_user_role(
+                user_id, profile.get("handle"), data.get("target_user_id"),
+                data.get("role"), reason=data.get("reason", ""),
+                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+            )
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            return
+
+        elif path == "/api/admin/user/internal":
+            if not self._require_permission("users.manage", sess, profile):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok = database.set_user_internal(
+                user_id, profile.get("handle"), data.get("target_user_id"),
+                bool(data.get("is_internal", True)),
+                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+            )
+            _invalidate_global_cache()
+            self.send_json({"success": ok})
+            return
+
+        elif path == "/api/admin/user/suspend":
+            if not self._require_permission("users.manage", sess, profile):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok, msg = database.admin_suspend_user(
+                user_id, profile.get("handle"), data.get("target_user_id"),
+                suspend=bool(data.get("suspend", True)), reason=data.get("reason", ""),
+                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+            )
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            return
+
+        elif path == "/api/admin/user/force-logout":
+            if not self._require_permission("users.manage", sess, profile):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            cnt = database.admin_force_logout(user_id, profile.get("handle"), data.get("target_user_id"), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
+            self.send_json({"success": True, "revoked": cnt})
+            return
+
+        elif path == "/api/admin/user/force-reset":
+            if not self._require_permission("users.manage", sess, profile):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok = database.admin_force_password_reset(user_id, profile.get("handle"), data.get("target_user_id"), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
+            self.send_json({"success": ok})
+            return
+
+        elif path == "/api/admin/user/delete":
+            if not self._require_permission("users.manage", sess, profile):
+                return
+            if not self._require_step_up(sess):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            tgt = data.get("target_user_id")
+            try:
+                ok = database.delete_user_account(tgt)
+                if ok:
+                    database.log_admin_audit(user_id, profile.get("handle"), "user.delete", "user", tgt, reason=data.get("reason", ""), ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
+                self.send_json({"success": ok})
+            except ValueError as e:
+                self.send_json({"success": False, "error": str(e)}, status_code=400)
+            return
+
+        elif path == "/api/admin/plan/assign":
+            if not self._require_permission("plans.manage", sess, profile):
+                return
+            if not self._require_step_up(sess):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok, msg = database.set_user_plan(
+                user_id, profile.get("handle"), data.get("target_user_id"),
+                data.get("plan_code", "free"), reason=data.get("reason", ""),
+                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+            )
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            return
+
+        elif path == "/api/admin/flags":
+            if not self._require_permission("system.manage", sess, profile):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok = database.set_system_flag(user_id, profile.get("handle"), data.get("key", ""), data.get("value", ""), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
+            self.send_json({"success": ok})
+            return
+
+        elif path == "/api/admin/mcq/approve":
+            if not self._require_permission("content.review", sess, profile):
                 return
             data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
             mcq_id = int(data.get('mcq_id', 0))
@@ -2039,23 +2116,25 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             ok = database.approve_pending_mcq(mcq_id, approve=approve, reject_reason=reject_reason)
             if ok:
                 _invalidate_global_cache()
+                database.log_admin_audit(user_id, profile.get("handle"), "content.mcq_moderate", "mcq", mcq_id, after={"approve": approve}, reason=reject_reason, ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
             self.send_json({"success": ok})
             return
 
         elif path == "/api/admin/report/resolve":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+            if not self._require_permission("reports.resolve", sess, profile):
                 return
             data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
             corr_opt = (data.get('corrected_option') or '').strip().upper() or None
+            rep_id = int(data.get('report_id', 0))
             ok = database.resolve_question_report(
-                int(data.get('report_id', 0)),
+                rep_id,
                 status=data.get('status', 'resolved'),
                 admin_notes=data.get('admin_notes', ''),
                 corrected_option=corr_opt
             )
             if ok:
                 _CACHE.invalidate_prefix("user:")
+                database.log_admin_audit(user_id, profile.get("handle"), "report.resolve", "report", rep_id, after={"status": data.get('status', 'resolved'), "corrected_option": corr_opt}, reason=data.get('admin_notes', ''), ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
             if ok and corr_opt:
                 _invalidate_global_cache()
             self.send_json({"success": ok})
@@ -2145,10 +2224,10 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == "/api/admin/cache/clear":
-            if not is_admin:
-                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+            if not self._require_permission("system.manage", sess, profile):
                 return
             _CACHE.clear()
+            database.log_admin_audit(user_id, profile.get("handle"), "system.cache_clear", "system", "cache", ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
             self.send_json({"success": True, "message": "Server cache cleared"})
             return
 
@@ -2180,7 +2259,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         user_id = sess["user_id"]
-        is_admin = bool(profile.get("role") == "admin")
+        is_admin = bool(is_admin_role(profile.get("role")))
 
         if path == "/api/notes":
             note_id = query.get('id', [None])[0]
@@ -2261,12 +2340,14 @@ def run_server(port=PORT):
         signal.signal(signal.SIGINT, _graceful_stop)
     except Exception:
         pass
+    database.log_startup_admin_counts()
     print(f"============================================================")
     print(f" CA FINAL SPOM HIGH-STAKES EXAM PORTAL")
     print(f" Port: {port} | Root: {PUBLIC_DIR}")
     print(f" Set A: Part I Corporate Laws (70M) + Part II Economic Laws (30M)")
     print(f" Set B: Part I Strategic Cost (50M) + Part II Performance (50M)")
     print(f" Dynamic Shuffling & Provenance Tracking Active")
+    database.log_startup_admin_counts()
     print(f"============================================================")
     try:
         httpd.serve_forever()

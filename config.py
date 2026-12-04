@@ -40,7 +40,8 @@ IS_POSTGRES = DATABASE_URL.startswith("postgres://") or DATABASE_URL.startswith(
 # Auth & Security
 GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
-ADMIN_HANDLE = os.environ.get("ADMIN_HANDLE", "").strip().lower()
+ADMIN_EMAILS = [e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()]
+ADMIN_BOOTSTRAP_TOKEN = os.environ.get("ADMIN_BOOTSTRAP_TOKEN", "").strip()
 SESSION_COOKIE_NAME = "pl_session"
 CSRF_COOKIE_NAME = "pl_csrf"
 LEGAL_DRAFT = os.environ.get("LEGAL_DRAFT", "true").strip().lower() in ("1", "true", "yes")

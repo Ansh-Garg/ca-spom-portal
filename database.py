@@ -656,6 +656,11 @@ def run_migrations():
             _apply_005_flagship_engine(conn)
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (5, '005_flagship_engine')")
             conn.commit()
+
+        if 6 not in applied:
+            _apply_006_security_and_platform(conn)
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (6, '006_security_and_platform')")
+            conn.commit()
     except Exception:
         conn.rollback()
         raise
@@ -910,8 +915,8 @@ def create_session(user_id, ip_address="", user_agent="", remember_me=False):
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("""
-    INSERT INTO sessions (token_hash, user_id, csrf_token, ip_address, user_agent, remember_me, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sessions (token_hash, user_id, csrf_token, ip_address, user_agent, remember_me, expires_at, last_step_up_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     """, (token_hash, user_id, csrf_token, ip_address[:64], user_agent[:255], 1 if remember_me else 0, expires_at))
     conn.commit()
     conn.close()
@@ -932,6 +937,7 @@ def get_session_and_profile(raw_token):
         cursor.execute("""
         SELECT s.id AS _sess_id, s.user_id AS _sess_user_id, s.csrf_token AS _sess_csrf,
                s.remember_me AS _sess_rem, s.expires_at AS _sess_exp, s.last_seen_at AS _sess_seen,
+               s.created_at AS _sess_created, s.last_step_up_at AS _sess_step_up,
                u.*
         FROM sessions s
         JOIN users u ON s.user_id = u.user_id
@@ -941,7 +947,7 @@ def get_session_and_profile(raw_token):
         if not row:
             return None, None
         d = dict(row)
-        if not d.get("is_active", 1):
+        if not d.get("is_active", 1) or d.get("is_suspended", 0):
             return None, None
 
         sess = {
@@ -950,8 +956,27 @@ def get_session_and_profile(raw_token):
             "csrf_token": d.pop("_sess_csrf"),
             "remember_me": d.pop("_sess_rem"),
             "expires_at": d.pop("_sess_exp"),
+            "created_at": d.pop("_sess_created", None),
+            "last_step_up_at": d.pop("_sess_step_up", None),
         }
         last_seen = d.pop("_sess_seen", None)
+        role_val = (d.get("role") or "user").strip().lower()
+        if role_val in ("owner", "admin"):
+            # Admin session limits: 30-min idle, 8-hour absolute
+            if last_seen:
+                try:
+                    seen_dt = datetime.strptime(str(last_seen)[:19], "%Y-%m-%d %H:%M:%S")
+                    if (now_dt - seen_dt).total_seconds() > 1800:
+                        return None, None
+                except ValueError:
+                    pass
+            if sess.get("created_at"):
+                try:
+                    cr_dt = datetime.strptime(str(sess["created_at"])[:19], "%Y-%m-%d %H:%M:%S")
+                    if (now_dt - cr_dt).total_seconds() > 28800:
+                        return None, None
+                except ValueError:
+                    pass
         should_touch = True
         if last_seen:
             try:
@@ -2512,10 +2537,15 @@ def check_handle_availability(handle, exclude_user_id=None):
 
 
 def _format_user_row(row):
-    """Convert a users DB row to a safe public profile dict (never exposing password_hash)."""
+    """Convert a users DB row to a safe public profile dict (never exposing secrets)."""
     d = dict(row)
     pw_hash = d.pop('password_hash', None)
+    d.pop('totp_secret', None)
+    d.pop('totp_backup_codes_json', None)
     d['has_password'] = bool(pw_hash)
+    d['totp_enabled'] = bool(d.get('totp_enabled'))
+    d['is_internal'] = bool(d.get('is_internal'))
+    d['is_suspended'] = bool(d.get('is_suspended'))
     if not d.get('handle') and d.get('username'):
         d['handle'] = d['username']
     if not d.get('username') and d.get('handle'):
@@ -2623,13 +2653,16 @@ def recover_password_with_code(identifier, recovery_code, new_password):
     return True, "Password reset successfully. Please log in with your new password."
 
 
-def _determine_initial_role(cursor, handle_lower=""):
-    if config.ADMIN_HANDLE and handle_lower == config.ADMIN_HANDLE:
+def _role_for_google_email(email="", email_verified=False):
+    """Grant owner/admin ONLY when verified Google email is listed in ADMIN_EMAILS."""
+    clean = (email or "").strip().lower()
+    if not email_verified or not clean or not config.ADMIN_EMAILS:
+        return "user"
+    if clean == config.ADMIN_EMAILS[0]:
+        return "owner"
+    if clean in config.ADMIN_EMAILS:
         return "admin"
-    cursor.execute("SELECT COUNT(*) AS c FROM users")
-    row = cursor.fetchone()
-    count = row['c'] if isinstance(row, dict) else row[0]
-    return "admin" if count == 0 else "user"
+    return "user"
 
 
 def generate_unique_guest_id(conn=None):
@@ -2697,23 +2730,36 @@ def upsert_google_user(google_sub, email="", name="", picture="", email_verified
     conn = get_db_connection()
     cursor = conn.cursor()
 
-    cursor.execute("SELECT user_id, handle, handle_lower FROM users WHERE user_id = ?", (user_id,))
+    cursor.execute("SELECT user_id, handle, handle_lower, role FROM users WHERE user_id = ?", (user_id,))
     existing = cursor.fetchone()
-    role = _determine_initial_role(cursor) if not existing else None
+    email_role = _role_for_google_email(email, email_verified)
+    is_internal_flag = 1 if email_role in ("owner", "admin") else 0
 
     if existing:
+        ex_role = (existing['role'] or 'user').lower()
+        new_role = email_role if email_role in ("owner", "admin") else ex_role
         cursor.execute("""
         UPDATE users
         SET auth_type = CASE WHEN password_hash IS NOT NULL THEN 'both' ELSE 'google' END,
             email = ?, email_verified = ?, name = ?, display_name = COALESCE(display_name, ?),
-            picture = ?, avatar_url = ?, last_login_at = CURRENT_TIMESTAMP
+            picture = ?, avatar_url = ?, role = ?, is_internal = CASE WHEN ? = 1 THEN 1 ELSE COALESCE(is_internal, 0) END,
+            last_login_at = CURRENT_TIMESTAMP
         WHERE user_id = ?
-        """, (email, 1 if email_verified else 0, name, name, picture, picture, user_id))
+        """, (email, 1 if email_verified else 0, name, name, picture, picture, new_role, is_internal_flag, user_id))
     else:
         cursor.execute("""
-        INSERT INTO users (user_id, auth_type, google_sub, email, email_verified, name, display_name, picture, avatar_url, role, last_login_at)
-        VALUES (?, 'google', ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        """, (user_id, clean_sub, email, 1 if email_verified else 0, name, name, picture, picture, role or 'user'))
+        INSERT INTO users (user_id, auth_type, google_sub, email, email_verified, name, display_name, picture, avatar_url, role, is_internal, last_login_at)
+        VALUES (?, 'google', ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        """, (user_id, clean_sub, email, 1 if email_verified else 0, name, name, picture, picture, email_role, is_internal_flag))
+
+    cursor.execute("""
+        INSERT INTO identities (user_id, provider, provider_subject, email, email_verified, is_primary, last_used_at)
+        VALUES (?, 'google', ?, ?, ?, 1, CURRENT_TIMESTAMP)
+        ON CONFLICT (provider, provider_subject) DO UPDATE SET
+            email = excluded.email,
+            email_verified = excluded.email_verified,
+            last_used_at = CURRENT_TIMESTAMP
+    """, (user_id, clean_sub, email, 1 if email_verified else 0))
 
     conn.commit()
     cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
@@ -2731,12 +2777,12 @@ def upsert_google_user(google_sub, email="", name="", picture="", email_verified
 
 
 def create_guest_account(password=None, custom_id=None, name="Guest Student"):
-    """Create a new guest##### account (optionally with password)."""
+    """Create a new guest##### account (always role='user')."""
     conn = get_db_connection()
     cursor = conn.cursor()
     user_id = custom_id or generate_unique_guest_id(conn=conn)
     pw_hash = hash_password(password) if password else None
-    role = _determine_initial_role(cursor, user_id.lower())
+    role = "user"
 
     cursor.execute("""
     INSERT INTO users (user_id, username, handle, handle_lower, auth_type, password_hash, name, display_name, role, last_login_at)
@@ -2748,6 +2794,12 @@ def create_guest_account(password=None, custom_id=None, name="Guest Student"):
         password_hash = COALESCE(excluded.password_hash, users.password_hash),
         last_login_at = CURRENT_TIMESTAMP
     """, (user_id, user_id, user_id, user_id.lower(), pw_hash, name, name, role))
+    if pw_hash:
+        cursor.execute("""
+            INSERT INTO identities (user_id, provider, provider_subject, is_primary, last_used_at)
+            VALUES (?, 'password', ?, 1, CURRENT_TIMESTAMP)
+            ON CONFLICT (provider, provider_subject) DO NOTHING
+        """, (user_id, user_id))
     conn.commit()
     cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
@@ -3306,18 +3358,27 @@ def export_user_data(user_id):
 
 
 def delete_user_account(user_id):
-    """Hard-delete a user account and all of their personal data."""
+    """Hard-delete a user account and all of their personal data (protecting the last owner)."""
     if not user_id or user_id == 'default':
         return False
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
+        cursor.execute("SELECT role FROM users WHERE user_id = ?", (user_id,))
+        u_row = cursor.fetchone()
+        if not u_row:
+            return False
+        if (u_row['role'] or 'user').lower() == 'owner':
+            cursor.execute("SELECT COUNT(*) AS c FROM users WHERE role = 'owner'")
+            cnt_row = cursor.fetchone()
+            if int(cnt_row['c'] if isinstance(cnt_row, dict) else cnt_row[0]) <= 1:
+                raise ValueError("Cannot delete the last owner")
         for tbl in [
             "sessions", "recovery_codes", "handle_history", "auth_audit_logs", "topic_revisions",
             "user_preferences", "attempts", "bookmarks", "mistakes_book", "question_progress",
             "flashcard_progress", "question_reports", "practice_sessions", "mock_sessions",
             "attempt_events", "question_state", "daily_stats", "notifications", "practice_events",
-            "user_notes"
+            "user_notes", "identities"
         ]:
             cursor.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (user_id,))
         cursor.execute("DELETE FROM mcqs WHERE created_by_user_id = ?", (user_id,))
@@ -4705,7 +4766,8 @@ def get_admin_item_analysis(set_name='A', limit=50):
                    ae.selected_option, ae.is_correct
             FROM attempt_events ae
             JOIN mcqs m ON m.id = ae.question_id
-            WHERE m.set_name = ?
+            LEFT JOIN users u ON u.user_id = ae.user_id
+            WHERE m.set_name = ? AND COALESCE(u.is_internal, 0) = 0
         """, (set_name,))
         grouped = {}
         key_map = {'A': 0, 'B': 1, 'C': 2, 'D': 3}
@@ -4742,6 +4804,1138 @@ def get_admin_item_analysis(set_name='A', limit=50):
         return results[: int(limit or 50)]
     finally:
         conn.close()
+
+
+def _apply_006_security_and_platform(conn):
+    """Migration 006: RBAC, TOTP, step-up auth, identities, audit log, server scoring, plans."""
+    cursor = conn.cursor()
+    pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    for col_def in [
+        "is_internal INTEGER NOT NULL DEFAULT 0",
+        "is_suspended INTEGER NOT NULL DEFAULT 0",
+        "totp_secret TEXT DEFAULT NULL",
+        "totp_enabled INTEGER NOT NULL DEFAULT 0",
+        "totp_backup_codes_json TEXT DEFAULT NULL",
+        "must_reset_password INTEGER NOT NULL DEFAULT 0",
+        "last_step_up_at TIMESTAMP DEFAULT NULL",
+        "plan_code TEXT NOT NULL DEFAULT 'free'",
+        "preferred_view_mode TEXT DEFAULT NULL",
+    ]:
+        _safe_add_column(cursor, "users", col_def)
+
+    _safe_add_column(cursor, "sessions", "last_step_up_at TIMESTAMP DEFAULT NULL")
+    _safe_add_column(cursor, "mock_sessions", "option_map_json TEXT NOT NULL DEFAULT '{}'")
+    _safe_add_column(cursor, "practice_sessions", "option_map_json TEXT NOT NULL DEFAULT '{}'")
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS identities (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        provider_subject TEXT NOT NULL,
+        email TEXT DEFAULT NULL,
+        email_verified INTEGER NOT NULL DEFAULT 0,
+        is_primary INTEGER NOT NULL DEFAULT 0,
+        linked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        last_used_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(provider, provider_subject)
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_identities_user ON identities(user_id)")
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS account_merges (
+        id {pk_auto},
+        kept_user_id TEXT NOT NULL,
+        merged_user_id TEXT NOT NULL,
+        snapshot_json TEXT NOT NULL DEFAULT '{{}}',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        reversible_until TIMESTAMP DEFAULT NULL,
+        reverted_at TIMESTAMP DEFAULT NULL
+    )
+    """)
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS admin_audit_log (
+        id {pk_auto},
+        actor_user_id TEXT,
+        actor_handle TEXT,
+        action TEXT NOT NULL,
+        target_type TEXT,
+        target_id TEXT,
+        before_json TEXT,
+        after_json TEXT,
+        reason TEXT,
+        ip TEXT,
+        user_agent TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_created ON admin_audit_log(created_at)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_audit_actor ON admin_audit_log(actor_user_id, action)")
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS mcq_versions (
+        id {pk_auto},
+        mcq_id INTEGER NOT NULL,
+        edited_by_user_id TEXT,
+        reason TEXT,
+        snapshot_json TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS system_flags (
+        flag_key TEXT PRIMARY KEY,
+        flag_value TEXT DEFAULT '',
+        updated_by TEXT DEFAULT NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS announcements (
+        id {pk_auto},
+        title TEXT NOT NULL,
+        body TEXT NOT NULL,
+        target_set TEXT NOT NULL DEFAULT 'ALL',
+        active INTEGER NOT NULL DEFAULT 1,
+        created_by TEXT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS plans (
+        code TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        price_inr INTEGER NOT NULL DEFAULT 0,
+        is_active INTEGER NOT NULL DEFAULT 1
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS entitlements (
+        plan_code TEXT NOT NULL,
+        feature_key TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        limit_value INTEGER DEFAULT NULL,
+        PRIMARY KEY (plan_code, feature_key)
+    )
+    """)
+
+    cursor.execute("""
+        INSERT INTO plans (code, name, description, price_inr, is_active)
+        VALUES ('free', 'Free Plan', 'Full access to CA Final SPOM practice, mocks, spaced repetition, and handbook.', 0, 1)
+        ON CONFLICT (code) DO NOTHING
+    """)
+    for fkey in ('full_mocks_unlimited', 'advanced_analytics', 'revision_sheets', 'adaptive_plan'):
+        cursor.execute("""
+            INSERT INTO entitlements (plan_code, feature_key, enabled, limit_value)
+            VALUES ('free', ?, 1, NULL)
+            ON CONFLICT (plan_code, feature_key) DO NOTHING
+        """, (fkey,))
+
+    # Migrate existing password & Google users into identities idempotently
+    cursor.execute("SELECT user_id, password_hash, google_sub, email, email_verified FROM users")
+    for u in cursor.fetchall():
+        if u['password_hash']:
+            cursor.execute("""
+                INSERT INTO identities (user_id, provider, provider_subject, email, email_verified, is_primary)
+                VALUES (?, 'password', ?, ?, ?, 1)
+                ON CONFLICT (provider, provider_subject) DO NOTHING
+            """, (u['user_id'], u['user_id'], u['email'], int(u['email_verified'] or 0)))
+        if u['google_sub']:
+            cursor.execute("""
+                INSERT INTO identities (user_id, provider, provider_subject, email, email_verified, is_primary)
+                VALUES (?, 'google', ?, ?, ?, ?)
+                ON CONFLICT (provider, provider_subject) DO NOTHING
+            """, (u['user_id'], u['google_sub'], u['email'], int(u['email_verified'] or 0), 0 if u['password_hash'] else 1))
+
+
+def log_admin_audit(actor_user_id, actor_handle, action, target_type=None, target_id=None, before=None, after=None, reason=None, ip=None, user_agent=None):
+    """Append an immutable entry to admin_audit_log."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO admin_audit_log (actor_user_id, actor_handle, action, target_type, target_id, before_json, after_json, reason, ip, user_agent)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            actor_user_id,
+            actor_handle,
+            action,
+            target_type,
+            str(target_id) if target_id is not None else None,
+            json.dumps(before, default=str) if before is not None else None,
+            json.dumps(after, default=str) if after is not None else None,
+            reason,
+            ip,
+            (user_agent or '')[:250],
+        ))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+    finally:
+        conn.close()
+
+
+def log_startup_admin_counts():
+    """Log how many owners and admins exist at startup (zero secrets)."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT role, COUNT(*) AS c FROM users WHERE role IN ('owner', 'admin') GROUP BY role")
+        counts = {r['role']: int(r['c']) for r in cursor.fetchall()}
+        print(f"[STARTUP] RBAC accounts: owners={counts.get('owner', 0)}, admins={counts.get('admin', 0)}")
+    except Exception as e:
+        print(f"[STARTUP] RBAC count check skipped: {e}")
+    finally:
+        conn.close()
+
+
+def bootstrap_owner(user_id, token, ip=None, user_agent=None):
+    """Promote user_id to 'owner' using one-time ADMIN_BOOTSTRAP_TOKEN while zero owners exist."""
+    if not config.ADMIN_BOOTSTRAP_TOKEN:
+        return False, "Bootstrap token is not configured."
+    if not token or not secrets.compare_digest(token.strip(), config.ADMIN_BOOTSTRAP_TOKEN):
+        log_admin_audit(user_id, user_id, "admin.bootstrap_denied", "user", user_id, reason="invalid_token", ip=ip, user_agent=user_agent)
+        return False, "Invalid bootstrap token."
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT flag_value FROM system_flags WHERE flag_key = 'owner_bootstrap_consumed'")
+        flag = cursor.fetchone()
+        if flag and flag['flag_value'] == '1':
+            return False, "Bootstrap token has already been consumed."
+
+        cursor.execute("SELECT COUNT(*) AS c FROM users WHERE role = 'owner'")
+        cnt = cursor.fetchone()
+        if int(cnt['c'] if isinstance(cnt, dict) else cnt[0]) > 0:
+            return False, "An owner already exists."
+
+        cursor.execute("UPDATE users SET role = 'owner', is_internal = 1 WHERE user_id = ?", (user_id,))
+        if cursor.rowcount == 0:
+            return False, "User not found."
+        cursor.execute("""
+            INSERT INTO system_flags (flag_key, flag_value, updated_by, updated_at)
+            VALUES ('owner_bootstrap_consumed', '1', ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (flag_key) DO UPDATE SET flag_value = '1', updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP
+        """, (user_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    log_admin_audit(user_id, user_id, "admin.bootstrap", "user", user_id, after={"role": "owner"}, ip=ip, user_agent=user_agent)
+    return True, "Owner role granted."
+
+
+def set_user_role(actor_user_id, actor_handle, target_user_id, new_role, reason="", ip=None, user_agent=None):
+    """Owner-only role assignment with last-owner protection."""
+    new_role = (new_role or "").strip().lower()
+    if new_role not in ("owner", "admin", "user"):
+        return False, "Invalid role."
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT role FROM users WHERE user_id = ?", (actor_user_id,))
+        act = cursor.fetchone()
+        if not act or (act['role'] or 'user').lower() != 'owner':
+            return False, "Only an owner can change roles."
+
+        cursor.execute("SELECT role FROM users WHERE user_id = ?", (target_user_id,))
+        tgt = cursor.fetchone()
+        if not tgt:
+            return False, "Target user not found."
+        old_role = (tgt['role'] or 'user').lower()
+        if old_role == 'owner' and new_role != 'owner':
+            cursor.execute("SELECT COUNT(*) AS c FROM users WHERE role = 'owner'")
+            cnt = cursor.fetchone()
+            if int(cnt['c'] if isinstance(cnt, dict) else cnt[0]) <= 1:
+                return False, "Cannot demote the last owner."
+
+        is_int = 1 if new_role in ("owner", "admin") else 0
+        cursor.execute(
+            "UPDATE users SET role = ?, is_internal = CASE WHEN ? = 1 THEN 1 ELSE is_internal END WHERE user_id = ?",
+            (new_role, is_int, target_user_id),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    log_admin_audit(actor_user_id, actor_handle, "user.role_change", "user", target_user_id, before={"role": old_role}, after={"role": new_role}, reason=reason, ip=ip, user_agent=user_agent)
+    return True, "Role updated."
+
+
+def create_server_mock_session(user_id, set_name, mode, questions, shuffle_options=True, duration_seconds=10800):
+    """Create a server-authoritative mock session; never send answer keys to the client."""
+    user_id = (user_id or 'default').strip()
+    set_name = (set_name or 'A').upper()
+    q_ids = []
+    option_map = {}
+    sanitized = []
+
+    for idx, q in enumerate(questions):
+        qid = int(q['id'])
+        q_ids.append(qid)
+        opts = [
+            {"orig": "A", "text": q.get('option_a', '')},
+            {"orig": "B", "text": q.get('option_b', '')},
+            {"orig": "C", "text": q.get('option_c', '')},
+            {"orig": "D", "text": q.get('option_d', '')},
+        ]
+        if shuffle_options:
+            random.shuffle(opts)
+        q_omap = {}
+        client_opts = []
+        for pos, opt_obj in enumerate(opts):
+            oid = f"opt_{qid}_{pos}_{secrets.token_hex(3)}"
+            q_omap[oid] = opt_obj["orig"]
+            client_opts.append({"id": oid, "text": opt_obj["text"]})
+        option_map[str(qid)] = q_omap
+
+        sanitized.append({
+            "id": qid,
+            "q_index": idx + 1,
+            "set_name": q.get('set_name', set_name),
+            "section_group": q.get('section_group', ''),
+            "section_title": q.get('section_title', q.get('section_group', '')),
+            "chapter_code": q.get('chapter_code', ''),
+            "chapter_name": q.get('chapter_name', ''),
+            "topic": q.get('topic', ''),
+            "subtopic": q.get('subtopic', ''),
+            "marks": q.get('marks', 2),
+            "question": q.get('question', ''),
+            "options": client_opts,
+            "option_a": client_opts[0]["text"],
+            "option_b": client_opts[1]["text"],
+            "option_c": client_opts[2]["text"],
+            "option_d": client_opts[3]["text"],
+            "review_status": q.get('review_status', 'Reviewed'),
+            "amendment_note": q.get('amendment_note'),
+        })
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE mock_sessions SET status = 'abandoned' WHERE user_id = ? AND status = 'active'", (user_id,))
+        cursor.execute("""
+            INSERT INTO mock_sessions (user_id, set_name, mode, question_ids_json, option_map_json, responses_json, statuses_json, current_index, duration_seconds, status)
+            VALUES (?, ?, ?, ?, ?, '{}', '[]', 0, ?, 'active')
+        """, (user_id, set_name, mode, json.dumps(q_ids), json.dumps(option_map), int(duration_seconds or 10800)))
+        sid = cursor.lastrowid
+        conn.commit()
+        return sid, sanitized
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def score_server_mock_session(user_id, session_id, responses, time_taken_seconds=0, tab_switches=0, confidence_map=None, time_map=None):
+    """Score a mock session authoritatively on the server; reject wrong-Set or foreign questions."""
+    user_id = (user_id or 'default').strip()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM mock_sessions WHERE id = ? AND user_id = ?", (int(session_id), user_id))
+        sess = cursor.fetchone()
+        if not sess:
+            return None, "Mock session not found."
+        if sess['status'] == 'submitted':
+            return None, "Mock session already submitted."
+
+        set_name = (sess['set_name'] or 'A').upper()
+        mode = sess['mode'] or 'full_mock_50'
+        q_ids = json.loads(sess['question_ids_json'] or '[]')
+        option_map = json.loads(sess['option_map_json'] or '{}')
+
+        if not q_ids:
+            return None, "Mock session has no questions."
+
+        # Reject any response key not in the session
+        resp_dict = responses if isinstance(responses, dict) else {}
+        q_id_strs = {str(q) for q in q_ids}
+        for rk in resp_dict.keys():
+            if str(rk) not in q_id_strs:
+                return None, f"Question {rk} does not belong to this session."
+
+        ph = ",".join("?" for _ in q_ids)
+        cursor.execute(f"SELECT * FROM mcqs WHERE id IN ({ph})", tuple(q_ids))
+        db_mcqs = {int(r['id']): dict(r) for r in cursor.fetchall()}
+
+        evaluated_items = []
+        total_score = 0.0
+        max_marks = 0.0
+        correct_count = 0
+        incorrect_count = 0
+        unattempted_count = 0
+        part1_score = 0.0
+        part1_max = 0.0
+        part2_score = 0.0
+        part2_max = 0.0
+        chapter_breakdown = {}
+        conf_map = confidence_map if isinstance(confidence_map, dict) else {}
+        t_map = time_map if isinstance(time_map, dict) else {}
+
+        for qid in q_ids:
+            m = db_mcqs.get(int(qid))
+            if not m or (m.get('set_name') or '').upper() != set_name:
+                return None, f"Question {qid} does not belong to Set {set_name}."
+
+            marks = float(m.get('marks') or 2)
+            max_marks += marks
+            sec_group = m.get('section_group') or ''
+            ch_code = m.get('chapter_code') or 'GEN'
+            is_part1 = "Part I" in sec_group
+            if is_part1:
+                part1_max += marks
+            else:
+                part2_max += marks
+
+            cb = chapter_breakdown.setdefault(ch_code, {
+                "name": ch_code, "section_group": sec_group,
+                "total": 0, "correct": 0, "incorrect": 0, "unattempted": 0, "score": 0.0, "max_marks": 0.0
+            })
+            cb["total"] += 1
+            cb["max_marks"] += marks
+
+            q_omap = option_map.get(str(qid), {})
+            raw_sel = str(resp_dict.get(str(qid)) or '').strip()
+            orig_sel_key = q_omap.get(raw_sel) if raw_sel in q_omap else (raw_sel.upper() if raw_sel.upper() in ('A', 'B', 'C', 'D') and not q_omap else None)
+            correct_orig = (m.get('correct_option') or 'A').strip().upper()
+            is_attempted = orig_sel_key in ('A', 'B', 'C', 'D')
+            is_correct = bool(is_attempted and orig_sel_key == correct_orig)
+
+            if is_attempted:
+                if is_correct:
+                    total_score += marks
+                    correct_count += 1
+                    cb["correct"] += 1
+                    cb["score"] += marks
+                    if is_part1:
+                        part1_score += marks
+                    else:
+                        part2_score += marks
+                else:
+                    incorrect_count += 1
+                    cb["incorrect"] += 1
+            else:
+                unattempted_count += 1
+                cb["unattempted"] += 1
+
+            correct_oid = next((k for k, v in q_omap.items() if v == correct_orig), correct_orig)
+            evaluated_items.append({
+                "id": qid,
+                "question": m.get('question', ''),
+                "chapter_code": ch_code,
+                "section_group": sec_group,
+                "marks": marks,
+                "is_attempted": is_attempted,
+                "is_correct": is_correct,
+                "selected_option_id": raw_sel if is_attempted else None,
+                "correct_option_id": correct_oid,
+                "correct_option": correct_orig,
+                "correct_text": m.get(f"option_{correct_orig.lower()}", ""),
+                "selected_text": m.get(f"option_{orig_sel_key.lower()}", "") if is_attempted else "",
+                "orig_sel_key": orig_sel_key,
+                "explanation": m.get('explanation', ''),
+                "confidence": conf_map.get(str(qid)),
+                "time_taken_sec": int(t_map.get(str(qid)) or 0),
+            })
+
+        cursor.execute("UPDATE mock_sessions SET status = 'submitted', tab_switches = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (int(tab_switches or 0), int(session_id)))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+    percentage = round((total_score / max_marks) * 100, 1) if max_marks > 0 else 0.0
+    result_payload = {
+        "session_id": int(session_id),
+        "set_name": set_name,
+        "mode": mode,
+        "total_questions": len(q_ids),
+        "attempted": correct_count + incorrect_count,
+        "correct": correct_count,
+        "incorrect": incorrect_count,
+        "unattempted": unattempted_count,
+        "score": round(total_score, 2),
+        "max_marks": round(max_marks, 2),
+        "percentage": percentage,
+        "passed": percentage >= 50.0,
+        "time_taken_seconds": int(time_taken_seconds or 0),
+        "part1_score": round(part1_score, 2),
+        "part1_max": round(part1_max, 2),
+        "part2_score": round(part2_score, 2),
+        "part2_max": round(part2_max, 2),
+        "chapter_breakdown": list(chapter_breakdown.values()),
+        "evaluated_items": evaluated_items,
+    }
+    return result_payload, None
+
+
+def create_server_drill_session(user_id, set_name, mode, questions, shuffle_options=True):
+    """Create a server-bound drill session without leaking answer keys before checking."""
+    user_id = (user_id or 'default').strip()
+    set_name = (set_name or 'A').upper()
+    q_ids = []
+    option_map = {}
+    sanitized = []
+
+    for idx, q in enumerate(questions):
+        qid = int(q['id'])
+        q_ids.append(qid)
+        opts = [
+            {"orig": "A", "text": q.get('option_a', '')},
+            {"orig": "B", "text": q.get('option_b', '')},
+            {"orig": "C", "text": q.get('option_c', '')},
+            {"orig": "D", "text": q.get('option_d', '')},
+        ]
+        if shuffle_options:
+            random.shuffle(opts)
+        q_omap = {}
+        client_opts = []
+        for pos, opt_obj in enumerate(opts):
+            oid = f"opt_{qid}_{pos}_{secrets.token_hex(3)}"
+            q_omap[oid] = opt_obj["orig"]
+            client_opts.append({"id": oid, "text": opt_obj["text"]})
+        option_map[str(qid)] = q_omap
+        sanitized.append({
+            "id": qid,
+            "q_index": idx + 1,
+            "set_name": q.get('set_name', set_name),
+            "section_group": q.get('section_group', ''),
+            "chapter_code": q.get('chapter_code', ''),
+            "topic": q.get('topic', ''),
+            "subtopic": q.get('subtopic', ''),
+            "question": q.get('question', ''),
+            "options": client_opts,
+            "option_a": client_opts[0]["text"],
+            "option_b": client_opts[1]["text"],
+            "option_c": client_opts[2]["text"],
+            "option_d": client_opts[3]["text"],
+            "marks": q.get('marks', 2),
+            "source_badge": q.get('source_badge', ''),
+            "review_status": q.get('review_status', 'Reviewed'),
+            "amendment_note": q.get('amendment_note'),
+        })
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE practice_sessions SET status = 'abandoned' WHERE user_id = ? AND status = 'active'", (user_id,))
+        cursor.execute("""
+            INSERT INTO practice_sessions (user_id, set_name, mode, question_ids_json, option_map_json, responses_json, current_index, status)
+            VALUES (?, ?, ?, ?, ?, '{}', 0, 'active')
+        """, (user_id, set_name, mode, json.dumps(q_ids), json.dumps(option_map)))
+        sid = cursor.lastrowid
+        conn.commit()
+        return sid, sanitized
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def check_server_drill_answer(user_id, session_id, mcq_id, selected_option_id, confidence=None, time_spent_sec=0, client_event_id=None):
+    """Verify a single drill question against the server session & Set, then record attempt."""
+    user_id = (user_id or 'default').strip()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM practice_sessions WHERE id = ? AND user_id = ?", (int(session_id), user_id))
+        sess = cursor.fetchone()
+        if not sess:
+            return None, ("Practice session not found.", 404)
+        set_name = (sess['set_name'] or 'A').upper()
+        q_ids = json.loads(sess['question_ids_json'] or '[]')
+        if int(mcq_id) not in [int(x) for x in q_ids]:
+            return None, ("Question does not belong to this drill session.", 400)
+
+        cursor.execute("SELECT * FROM mcqs WHERE id = ?", (int(mcq_id),))
+        m = cursor.fetchone()
+        if not m or (m['set_name'] or '').upper() != set_name:
+            return None, (f"Question does not belong to Set {set_name}.", 400)
+        m_dict = dict(m)
+
+        option_map = json.loads(sess['option_map_json'] or '{}')
+        q_omap = option_map.get(str(mcq_id), {})
+        sel_str = str(selected_option_id or '').strip()
+        orig_sel = q_omap.get(sel_str)
+        if not orig_sel and sel_str.upper() in ('A', 'B', 'C', 'D') and not q_omap:
+            orig_sel = sel_str.upper()
+        if orig_sel not in ('A', 'B', 'C', 'D'):
+            return None, ("Invalid option selection.", 400)
+
+        correct_orig = (m_dict.get('correct_option') or 'A').strip().upper()
+        is_correct = (orig_sel == correct_orig)
+        selected_text = m_dict.get(f"option_{orig_sel.lower()}", "")
+        correct_text = m_dict.get(f"option_{correct_orig.lower()}", "")
+        correct_oid = next((k for k, v in q_omap.items() if v == correct_orig), correct_orig)
+    finally:
+        conn.close()
+
+    rec = record_practice_attempt_atomic(
+        user_id=user_id,
+        mcq_id=int(mcq_id),
+        is_correct=is_correct,
+        selected_text=selected_text,
+        client_event_id=client_event_id,
+        confidence=confidence,
+        time_spent_sec=time_spent_sec,
+    )
+    return {
+        "mcq_id": int(mcq_id),
+        "set_name": set_name,
+        "is_correct": is_correct,
+        "correct_option_id": correct_oid,
+        "correct_text": correct_text,
+        "explanation": m_dict.get('explanation', ''),
+        "why_incorrect": m_dict.get(f"why_incorrect_{orig_sel.lower()}", "") if not is_correct else "",
+        **rec,
+    }, None
+
+
+# =============================================================================
+# Section 2, 3, 6, 8: Step-up Auth, TOTP, Audit, Identities, Merge, Plans
+# =============================================================================
+
+def record_step_up(session_id, user_id):
+    """Mark the current session and user as freshly step-up authenticated."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE sessions SET last_step_up_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?", (int(session_id), user_id))
+        cursor.execute("UPDATE users SET last_step_up_at = CURRENT_TIMESTAMP WHERE user_id = ?", (user_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def is_step_up_fresh(sess, max_age_sec=600):
+    """Return True if sess has a step-up timestamp within max_age_sec (default 10 min)."""
+    if not sess:
+        return False
+    ts = sess.get("last_step_up_at")
+    if not ts:
+        return False
+    try:
+        dt = ts if isinstance(ts, datetime) else datetime.strptime(str(ts)[:19], "%Y-%m-%d %H:%M:%S")
+        return (datetime.utcnow() - dt).total_seconds() <= max_age_sec
+    except Exception:
+        return False
+
+
+def setup_totp_for_user(user_id, account_label):
+    """Generate TOTP secret, otpauth URI, and 8 hashed backup codes (not enabled until verified)."""
+    from app.domain.totp import generate_totp_secret, build_otpauth_uri
+    secret = generate_totp_secret()
+    uri = build_otpauth_uri(secret, account_label)
+    plain_codes = [f"{secrets.token_hex(2).upper()}-{secrets.token_hex(2).upper()}" for _ in range(8)]
+    hashed_codes = [hashlib.sha256(c.encode("utf-8")).hexdigest() for c in plain_codes]
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "UPDATE users SET totp_secret = ?, totp_enabled = 0, totp_backup_codes_json = ? WHERE user_id = ?",
+            (secret, json.dumps(hashed_codes), user_id),
+        )
+        conn.commit()
+        return {"secret": secret, "otpauth_uri": uri, "backup_codes": plain_codes}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def enable_totp_for_user(user_id, code):
+    """Verify first TOTP code and enable 2FA for user."""
+    from app.domain.totp import verify_totp_code
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT totp_secret FROM users WHERE user_id = ?", (user_id,))
+        row = cursor.fetchone()
+        if not row or not row["totp_secret"]:
+            return False, "TOTP has not been initialized."
+        if not verify_totp_code(row["totp_secret"], code):
+            return False, "Invalid 6-digit TOTP code."
+        cursor.execute("UPDATE users SET totp_enabled = 1 WHERE user_id = ?", (user_id,))
+        conn.commit()
+        return True, "Two-factor authentication enabled."
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def verify_totp_or_backup_for_user(user_id, code):
+    """Verify a 6-digit TOTP code or consume a one-time backup code."""
+    from app.domain.totp import verify_totp_code
+    clean = (code or "").strip().upper()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT totp_secret, totp_enabled, totp_backup_codes_json FROM users WHERE user_id = ?", (user_id,))
+        row = cursor.fetchone()
+        if not row or not row["totp_enabled"]:
+            return True
+        if row["totp_secret"] and verify_totp_code(row["totp_secret"], clean):
+            return True
+        hashes = json.loads(row["totp_backup_codes_json"] or "[]")
+        code_hash = hashlib.sha256(clean.encode("utf-8")).hexdigest()
+        if code_hash in hashes:
+            hashes.remove(code_hash)
+            cursor.execute("UPDATE users SET totp_backup_codes_json = ? WHERE user_id = ?", (json.dumps(hashes), user_id))
+            conn.commit()
+            return True
+        return False
+    finally:
+        conn.close()
+
+
+def set_user_view_mode(user_id, mode):
+    """Persist admin/student view preference for admin/owner accounts."""
+    clean = "student" if mode == "student" else "admin"
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE users SET preferred_view_mode = ? WHERE user_id = ?", (clean, user_id))
+        conn.commit()
+        return clean
+    finally:
+        conn.close()
+
+
+def set_user_internal(actor_id, actor_handle, target_user_id, is_internal, ip=None, ua=None):
+    """Mark or unmark an account as internal/test so it is excluded from public aggregates."""
+    val = 1 if is_internal else 0
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE users SET is_internal = ? WHERE user_id = ?", (val, target_user_id))
+        ok = cursor.rowcount > 0
+        conn.commit()
+    finally:
+        conn.close()
+    if ok:
+        log_admin_audit(actor_id, actor_handle, "user.mark_internal", "user", target_user_id, after={"is_internal": bool(val)}, ip=ip, user_agent=ua)
+    return ok
+
+
+def get_admin_audit_logs(actor="", action="", target="", date_from="", date_to="", limit=100):
+    """Query append-only admin_audit_log with optional filters."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        sql = "SELECT * FROM admin_audit_log WHERE 1=1"
+        params = []
+        if actor:
+            sql += " AND (LOWER(COALESCE(actor_user_id,'')) LIKE ? OR LOWER(COALESCE(actor_handle,'')) LIKE ?)"
+            params.extend([f"%{actor.lower()}%", f"%{actor.lower()}%"])
+        if action:
+            sql += " AND LOWER(action) LIKE ?"
+            params.append(f"%{action.lower()}%")
+        if target:
+            sql += " AND (LOWER(COALESCE(target_type,'')) LIKE ? OR LOWER(COALESCE(target_id,'')) LIKE ?)"
+            params.extend([f"%{target.lower()}%", f"%{target.lower()}%"])
+        if date_from:
+            sql += " AND created_at >= ?"
+            params.append(date_from)
+        if date_to:
+            sql += " AND created_at <= ?"
+            params.append(date_to + " 23:59:59")
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(500, int(limit or 100))))
+        cursor.execute(sql, tuple(params))
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def list_user_identities(user_id):
+    """Return linked sign-in methods for user_id."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id, provider, provider_subject, email, email_verified, is_primary, linked_at, last_used_at FROM identities WHERE user_id = ? ORDER BY is_primary DESC, id ASC",
+            (user_id,),
+        )
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def get_merge_preview(user_id_a, user_id_b):
+    """Return activity counts for two accounts before merging."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        def _counts(uid):
+            res = {"user_id": uid}
+            for tbl in ("attempt_events", "mistakes_book", "user_notes", "attempts"):
+                r = cursor.execute(f"SELECT COUNT(*) AS c FROM {tbl} WHERE user_id = ?", (uid,)).fetchone()
+                res[tbl] = int(r["c"] if isinstance(r, dict) else r[0])
+            return res
+        return {"primary": _counts(user_id_a), "secondary": _counts(user_id_b)}
+    finally:
+        conn.close()
+
+
+def link_google_identity(user_id, google_sub, email="", email_verified=True, ip=None, ua=None):
+    """Link a verified Google account to user_id, or detect conflict for merge."""
+    clean_sub = ''.join(c for c in str(google_sub) if c.isalnum() or c in '-_')[:58]
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT user_id FROM identities WHERE provider = 'google' AND provider_subject = ?", (clean_sub,))
+        ex = cursor.fetchone()
+        if ex:
+            other_uid = ex["user_id"]
+            if other_uid == user_id:
+                return {"status": "already_linked"}
+            return {"status": "conflict", "other_user_id": other_uid, "preview": get_merge_preview(user_id, other_uid)}
+
+        cursor.execute("""
+            INSERT INTO identities (user_id, provider, provider_subject, email, email_verified, is_primary, last_used_at)
+            VALUES (?, 'google', ?, ?, ?, 0, CURRENT_TIMESTAMP)
+        """, (user_id, clean_sub, email, 1 if email_verified else 0))
+        cursor.execute("""
+            UPDATE users
+            SET google_sub = ?, email = COALESCE(email, ?), email_verified = CASE WHEN ? = 1 THEN 1 ELSE email_verified END,
+                auth_type = CASE WHEN password_hash IS NOT NULL THEN 'both' ELSE 'google' END
+            WHERE user_id = ?
+        """, (clean_sub, email, 1 if email_verified else 0, user_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    log_admin_audit(user_id, user_id, "identity.link", "user", user_id, after={"provider": "google", "email": email}, ip=ip, user_agent=ua)
+    return {"status": "linked"}
+
+
+def set_password_identity(user_id, new_password, ip=None, ua=None):
+    """Set or update password for a user (min 8 chars) and ensure password identity row."""
+    if not new_password or len(new_password) < 8:
+        return False, "Password must be at least 8 characters."
+    pw_hash = hash_password(new_password)
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            UPDATE users
+            SET password_hash = ?, must_reset_password = 0,
+                auth_type = CASE WHEN google_sub IS NOT NULL THEN 'both' ELSE 'guest' END
+            WHERE user_id = ?
+        """, (pw_hash, user_id))
+        cursor.execute("""
+            INSERT INTO identities (user_id, provider, provider_subject, is_primary, last_used_at)
+            VALUES (?, 'password', ?, 0, CURRENT_TIMESTAMP)
+            ON CONFLICT (provider, provider_subject) DO UPDATE SET last_used_at = CURRENT_TIMESTAMP
+        """, (user_id, user_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    log_admin_audit(user_id, user_id, "identity.password_set", "user", user_id, ip=ip, user_agent=ua)
+    return True, "Password updated."
+
+
+def unlink_identity(user_id, provider, ip=None, ua=None):
+    """Unlink a sign-in method if at least one other sign-in method remains."""
+    provider = (provider or "").strip().lower()
+    if provider not in ("password", "google"):
+        return False, "Invalid provider."
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT provider FROM identities WHERE user_id = ?", (user_id,))
+        provs = [r["provider"] for r in cursor.fetchall()]
+        if provider not in provs:
+            return False, "Sign-in method is not linked."
+        if len(provs) <= 1:
+            return False, "Cannot unlink your only remaining sign-in method."
+        cursor.execute("DELETE FROM identities WHERE user_id = ? AND provider = ?", (user_id, provider))
+        if provider == "google":
+            cursor.execute("UPDATE users SET google_sub = NULL, auth_type = 'guest' WHERE user_id = ?", (user_id,))
+        else:
+            cursor.execute("UPDATE users SET password_hash = NULL, auth_type = 'google' WHERE user_id = ?", (user_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    log_admin_audit(user_id, user_id, "identity.unlink", "user", user_id, after={"provider": provider}, ip=ip, user_agent=ua)
+    return True, "Sign-in method unlinked."
+
+
+def set_primary_identity(user_id, provider):
+    """Set primary sign-in method label for display."""
+    provider = (provider or "").strip().lower()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE identities SET is_primary = CASE WHEN provider = ? THEN 1 ELSE 0 END WHERE user_id = ?", (provider, user_id))
+        conn.commit()
+        return True
+    finally:
+        conn.close()
+
+
+def merge_accounts(keep_user_id, merge_user_id, ip=None, ua=None):
+    """Merge merge_user_id into keep_user_id (union of attempts, deduplicated notes/mistakes)."""
+    if not keep_user_id or not merge_user_id or keep_user_id == merge_user_id:
+        return False, "Cannot merge an account into itself."
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT role FROM users WHERE user_id = ?", (merge_user_id,))
+        m_row = cursor.fetchone()
+        if not m_row:
+            return False, "Secondary account not found."
+        if (m_row["role"] or "user").lower() == "owner":
+            return False, "Cannot merge away an owner account."
+
+        preview = get_merge_preview(keep_user_id, merge_user_id)
+        for tbl in ("attempts", "attempt_events", "daily_stats", "practice_sessions", "mock_sessions", "question_reports"):
+            if tbl == "daily_stats":
+                cursor.execute("DELETE FROM daily_stats WHERE user_id = ? AND stat_date IN (SELECT stat_date FROM daily_stats WHERE user_id = ?)", (merge_user_id, keep_user_id))
+            cursor.execute(f"UPDATE {tbl} SET user_id = ? WHERE user_id = ?", (keep_user_id, merge_user_id))
+
+        for tbl, key_col in (("bookmarks", "mcq_id"), ("mistakes_book", "mcq_id"), ("user_notes", "target_id")):
+            cursor.execute(f"DELETE FROM {tbl} WHERE user_id = ? AND {key_col} IN (SELECT {key_col} FROM {tbl} WHERE user_id = ?)", (merge_user_id, keep_user_id))
+            cursor.execute(f"UPDATE {tbl} SET user_id = ? WHERE user_id = ?", (keep_user_id, merge_user_id))
+
+        cursor.execute("DELETE FROM question_state WHERE user_id = ? AND question_id IN (SELECT question_id FROM question_state WHERE user_id = ?)", (merge_user_id, keep_user_id))
+        cursor.execute("UPDATE question_state SET user_id = ? WHERE user_id = ?", (keep_user_id, merge_user_id))
+        cursor.execute("UPDATE identities SET user_id = ?, is_primary = 0 WHERE user_id = ?", (keep_user_id, merge_user_id))
+        cursor.execute("""
+            INSERT INTO account_merges (kept_user_id, merged_user_id, snapshot_json)
+            VALUES (?, ?, ?)
+        """, (keep_user_id, merge_user_id, json.dumps(preview)))
+        for tbl in ("sessions", "recovery_codes", "handle_history", "auth_audit_logs", "user_preferences", "question_progress", "flashcard_progress", "topic_revisions", "notifications", "practice_events"):
+            cursor.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (merge_user_id,))
+        cursor.execute("DELETE FROM users WHERE user_id = ?", (merge_user_id,))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    log_admin_audit(keep_user_id, keep_user_id, "identity.merge", "user", merge_user_id, after={"kept_user_id": keep_user_id}, ip=ip, user_agent=ua)
+    return True, "Accounts merged."
+
+
+def get_user_plan_and_entitlements(user_id):
+    """Return the user's subscription plan and feature entitlements."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COALESCE(plan_code, 'free') AS plan_code FROM users WHERE user_id = ?", (user_id,))
+        u = cursor.fetchone()
+        p_code = u["plan_code"] if u else "free"
+        cursor.execute("SELECT code, name, description, price_inr FROM plans WHERE code = ?", (p_code,))
+        plan = cursor.fetchone()
+        cursor.execute("SELECT feature_key, enabled, limit_value FROM entitlements WHERE plan_code = ?", (p_code,))
+        ents = {r["feature_key"]: {"enabled": bool(r["enabled"]), "limit": r["limit_value"]} for r in cursor.fetchall()}
+        return {
+            "plan": dict(plan) if plan else {"code": "free", "name": "Free Plan", "price_inr": 0},
+            "entitlements": ents,
+        }
+    finally:
+        conn.close()
+
+
+def can_user_access_feature(user_id, feature_key):
+    """Server-side entitlement check can(user, feature)."""
+    info = get_user_plan_and_entitlements(user_id)
+    ent = info["entitlements"].get(feature_key)
+    return bool(ent and ent.get("enabled"))
+
+
+def set_user_plan(actor_id, actor_handle, target_user_id, plan_code, reason="", ip=None, ua=None):
+    """Assign a plan to a user through the entitlements layer."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT code FROM plans WHERE code = ?", (plan_code,))
+        if not cursor.fetchone():
+            return False, "Plan not found."
+        cursor.execute("UPDATE users SET plan_code = ? WHERE user_id = ?", (plan_code, target_user_id))
+        conn.commit()
+    finally:
+        conn.close()
+    log_admin_audit(actor_id, actor_handle, "plan.assign", "user", target_user_id, after={"plan_code": plan_code}, reason=reason, ip=ip, user_agent=ua)
+    return True, "Plan updated."
+
+
+def admin_list_users(search="", limit=50, offset=0):
+    """List users for Admin Console with activity counts."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        sql = """
+            SELECT u.user_id, u.handle, u.display_name, u.email, u.auth_type, u.role,
+                   COALESCE(u.is_internal, 0) AS is_internal,
+                   COALESCE(u.is_suspended, 0) AS is_suspended,
+                   COALESCE(u.plan_code, 'free') AS plan_code,
+                   u.created_at, u.last_login_at,
+                   (SELECT COUNT(*) FROM attempt_events ae WHERE ae.user_id = u.user_id) AS attempts_count,
+                   (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.user_id) AS sessions_count
+            FROM users u
+            WHERE 1=1
+        """
+        params = []
+        if search:
+            q = f"%{search.strip().lower()}%"
+            sql += " AND (LOWER(COALESCE(u.handle,'')) LIKE ? OR LOWER(u.user_id) LIKE ? OR LOWER(COALESCE(u.email,'')) LIKE ?)"
+            params.extend([q, q, q])
+        sql += " ORDER BY u.created_at DESC LIMIT ? OFFSET ?"
+        params.extend([max(1, min(200, int(limit or 50))), max(0, int(offset or 0))])
+        cursor.execute(sql, tuple(params))
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def admin_suspend_user(actor_id, actor_handle, target_user_id, suspend=True, reason="", ip=None, ua=None):
+    """Suspend or reactivate a user (cannot suspend an owner)."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT role FROM users WHERE user_id = ?", (target_user_id,))
+        row = cursor.fetchone()
+        if not row:
+            return False, "User not found."
+        if (row["role"] or "user").lower() == "owner" and suspend:
+            return False, "Cannot suspend an owner."
+        cursor.execute("UPDATE users SET is_suspended = ? WHERE user_id = ?", (1 if suspend else 0, target_user_id))
+        if suspend:
+            cursor.execute("DELETE FROM sessions WHERE user_id = ?", (target_user_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    log_admin_audit(actor_id, actor_handle, "user.suspend" if suspend else "user.reactivate", "user", target_user_id, reason=reason, ip=ip, user_agent=ua)
+    return True, "User updated."
+
+
+def admin_force_logout(actor_id, actor_handle, target_user_id, ip=None, ua=None):
+    """Revoke all sessions for target_user_id."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM sessions WHERE user_id = ?", (target_user_id,))
+        cnt = cursor.rowcount
+        conn.commit()
+    finally:
+        conn.close()
+    log_admin_audit(actor_id, actor_handle, "user.force_logout", "user", target_user_id, after={"revoked_sessions": cnt}, ip=ip, user_agent=ua)
+    return cnt
+
+
+def admin_force_password_reset(actor_id, actor_handle, target_user_id, ip=None, ua=None):
+    """Invalidate sessions and set must_reset_password=1 (user sees recovery flow on next login)."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE users SET must_reset_password = 1 WHERE user_id = ?", (target_user_id,))
+        cursor.execute("DELETE FROM sessions WHERE user_id = ?", (target_user_id,))
+        conn.commit()
+    finally:
+        conn.close()
+    log_admin_audit(actor_id, actor_handle, "user.force_password_reset", "user", target_user_id, ip=ip, user_agent=ua)
+    return True
+
+
+def admin_get_funnel_analytics():
+    """Return aggregate signup -> first attempt -> first mock -> 7d return funnel (excluding internal users)."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT COUNT(*) AS c FROM users WHERE COALESCE(is_internal, 0) = 0")
+        total_users = int(cursor.fetchone()["c"])
+        cursor.execute("""
+            SELECT COUNT(DISTINCT ae.user_id) AS c
+            FROM attempt_events ae JOIN users u ON u.user_id = ae.user_id
+            WHERE COALESCE(u.is_internal, 0) = 0
+        """)
+        first_attempt = int(cursor.fetchone()["c"])
+        cursor.execute("""
+            SELECT COUNT(DISTINCT a.user_id) AS c
+            FROM attempts a JOIN users u ON u.user_id = a.user_id
+            WHERE COALESCE(u.is_internal, 0) = 0
+        """)
+        first_mock = int(cursor.fetchone()["c"])
+        return {
+            "signups": total_users,
+            "first_attempt_users": first_attempt,
+            "first_mock_users": first_mock,
+        }
+    finally:
+        conn.close()
+
+
+def admin_env_checklist():
+    """Return boolean status (never values) of required environment variables."""
+    keys = [
+        "DATABASE_URL", "DIRECT_DATABASE_URL", "GOOGLE_CLIENT_ID",
+        "ADMIN_EMAILS", "ADMIN_BOOTSTRAP_TOKEN", "SITE_URL",
+    ]
+    return {k: bool(os.environ.get(k, "").strip()) for k in keys}
+
+
+def get_system_flags():
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT flag_key, flag_value, updated_at FROM system_flags")
+        return {r["flag_key"]: r["flag_value"] for r in cursor.fetchall()}
+    finally:
+        conn.close()
+
+
+def set_system_flag(actor_id, actor_handle, key, value, ip=None, ua=None):
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO system_flags (flag_key, flag_value, updated_by, updated_at)
+            VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (flag_key) DO UPDATE SET flag_value = excluded.flag_value, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP
+        """, (key, str(value), actor_id))
+        conn.commit()
+    finally:
+        conn.close()
+    log_admin_audit(actor_id, actor_handle, "system.flag_update", "flag", key, after={"value": str(value)}, ip=ip, user_agent=ua)
+    return True
+
+
+
 
 
 
