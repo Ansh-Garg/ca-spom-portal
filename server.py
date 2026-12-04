@@ -17,6 +17,10 @@ import csv
 import io
 import random
 import traceback
+import gzip
+import hashlib
+import threading
+import time
 from datetime import datetime
 
 import database
@@ -28,6 +32,52 @@ PORT = config.PORT
 GOOGLE_CLIENT_ID = config.GOOGLE_CLIENT_ID
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
+
+
+class _TTLCache:
+    """Thread-safe in-memory TTL cache with prefix invalidation."""
+    def __init__(self):
+        self._data = {}
+        self._lock = threading.Lock()
+
+    def get(self, key):
+        now = time.monotonic()
+        with self._lock:
+            entry = self._data.get(key)
+            if not entry:
+                return None
+            exp, val, etag = entry
+            if now >= exp:
+                del self._data[key]
+                return None
+            return val, etag
+
+    def set(self, key, val, ttl_sec=300, etag=None):
+        exp = time.monotonic() + ttl_sec
+        with self._lock:
+            self._data[key] = (exp, val, etag)
+
+    def invalidate_prefix(self, prefix):
+        with self._lock:
+            keys = [k for k in self._data if k.startswith(prefix)]
+            for k in keys:
+                del self._data[k]
+
+    def clear(self):
+        with self._lock:
+            self._data.clear()
+
+
+_CACHE = _TTLCache()
+
+
+def _invalidate_user_cache(user_id):
+    if user_id:
+        _CACHE.invalidate_prefix(f"user:{user_id}:")
+
+
+def _invalidate_global_cache():
+    _CACHE.invalidate_prefix("global:")
 
 class SPOMRequestHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
@@ -78,9 +128,10 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         return super().do_HEAD()
 
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
-        self.send_header('Pragma', 'no-cache')
-        self.send_header('Expires', '0')
+        if not getattr(self, '_custom_cache_headers', False):
+            self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+            self.send_header('Pragma', 'no-cache')
+            self.send_header('Expires', '0')
         # Phase 2 Security Headers
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
@@ -123,17 +174,11 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         )
 
     def get_authenticated_session(self):
-        """Return (session_dict, user_profile) from HttpOnly session cookie, or (None, None)."""
+        """Return (session_dict, user_profile) from HttpOnly session cookie in 1 JOIN query."""
         raw_tok = self.get_cookie(config.SESSION_COOKIE_NAME)
         if not raw_tok:
             return None, None
-        sess = database.get_session_by_token(raw_tok)
-        if not sess:
-            return None, None
-        profile = database.get_user_profile(sess["user_id"])
-        if not profile or not profile.get("is_active", 1):
-            return None, None
-        return sess, profile
+        return database.get_session_and_profile(raw_tok)
 
     def verify_csrf(self, sess):
         """Verify CSRF token via X-CSRF-Token header or double-submit cookie."""
@@ -151,11 +196,37 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             "spom_uid=; Path=/; Max-Age=0; SameSite=Lax",
         ]
 
-    def send_json(self, data, status_code=200, user_id=None, extra_cookies=None):
-        response_bytes = json.dumps(data, indent=2, default=str, ensure_ascii=False).encode('utf-8')
+    def send_json(self, data, status_code=200, user_id=None, extra_cookies=None, cache_control=None, etag=None):
+        response_bytes = json.dumps(data, default=str, ensure_ascii=False).encode('utf-8')
+        if etag:
+            inm = (self.headers.get('If-None-Match') or '').strip()
+            if inm == etag and status_code == 200:
+                self._custom_cache_headers = True
+                self.send_response(304)
+                self.send_header('ETag', etag)
+                if cache_control:
+                    self.send_header('Cache-Control', cache_control)
+                self.end_headers()
+                return
+
+        accept_enc = self.headers.get('Accept-Encoding', '')
+        use_gzip = ('gzip' in accept_enc) and len(response_bytes) > 512
+        if use_gzip:
+            response_bytes = gzip.compress(response_bytes, compresslevel=5)
+
+        if cache_control or etag:
+            self._custom_cache_headers = True
+
         self.send_response(status_code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(response_bytes)))
+        if use_gzip:
+            self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Vary', 'Accept-Encoding')
+        if cache_control:
+            self.send_header('Cache-Control', cache_control)
+        if etag:
+            self.send_header('ETag', etag)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE')
         self.send_header('Access-Control-Allow-Headers', 'Content-Type, X-User-ID, X-CSRF-Token')
@@ -164,6 +235,52 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_header('Set-Cookie', c_val)
         self.end_headers()
         self.wfile.write(response_bytes)
+
+    def _serve_static_optimized(self, rel_path):
+        """Serve static files from PUBLIC_DIR with ETag, Cache-Control, and gzip (zero DB hits)."""
+        clean_rel = rel_path.lstrip("/") or "index.html"
+        full_path = os.path.abspath(os.path.join(PUBLIC_DIR, clean_rel))
+        if not full_path.startswith(os.path.abspath(PUBLIC_DIR)) or not os.path.isfile(full_path):
+            return False
+        ext = os.path.splitext(full_path)[1].lower()
+        mime_map = {
+            ".html": "text/html; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".js": "application/javascript; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+            ".ico": "image/x-icon",
+            ".txt": "text/plain; charset=utf-8",
+        }
+        ctype = mime_map.get(ext, "application/octet-stream")
+        with open(full_path, "rb") as f:
+            raw = f.read()
+        etag = '"' + hashlib.md5(raw).hexdigest()[:16] + '"'
+        inm = (self.headers.get('If-None-Match') or '').strip()
+        cc = 'no-cache' if ext == '.html' else 'public, max-age=86400'
+        self._custom_cache_headers = True
+        if inm == etag:
+            self.send_response(304)
+            self.send_header('ETag', etag)
+            self.send_header('Cache-Control', cc)
+            self.end_headers()
+            return True
+
+        accept_enc = self.headers.get('Accept-Encoding', '')
+        use_gzip = ('gzip' in accept_enc) and ext in ('.html', '.css', '.js', '.json', '.svg') and len(raw) > 512
+        body = gzip.compress(raw, compresslevel=5) if use_gzip else raw
+        self.send_response(200)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('ETag', etag)
+        self.send_header('Cache-Control', cc)
+        if use_gzip:
+            self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Vary', 'Accept-Encoding')
+        self.end_headers()
+        self.wfile.write(body)
+        return True
 
     def do_OPTIONS(self):
         self.send_response(200)
@@ -203,12 +320,18 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "db": "error", "error": str(e)}, status_code=503)
             return
 
-        sess, profile = self.get_authenticated_session()
-        user_id = sess["user_id"] if sess else None
-        is_admin = bool(profile and profile.get("role") == "admin")
-        self._current_user_id = user_id or 'default'
+        # 0b. Static files & SPA routes (ZERO DB hits)
+        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/app", "/contact"}
+        if not path.startswith("/api/"):
+            target = "/index.html" if (path in spa_routes or path.startswith("/profile/")) else path
+            if self._serve_static_optimized(target):
+                return
+            if not os.path.splitext(path)[1]:
+                if self._serve_static_optimized("/index.html"):
+                    return
+            return super().do_GET()
 
-        # 0b. Public Brand & Auth Configuration (no secrets)
+        # 0c. Public Brand & Auth Configuration (no secrets, zero DB hits)
         if path == "/api/config/public":
             self.send_json({
                 "success": True,
@@ -218,7 +341,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 "site_url": config.SITE_URL,
                 "google_enabled": bool(GOOGLE_CLIENT_ID),
                 "google_client_id": GOOGLE_CLIENT_ID
-            })
+            }, cache_control="public, max-age=300")
             return
 
         if path == "/api/auth/config":
@@ -226,12 +349,25 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 "success": True,
                 "google_enabled": bool(GOOGLE_CLIENT_ID),
                 "google_client_id": GOOGLE_CLIENT_ID
-            })
+            }, cache_control="public, max-age=300")
             return
 
         if path == "/api/landing/stats":
-            self.send_json({"success": True, "data": database.get_landing_stats()})
+            cached = _CACHE.get("global:landing_stats")
+            if cached:
+                payload, etag = cached
+            else:
+                stats_data = database.get_landing_stats()
+                payload = {"success": True, "data": stats_data}
+                etag = '"' + hashlib.md5(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"'
+                _CACHE.set("global:landing_stats", payload, ttl_sec=300, etag=etag)
+            self.send_json(payload, cache_control="public, max-age=60", etag=etag)
             return
+
+        sess, profile = self.get_authenticated_session()
+        user_id = sess["user_id"] if sess else None
+        is_admin = bool(profile and profile.get("role") == "admin")
+        self._current_user_id = user_id or 'default'
 
         if path == "/api/handles/check":
             ip = self.get_client_ip()
@@ -308,17 +444,31 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.wfile.write(raw)
             return
 
-        # 1. Platform Statistics
+        # 1. Platform Statistics (per-user 45s TTL cache)
         elif path == "/api/stats":
-            stats = database.get_stats(user_id=user_id)
+            ck = f"user:{user_id}:stats"
+            cached = _CACHE.get(ck)
+            if cached:
+                stats = cached[0]
+            else:
+                stats = database.get_stats(user_id=user_id)
+                _CACHE.set(ck, stats, ttl_sec=45)
             self.send_json({"success": True, "data": stats, "user_id": user_id})
             return
 
-        # 2. Chapters Metadata
+        # 2. Chapters Metadata (global 5-min TTL cache + ETag)
         elif path == "/api/chapters":
             set_name = query.get('set', [None])[0]
-            chapters = database.get_chapters(set_name)
-            self.send_json({"success": True, "data": chapters})
+            ck = f"global:chapters:{set_name or 'all'}"
+            cached = _CACHE.get(ck)
+            if cached:
+                payload, etag = cached
+            else:
+                chapters = database.get_chapters(set_name)
+                payload = {"success": True, "data": chapters}
+                etag = '"' + hashlib.md5(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"'
+                _CACHE.set(ck, payload, ttl_sec=300, etag=etag)
+            self.send_json(payload, cache_control="private, max-age=60", etag=etag)
             return
 
         # 3. Question Bank with Rich Filters
@@ -342,16 +492,28 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "count": len(mcqs), "data": mcqs})
             return
 
-        # 4. Bookmarked MCQs
+        # 4. Bookmarked MCQs (per-user 45s TTL cache)
         elif path == "/api/bookmarks":
-            bookmarks = database.get_bookmarked_mcqs(user_id=user_id)
+            ck = f"user:{user_id}:bookmarks"
+            cached = _CACHE.get(ck)
+            if cached:
+                bookmarks = cached[0]
+            else:
+                bookmarks = database.get_bookmarked_mcqs(user_id=user_id)
+                _CACHE.set(ck, bookmarks, ttl_sec=45)
             self.send_json({"success": True, "count": len(bookmarks), "data": bookmarks, "user_id": user_id})
             return
 
-        # 4b. Question Bank Coverage & Cohort Metrics
+        # 4b. Question Bank Coverage & Cohort Metrics (per-user 45s TTL cache)
         elif path == "/api/question-bank-coverage":
             set_name = query.get('set', ['A'])[0].upper()
-            cov = database.get_bank_coverage(set_name, user_id=user_id)
+            ck = f"user:{user_id}:coverage:{set_name}"
+            cached = _CACHE.get(ck)
+            if cached:
+                cov = cached[0]
+            else:
+                cov = database.get_bank_coverage(set_name, user_id=user_id)
+                _CACHE.set(ck, cov, ttl_sec=45)
             self.send_json({"success": True, "data": cov, "user_id": user_id})
             return
 
@@ -705,13 +867,21 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "count": len(topics), "data": topics})
             return
 
-        # 11. Important Topics & Revision Handbook Content
+        # 11. Important Topics & Revision Handbook Content (global 5-min TTL cache + ETag)
         elif path == "/api/handbook":
             set_name = query.get('set', ['A'])[0].upper()
             chapter_code = query.get('chapter', [None])[0]
             category = query.get('category', [None])[0]
-            content = database.get_handbook_content(set_name, chapter_code, category)
-            self.send_json({"success": True, "count": len(content), "data": content})
+            ck = f"global:handbook:{set_name}:{chapter_code or 'all'}:{category or 'all'}"
+            cached = _CACHE.get(ck)
+            if cached:
+                payload, etag = cached
+            else:
+                content = database.get_handbook_content(set_name, chapter_code, category)
+                payload = {"success": True, "count": len(content), "data": content}
+                etag = '"' + hashlib.md5(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"'
+                _CACHE.set(ck, payload, ttl_sec=300, etag=etag)
+            self.send_json(payload, cache_control="private, max-age=60", etag=etag)
             return
 
         # 11b. Interactive Flashcards Deck (with student mastery state)
@@ -730,18 +900,26 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "count": len(results), "data": results})
             return
 
-        # 11d. Exam Readiness Index & Passing Predictor
+        # 11d. Exam Readiness Index & Passing Predictor (per-user 45s TTL cache)
         elif path == "/api/readiness":
             set_name = query.get('set', ['A'])[0].upper()
-            readiness = database.get_exam_readiness(user_id=user_id, set_name=set_name)
+            ck = f"user:{user_id}:readiness:{set_name}"
+            cached = _CACHE.get(ck)
+            if cached:
+                readiness = cached[0]
+            else:
+                readiness = database.get_exam_readiness(user_id=user_id, set_name=set_name)
+                _CACHE.set(ck, readiness, ttl_sec=45)
             self.send_json({"success": True, "data": readiness, "user_id": user_id})
             return
 
-        # 12. My Mistakes Book
+        # 12. My Mistakes Book (supports optional pagination)
         elif path == "/api/mistakes":
             set_name = query.get('set', [None])[0]
             status = query.get('status', [None])[0]
-            mistakes = database.get_mistakes_book(set_name, status, user_id=user_id)
+            limit = query.get('limit', [None])[0]
+            offset = int(query.get('offset', [0])[0] or 0)
+            mistakes = database.get_mistakes_book(set_name, status, user_id=user_id, limit=limit, offset=offset)
             self.send_json({"success": True, "count": len(mistakes), "data": mistakes, "user_id": user_id})
             return
 
@@ -893,6 +1071,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 mcq_id = int(data.get('mcq_id'))
                 notes = data.get('notes', '')
                 is_bm = database.toggle_bookmark(mcq_id, notes, user_id=user_id)
+                _invalidate_user_cache(user_id)
                 self.send_json({"success": True, "is_bookmarked": is_bm, "mcq_id": mcq_id, "user_id": user_id})
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
@@ -1136,7 +1315,12 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 ]
             }
 
-            saved_attempt = database.save_attempt(result_record, user_id=user_id)
+            saved_attempt = database.save_attempt(
+                result_record,
+                user_id=user_id,
+                client_event_id=data.get('client_event_id')
+            )
+            _invalidate_user_cache(user_id)
 
             self.send_json({
                 "success": True,
@@ -1165,27 +1349,24 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             })
             return
 
-        # Record immediate practice drill question attempt
+        # Record immediate practice drill question attempt (1 atomic transaction + idempotency)
         elif path == "/api/record-practice-attempt":
             try:
                 data = json.loads(body_bytes.decode('utf-8'))
                 q_id = int(data.get('mcq_id'))
                 is_correct = bool(data.get('is_correct'))
                 selected_text = data.get('selected_text', '')
+                client_event_id = data.get('client_event_id')
 
-                mcq = database.get_mcq_by_id(q_id, user_id=user_id)
-                if mcq:
-                    if is_correct:
-                        database.record_correct_attempt(q_id, user_id=user_id)
-                    else:
-                        orig_sel_key = 'A'
-                        for db_k in ['A', 'B', 'C', 'D']:
-                            if mcq.get(f'option_{db_k.lower()}') == selected_text:
-                                orig_sel_key = db_k
-                                break
-                        database.record_mistake(q_id, orig_sel_key, user_id=user_id)
-                    database.record_question_progress(q_id, is_correct, user_id=user_id)
-                self.send_json({"success": True, "user_id": user_id})
+                res = database.record_practice_attempt_atomic(
+                    user_id=user_id,
+                    mcq_id=q_id,
+                    is_correct=is_correct,
+                    selected_text=selected_text,
+                    client_event_id=client_event_id,
+                )
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": True, "user_id": user_id, **res})
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
             return
@@ -1205,6 +1386,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 return
 
             new_id = database.add_mcq(data, user_id=user_id, is_admin=is_admin)
+            _invalidate_global_cache()
             self.send_json({"success": True, "message": "MCQ added successfully", "mcq_id": new_id})
             return
 
@@ -1222,6 +1404,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
             deleted = database.delete_mcq(int(mcq_id), user_id=user_id, is_admin=is_admin)
             if deleted:
+                _invalidate_global_cache()
                 self.send_json({"success": True, "message": f"MCQ #{mcq_id} deleted successfully"})
             else:
                 self.send_json({"success": False, "error": "MCQ not found or not authorized"}, status_code=403)
@@ -1297,6 +1480,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 except Exception as ex:
                     errors.append(f"Row #{idx + 1}: {str(ex)}")
 
+            if added_count > 0:
+                _invalidate_global_cache()
             self.send_json({
                 "success": True,
                 "message": f"Successfully uploaded {added_count} MCQs into the database.",
@@ -1313,6 +1498,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 topic_id = int(data.get('topic_id'))
                 is_revised = int(data.get('is_revised', 1))
                 database.mark_topic_revised(topic_id, is_revised, user_id=user_id)
+                _invalidate_user_cache(user_id)
                 self.send_json({"success": True, "topic_id": topic_id, "is_revised": is_revised})
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
@@ -1326,6 +1512,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 status = data.get('status', 'Reviewed')
                 notes = data.get('notes', None)
                 database.update_mistake_status(mistake_id, status, notes, user_id=user_id)
+                _invalidate_user_cache(user_id)
                 self.send_json({"success": True, "mistake_id": mistake_id, "status": status, "user_id": user_id})
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
@@ -1680,7 +1867,17 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             mcq_id = int(data.get('mcq_id', 0))
             approve = bool(data.get('approve', True))
             ok = database.approve_pending_mcq(mcq_id, approve=approve)
+            if ok:
+                _invalidate_global_cache()
             self.send_json({"success": ok})
+            return
+
+        elif path == "/api/admin/cache/clear":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            _CACHE.clear()
+            self.send_json({"success": True, "message": "Server cache cleared"})
             return
 
         self.send_json({"success": False, "error": f"Endpoint not found: {path}"}, status_code=404)
@@ -1724,6 +1921,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             if mcq_id:
                 deleted = database.delete_mcq(int(mcq_id), user_id=user_id, is_admin=is_admin)
                 if deleted:
+                    _invalidate_global_cache()
                     self.send_json({"success": True, "message": f"MCQ #{mcq_id} deleted successfully"})
                     return
                 else:
@@ -1742,7 +1940,7 @@ def run_server(port=PORT):
     # Seed in a background thread so the HTTP server starts immediately.
     # On Neon, seed operations can take 5-15 s on cold start; we don't want
     # the render health-check to time out waiting for them.
-    def _seed():
+    def _seed_and_warm():
         try:
             seed_data.seed_database()
         except Exception as e:
@@ -1751,8 +1949,22 @@ def run_server(port=PORT):
             seed_intelligence.seed_intelligence()
         except Exception as e:
             print(f"[seed_intelligence] warning: {e}")
+        try:
+            ls = database.get_landing_stats()
+            p_ls = {"success": True, "data": ls}
+            _CACHE.set("global:landing_stats", p_ls, ttl_sec=300, etag='"' + hashlib.md5(json.dumps(p_ls, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"')
+            for s_name in (None, 'A', 'B'):
+                ch = database.get_chapters(s_name)
+                p_ch = {"success": True, "data": ch}
+                _CACHE.set(f"global:chapters:{s_name or 'all'}", p_ch, ttl_sec=300, etag='"' + hashlib.md5(json.dumps(p_ch, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"')
+            for s_name in ('A', 'B'):
+                hb = database.get_handbook_content(s_name)
+                p_hb = {"success": True, "count": len(hb), "data": hb}
+                _CACHE.set(f"global:handbook:{s_name}:all:all", p_hb, ttl_sec=300, etag='"' + hashlib.md5(json.dumps(p_hb, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"')
+        except Exception as e:
+            print(f"[cache-warmup] warning: {e}")
 
-    threading.Thread(target=_seed, daemon=True, name="seed-thread").start()
+    threading.Thread(target=_seed_and_warm, daemon=True, name="seed-warm-thread").start()
 
     server_address = ('', port)
     httpd = ThreadingHTTPServer(server_address, SPOMRequestHandler)

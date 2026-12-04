@@ -18,6 +18,7 @@ import hashlib
 import secrets
 import random
 import threading
+import time
 from datetime import datetime, timedelta
 
 import config
@@ -162,6 +163,7 @@ def _get_pg_pool():
                     max_idle=120.0,     # return idle conns after 2 min
                     max_lifetime=600.0, # recycle conns every 10 min
                     reconnect_timeout=30.0,
+                    check=ConnectionPool.check_connection,
                     kwargs={
                         "row_factory": dict_row,
                         "connect_timeout": 10,
@@ -188,6 +190,67 @@ def _reset_pg_pool():
                 old.close()
             except Exception:
                 pass
+
+
+class _PgDirectConnectionWrapper:
+    """Direct (non-pooled) connection wrapper for DDL/migrations."""
+    def __init__(self, raw_conn):
+        self._conn = raw_conn
+
+    def cursor(self):
+        return _PgCursorWrapper(self._conn.cursor())
+
+    def execute(self, sql, params=()):
+        cur = self.cursor()
+        cur.execute(sql, params)
+        return cur
+
+    def commit(self):
+        self._conn.commit()
+
+    def rollback(self):
+        self._conn.rollback()
+
+    def close(self):
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
+
+def get_direct_db_connection():
+    """Use DIRECT_DATABASE_URL for migrations/DDL when configured; otherwise use standard connection."""
+    if config.IS_POSTGRES and config.DIRECT_DATABASE_URL and config.DIRECT_DATABASE_URL != config.DATABASE_URL:
+        import psycopg
+        from psycopg.rows import dict_row
+        dsn = config.DIRECT_DATABASE_URL
+        if "sslmode=" not in dsn:
+            sep = "&" if "?" in dsn else "?"
+            dsn = f"{dsn}{sep}sslmode=require"
+        raw = psycopg.connect(dsn, row_factory=dict_row, connect_timeout=15)
+        return _PgDirectConnectionWrapper(raw)
+    return get_db_connection()
+
+
+def run_with_retry(fn, max_retries=2):
+    """Retry transient Postgres wake-up / dropped-connection errors with short exponential backoff."""
+    delay = 0.25
+    for attempt in range(max_retries + 1):
+        try:
+            return fn()
+        except Exception as e:
+            msg = str(e).lower()
+            is_transient = any(k in msg for k in (
+                "connection", "closed", "timeout", "pool", "ssl", "eof", "reset by peer", "broken pipe"
+            ))
+            if not is_transient or attempt >= max_retries:
+                raise
+            if config.IS_POSTGRES:
+                _reset_pg_pool()
+            time.sleep(delay)
+            delay *= 3
 
 
 def get_db_connection():
@@ -544,26 +607,35 @@ def _get_table_columns(cursor, table_name):
 
 def run_migrations():
     """Idempotent, versioned migration runner tracked via schema_version."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-    CREATE TABLE IF NOT EXISTS schema_version (
-        version INTEGER PRIMARY KEY,
-        name TEXT NOT NULL,
-        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-    """)
-    conn.commit()
-
-    cursor.execute("SELECT version FROM schema_version")
-    applied = {row[0] if not isinstance(row, dict) else row['version'] for row in cursor.fetchall()}
-
-    if 1 not in applied:
-        _apply_001_auth(conn)
-        cursor.execute("INSERT INTO schema_version (version, name) VALUES (1, '001_auth')")
+    conn = get_direct_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS schema_version (
+            version INTEGER PRIMARY KEY,
+            name TEXT NOT NULL,
+            applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+        """)
         conn.commit()
 
-    conn.close()
+        cursor.execute("SELECT version FROM schema_version")
+        applied = {row[0] if not isinstance(row, dict) else row['version'] for row in cursor.fetchall()}
+
+        if 1 not in applied:
+            _apply_001_auth(conn)
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (1, '001_auth')")
+            conn.commit()
+
+        if 2 not in applied:
+            _apply_002_constraints_and_indexes(conn)
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (2, '002_constraints_and_indexes')")
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def _apply_001_auth(conn):
@@ -719,6 +791,81 @@ def _apply_001_auth(conn):
     conn.commit()
 
 
+def _apply_002_constraints_and_indexes(conn):
+    """Migration 002: Clean bad rows, add idempotency columns, NOT NULL/FK/UNIQUE constraints & perf indexes."""
+    cursor = conn.cursor()
+
+    # 1. Remove known bad CLI-test user row if present
+    for tbl in ["sessions", "recovery_codes", "handle_history", "auth_audit_logs", "topic_revisions",
+                "user_preferences", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress"]:
+        cursor.execute(f"DELETE FROM {tbl} WHERE user_id = ?", ("StrongPass123!",))
+    cursor.execute("DELETE FROM users WHERE user_id = ?", ("StrongPass123!",))
+
+    # 2. Ensure 'default' legacy user row exists so FK constraints succeed
+    cursor.execute("""
+    INSERT INTO users (user_id, username, handle, handle_lower, auth_type, name, display_name, role, is_active, legacy_claimed)
+    VALUES ('default', 'default', NULL, NULL, 'guest', 'Legacy Guest', 'Legacy Guest', 'user', 1, 0)
+    ON CONFLICT (user_id) DO NOTHING
+    """)
+
+    # 3. Backfill any NULL user_id rows to 'default'
+    for tbl in ["attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress", "topic_revisions"]:
+        cursor.execute(f"UPDATE {tbl} SET user_id = 'default' WHERE user_id IS NULL OR user_id = ''")
+
+    # 4. Add client_event_id for idempotent attempt submission & practice deduplication table
+    a_cols = _get_table_columns(cursor, "attempts")
+    if "client_event_id" not in a_cols:
+        cursor.execute("ALTER TABLE attempts ADD COLUMN client_event_id TEXT DEFAULT NULL")
+    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_attempts_user_event ON attempts(user_id, client_event_id) WHERE client_event_id IS NOT NULL")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS practice_events (
+        user_id TEXT NOT NULL,
+        client_event_id TEXT NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, client_event_id)
+    )
+    """)
+
+    # 5. Performance indexes (both SQLite & Postgres)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcqs_set_vis ON mcqs(set_name, visibility)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcqs_set_chap ON mcqs(set_name, chapter_code)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_attempts_user_set_time ON attempts(user_id, set_name, attempted_at DESC)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_mistakes_user_set_status ON mistakes_book(user_id, set_name, revision_status)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_qprog_user_set ON question_progress(user_id, set_name, last_result)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at)")
+    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_users_handle_lower ON users(handle_lower) WHERE handle_lower IS NOT NULL")
+
+    # 6. Postgres-specific NOT NULL & FOREIGN KEY ON DELETE CASCADE constraints
+    if config.IS_POSTGRES:
+        for tbl in ["attempts", "bookmarks", "mistakes_book"]:
+            cursor.execute(f"ALTER TABLE {tbl} ALTER COLUMN user_id SET NOT NULL")
+
+        # Ensure any orphan user_id rows (if any existed in child tables) are quarantined to 'default'
+        for tbl in ["sessions", "recovery_codes", "handle_history", "topic_revisions",
+                    "user_preferences", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress"]:
+            cursor.execute(f"DELETE FROM {tbl} WHERE user_id NOT IN (SELECT user_id FROM users)")
+
+        fk_tables = [
+            "sessions", "recovery_codes", "handle_history", "topic_revisions",
+            "user_preferences", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress"
+        ]
+        for tbl in fk_tables:
+            cname = f"fk_{tbl}_user_id"
+            cursor.execute(f"""
+            DO $$
+            BEGIN
+                IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = '{cname}') THEN
+                    ALTER TABLE {tbl}
+                    ADD CONSTRAINT {cname}
+                    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE;
+                END IF;
+            END $$;
+            """)
+
+    conn.commit()
+
+
 # =========================================================================
 # PHASE 2: SERVER-SIDE SESSIONS, RATE LIMITING & AUTH AUDIT LOGS
 # =========================================================================
@@ -746,29 +893,63 @@ def create_session(user_id, ip_address="", user_agent="", remember_me=False):
     return raw_token, csrf_token, expires_at
 
 
-def get_session_by_token(raw_token):
-    """Look up an active session by raw token, checking expiry and updating last_seen_at."""
+def get_session_and_profile(raw_token):
+    """Look up active session + user profile in 1 JOIN query; throttle last_seen_at writes to >5 min."""
     if not raw_token:
-        return None
+        return None, None
     token_hash = _hash_token(raw_token)
-    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    now_dt = datetime.utcnow()
+    now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
 
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-    SELECT id, user_id, csrf_token, remember_me, expires_at
-    FROM sessions
-    WHERE token_hash = ? AND expires_at > ?
-    """, (token_hash, now_str))
-    row = cursor.fetchone()
-    if not row:
-        conn.close()
-        return None
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT s.id AS _sess_id, s.user_id AS _sess_user_id, s.csrf_token AS _sess_csrf,
+               s.remember_me AS _sess_rem, s.expires_at AS _sess_exp, s.last_seen_at AS _sess_seen,
+               u.*
+        FROM sessions s
+        JOIN users u ON s.user_id = u.user_id
+        WHERE s.token_hash = ? AND s.expires_at > ?
+        """, (token_hash, now_str))
+        row = cursor.fetchone()
+        if not row:
+            return None, None
+        d = dict(row)
+        if not d.get("is_active", 1):
+            return None, None
 
-    sess = dict(row)
-    cursor.execute("UPDATE sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?", (sess["id"],))
-    conn.commit()
-    conn.close()
+        sess = {
+            "id": d.pop("_sess_id"),
+            "user_id": d.pop("_sess_user_id"),
+            "csrf_token": d.pop("_sess_csrf"),
+            "remember_me": d.pop("_sess_rem"),
+            "expires_at": d.pop("_sess_exp"),
+        }
+        last_seen = d.pop("_sess_seen", None)
+        should_touch = True
+        if last_seen:
+            try:
+                seen_dt = datetime.strptime(str(last_seen)[:19], "%Y-%m-%d %H:%M:%S")
+                if (now_dt - seen_dt).total_seconds() < 300:
+                    should_touch = False
+            except ValueError:
+                pass
+        if should_touch:
+            cursor.execute("UPDATE sessions SET last_seen_at = CURRENT_TIMESTAMP WHERE id = ?", (sess["id"],))
+            conn.commit()
+        profile = _format_user_row(d)
+        return sess, profile
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_session_by_token(raw_token):
+    """Look up an active session by raw token."""
+    sess, _ = get_session_and_profile(raw_token)
     return sess
 
 
@@ -1072,16 +1253,21 @@ def upsert_topic(topic_data):
 def mark_topic_revised(topic_id, is_revised=1, user_id='default'):
     user_id = (user_id or 'default').strip()
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-    INSERT INTO topic_revisions (user_id, topic_id, is_revised, last_revised_at)
-    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(user_id, topic_id) DO UPDATE SET
-        is_revised = excluded.is_revised,
-        last_revised_at = CURRENT_TIMESTAMP
-    """, (user_id, topic_id, is_revised))
-    conn.commit()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+        INSERT INTO topic_revisions (user_id, topic_id, is_revised, last_revised_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id, topic_id) DO UPDATE SET
+            is_revised = excluded.is_revised,
+            last_revised_at = CURRENT_TIMESTAMP
+        """, (user_id, topic_id, is_revised))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def get_study_today_recommendations(set_name='A', limit=5, user_id='default'):
@@ -1301,20 +1487,24 @@ def delete_mcq(mcq_id, user_id=None, is_admin=False):
 
 def toggle_bookmark(mcq_id, notes="", user_id='default'):
     conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = (user_id or 'default').strip()
-    cursor.execute("SELECT id FROM bookmarks WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
-    existing = cursor.fetchone()
-    if existing:
-        cursor.execute("DELETE FROM bookmarks WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
-        is_bookmarked = False
-    else:
-        cursor.execute("INSERT INTO bookmarks (user_id, mcq_id, notes) VALUES (?, ?, ?)", (user_id, mcq_id, notes))
-        is_bookmarked = True
-    conn.commit()
-    conn.close()
-
-    return is_bookmarked
+    try:
+        cursor = conn.cursor()
+        user_id = (user_id or 'default').strip()
+        cursor.execute("SELECT id FROM bookmarks WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
+        existing = cursor.fetchone()
+        if existing:
+            cursor.execute("DELETE FROM bookmarks WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
+            is_bookmarked = False
+        else:
+            cursor.execute("INSERT INTO bookmarks (user_id, mcq_id, notes) VALUES (?, ?, ?)", (user_id, mcq_id, notes))
+            is_bookmarked = True
+        conn.commit()
+        return is_bookmarked
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def get_bookmarked_mcqs(user_id='default'):
     conn = get_db_connection()
@@ -1334,84 +1524,101 @@ def get_bookmarked_mcqs(user_id='default'):
 def record_mistake(mcq_id, selected_option, user_id='default'):
     """Called automatically upon test evaluation when answer is wrong"""
     conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = (user_id or 'default').strip()
+    try:
+        cursor = conn.cursor()
+        user_id = (user_id or 'default').strip()
 
-    # Get question info
-    cursor.execute("SELECT set_name, chapter_code FROM mcqs WHERE id = ?", (mcq_id,))
-    row = cursor.fetchone()
-    if not row:
+        cursor.execute("SELECT set_name, chapter_code FROM mcqs WHERE id = ?", (mcq_id,))
+        row = cursor.fetchone()
+        if not row:
+            return
+
+        set_name = row['set_name']
+        chapter_code = row['chapter_code']
+
+        cursor.execute("""
+        INSERT INTO mistakes_book (user_id, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status)
+        VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, 'Unrevised')
+        ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+            incorrect_count = mistakes_book.incorrect_count + 1,
+            last_selected_option = excluded.last_selected_option,
+            last_attempted_at = CURRENT_TIMESTAMP,
+            revision_status = CASE WHEN mistakes_book.revision_status = 'Mastered' THEN 'Reviewed' ELSE mistakes_book.revision_status END
+        """, (user_id, mcq_id, set_name, chapter_code, selected_option))
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
         conn.close()
-        return
-
-    set_name = row['set_name']
-    chapter_code = row['chapter_code']
-
-    cursor.execute("""
-    INSERT INTO mistakes_book (user_id, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status)
-    VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, 'Unrevised')
-    ON CONFLICT(user_id, mcq_id) DO UPDATE SET
-        incorrect_count = incorrect_count + 1,
-        last_selected_option = excluded.last_selected_option,
-        last_attempted_at = CURRENT_TIMESTAMP,
-        revision_status = CASE WHEN revision_status = 'Mastered' THEN 'Reviewed' ELSE revision_status END
-    """, (user_id, mcq_id, set_name, chapter_code, selected_option))
-
-    conn.commit()
-    conn.close()
 
 
 def record_correct_attempt(mcq_id, user_id='default'):
     """If user previously failed and now gets it right, upgrade status"""
     conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = (user_id or 'default').strip()
-    cursor.execute("SELECT revision_status FROM mistakes_book WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
-    row = cursor.fetchone()
-    if row:
-        new_status = 'Mastered' if row['revision_status'] == 'Reviewed' else 'Reviewed'
-        cursor.execute("UPDATE mistakes_book SET revision_status = ?, last_attempted_at = CURRENT_TIMESTAMP WHERE mcq_id = ? AND user_id = ?", (new_status, mcq_id, user_id))
-        conn.commit()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        user_id = (user_id or 'default').strip()
+        cursor.execute("SELECT revision_status FROM mistakes_book WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
+        row = cursor.fetchone()
+        if row:
+            new_status = 'Mastered' if row['revision_status'] == 'Reviewed' else 'Reviewed'
+            cursor.execute("UPDATE mistakes_book SET revision_status = ?, last_attempted_at = CURRENT_TIMESTAMP WHERE mcq_id = ? AND user_id = ?", (new_status, mcq_id, user_id))
+            conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
-def get_mistakes_book(set_name=None, status=None, user_id='default'):
+def get_mistakes_book(set_name=None, status=None, user_id='default', limit=None, offset=0):
     conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = (user_id or 'default').strip()
-    query = """
-        SELECT mb.*, m.question, m.option_a, m.option_b, m.option_c, m.option_d,
-               m.correct_option, m.explanation, m.section_ref, m.exam_tip, m.topic,
-               m.source_tag, m.difficulty, c.name as chapter_name
-        FROM mistakes_book mb
-        JOIN mcqs m ON mb.mcq_id = m.id
-        LEFT JOIN chapters c ON mb.chapter_code = c.code AND mb.set_name = c.set_name
-        WHERE mb.user_id = ?
-    """
-    params = [user_id]
-    if set_name and set_name != 'all':
-        query += " AND mb.set_name = ?"
-        params.append(set_name.upper())
-    if status and status != 'all':
-        query += " AND mb.revision_status = ?"
-        params.append(status)
+    try:
+        cursor = conn.cursor()
+        user_id = (user_id or 'default').strip()
+        query = """
+            SELECT mb.*, m.question, m.option_a, m.option_b, m.option_c, m.option_d,
+                   m.correct_option, m.explanation, m.section_ref, m.exam_tip, m.topic,
+                   m.source_tag, m.difficulty, c.name as chapter_name
+            FROM mistakes_book mb
+            JOIN mcqs m ON mb.mcq_id = m.id
+            LEFT JOIN chapters c ON mb.chapter_code = c.code AND mb.set_name = c.set_name
+            WHERE mb.user_id = ?
+        """
+        params = [user_id]
+        if set_name and set_name != 'all':
+            query += " AND mb.set_name = ?"
+            params.append(set_name.upper())
+        if status and status != 'all':
+            query += " AND mb.revision_status = ?"
+            params.append(status)
 
-    query += " ORDER BY mb.incorrect_count DESC, mb.last_attempted_at DESC"
-    cursor.execute(query, params)
-    rows = [dict(r) for r in cursor.fetchall()]
-    conn.close()
-    return rows
+        query += " ORDER BY mb.incorrect_count DESC, mb.last_attempted_at DESC"
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            params.extend([int(limit), int(offset or 0)])
+        cursor.execute(query, params)
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
 
 def update_mistake_status(mistake_id, status, notes=None, user_id='default'):
     conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = (user_id or 'default').strip()
-    if notes is not None:
-        cursor.execute("UPDATE mistakes_book SET revision_status = ?, notes = ? WHERE id = ? AND user_id = ?", (status, notes, mistake_id, user_id))
-    else:
-        cursor.execute("UPDATE mistakes_book SET revision_status = ? WHERE id = ? AND user_id = ?", (status, mistake_id, user_id))
-    conn.commit()
-    conn.close()
+    try:
+        cursor = conn.cursor()
+        user_id = (user_id or 'default').strip()
+        if notes is not None:
+            cursor.execute("UPDATE mistakes_book SET revision_status = ?, notes = ? WHERE id = ? AND user_id = ?", (status, notes, mistake_id, user_id))
+        else:
+            cursor.execute("UPDATE mistakes_book SET revision_status = ? WHERE id = ? AND user_id = ?", (status, mistake_id, user_id))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 # =========================================================================
@@ -1505,11 +1712,10 @@ def add_research_record(data):
 # ATTEMPTS & ANALYTICS
 # =========================================================================
 
-def save_attempt(data, user_id='default'):
+def save_attempt(data, user_id='default', client_event_id=None):
+    """Atomically save a mock/practice attempt and batch-update mistakes_book & question_progress in 1 transaction."""
     conn = get_db_connection()
-    cursor = conn.cursor()
     user_id = (user_id or 'default').strip()
-    
     total_q = int(data.get('total_questions', 0))
     attempted = int(data.get('attempted', 0))
     correct = int(data.get('correct', 0))
@@ -1518,137 +1724,204 @@ def save_attempt(data, user_id='default'):
     max_marks = float(data.get('max_marks', 100.0))
     percentage = (score / max_marks * 100) if max_marks > 0 else 0.0
     passed = 1 if percentage >= 50.0 else 0
-    
-    cursor.execute("""
-        INSERT INTO attempts (
-            user_id, set_name, mode, chapter_code, total_questions, attempted,
-            correct, incorrect, score, max_marks, percentage, passed,
-            time_taken_seconds, breakdown_json, responses_json
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (
-        user_id,
-        data.get('set_name', 'A').upper(),
-        data.get('mode', 'full_mock_50'),
-        data.get('chapter_code', None),
-        total_q,
-        attempted,
-        correct,
-        incorrect,
-        score,
-        max_marks,
-        percentage,
-        passed,
-        int(data.get('time_taken_seconds', 0)),
-        json.dumps(data.get('breakdown', {})),
-        json.dumps(data.get('responses', []))
-    ))
-    attempt_id = cursor.lastrowid
-    conn.commit()
-    conn.close()
+    evt_id = (client_event_id or data.get('client_event_id') or '').strip() or None
 
+    try:
+        cursor = conn.cursor()
+        if evt_id:
+            cursor.execute("SELECT id FROM attempts WHERE user_id = ? AND client_event_id = ?", (user_id, evt_id))
+            dup = cursor.fetchone()
+            if dup:
+                return {
+                    "id": dup[0],
+                    "score": score,
+                    "max_marks": max_marks,
+                    "percentage": round(percentage, 2),
+                    "passed": bool(passed),
+                    "attempted": attempted,
+                    "correct": correct,
+                    "incorrect": incorrect,
+                    "deduplicated": True,
+                }
 
-    # Feed into My Mistakes Book and Question Progress for this user
-    for resp in data.get('responses', []):
-        q_id = resp.get('id')
-        if not q_id:
-            continue
-        if resp.get('is_attempted') and not resp.get('is_correct'):
-            record_mistake(q_id, resp.get('selected_option'), user_id=user_id)
-            record_question_progress(q_id, False, user_id=user_id)
-        elif resp.get('is_correct'):
-            record_correct_attempt(q_id, user_id=user_id)
-            record_question_progress(q_id, True, user_id=user_id)
+        cursor.execute("""
+            INSERT INTO attempts (
+                user_id, set_name, mode, chapter_code, total_questions, attempted,
+                correct, incorrect, score, max_marks, percentage, passed,
+                time_taken_seconds, breakdown_json, responses_json, client_event_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            user_id,
+            data.get('set_name', 'A').upper(),
+            data.get('mode', 'full_mock_50'),
+            data.get('chapter_code', None),
+            total_q,
+            attempted,
+            correct,
+            incorrect,
+            score,
+            max_marks,
+            percentage,
+            passed,
+            int(data.get('time_taken_seconds', 0)),
+            json.dumps(data.get('breakdown', {})),
+            json.dumps(data.get('responses', [])),
+            evt_id,
+        ))
+        attempt_id = cursor.lastrowid
 
-    return {
-        "id": attempt_id,
-        "score": score,
-        "max_marks": max_marks,
-        "percentage": round(percentage, 2),
-        "passed": bool(passed),
-        "attempted": attempted,
-        "correct": correct,
-        "incorrect": incorrect
-    }
+        responses = [r for r in data.get('responses', []) if r.get('id') and (r.get('is_attempted') or r.get('is_correct'))]
+        if responses:
+            q_ids = list({int(r['id']) for r in responses})
+            placeholders = ",".join("?" for _ in q_ids)
+            cursor.execute(f"SELECT id, set_name, chapter_code FROM mcqs WHERE id IN ({placeholders})", q_ids)
+            mcq_meta = {int(r['id']): (r['set_name'], r['chapter_code']) for r in cursor.fetchall()}
 
-def get_attempts(limit=25, user_id='default'):
+            wrong_params = []
+            correct_q_ids = []
+            qprog_params = []
+            for resp in responses:
+                qid = int(resp['id'])
+                meta = mcq_meta.get(qid)
+                if not meta:
+                    continue
+                s_name, ch_code = meta
+                is_corr = bool(resp.get('is_correct'))
+                if resp.get('is_attempted') and not is_corr:
+                    wrong_params.append((user_id, qid, s_name, ch_code, resp.get('selected_option')))
+                elif is_corr:
+                    correct_q_ids.append(qid)
+
+                last_res = 'correct' if is_corr else 'incorrect'
+                cor_inc = 1 if is_corr else 0
+                inc_inc = 0 if is_corr else 1
+                qprog_params.append((user_id, qid, s_name, ch_code, cor_inc, inc_inc, last_res, cor_inc, inc_inc))
+
+            if wrong_params:
+                cursor.executemany("""
+                    INSERT INTO mistakes_book (user_id, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status)
+                    VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, 'Unrevised')
+                    ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+                        incorrect_count = mistakes_book.incorrect_count + 1,
+                        last_selected_option = excluded.last_selected_option,
+                        last_attempted_at = CURRENT_TIMESTAMP,
+                        revision_status = CASE WHEN mistakes_book.revision_status = 'Mastered' THEN 'Reviewed' ELSE mistakes_book.revision_status END
+                """, wrong_params)
+
+            if correct_q_ids:
+                ph_c = ",".join("?" for _ in correct_q_ids)
+                cursor.execute(f"""
+                    UPDATE mistakes_book
+                    SET revision_status = CASE WHEN revision_status = 'Reviewed' THEN 'Mastered' ELSE 'Reviewed' END,
+                        last_attempted_at = CURRENT_TIMESTAMP
+                    WHERE user_id = ? AND mcq_id IN ({ph_c})
+                """, [user_id] + correct_q_ids)
+
+            if qprog_params:
+                cursor.executemany("""
+                    INSERT INTO question_progress (user_id, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at)
+                    VALUES (?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+                        attempt_count = question_progress.attempt_count + 1,
+                        correct_count = question_progress.correct_count + ?,
+                        incorrect_count = question_progress.incorrect_count + ?,
+                        last_result = excluded.last_result,
+                        last_attempted_at = CURRENT_TIMESTAMP
+                """, qprog_params)
+
+        conn.commit()
+        return {
+            "id": attempt_id,
+            "score": score,
+            "max_marks": max_marks,
+            "percentage": round(percentage, 2),
+            "passed": bool(passed),
+            "attempted": attempted,
+            "correct": correct,
+            "incorrect": incorrect
+        }
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+def get_attempts(limit=25, user_id='default', offset=0):
     conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = (user_id or 'default').strip()
-    cursor.execute("SELECT * FROM attempts WHERE user_id = ? ORDER BY attempted_at DESC LIMIT ?", (user_id, limit))
-    rows = []
-    for r in cursor.fetchall():
-        d = dict(r)
-        d['breakdown'] = json.loads(d['breakdown_json']) if d['breakdown_json'] else {}
-        d['responses'] = json.loads(d['responses_json']) if d['responses_json'] else []
-        rows.append(d)
-    conn.close()
-    return rows
+    try:
+        cursor = conn.cursor()
+        user_id = (user_id or 'default').strip()
+        cursor.execute("SELECT * FROM attempts WHERE user_id = ? ORDER BY attempted_at DESC LIMIT ? OFFSET ?", (user_id, int(limit), int(offset or 0)))
+        rows = []
+        for r in cursor.fetchall():
+            d = dict(r)
+            d['breakdown'] = json.loads(d['breakdown_json']) if d['breakdown_json'] else {}
+            d['responses'] = json.loads(d['responses_json']) if d['responses_json'] else []
+            rows.append(d)
+        return rows
+    finally:
+        conn.close()
 
 def get_stats(user_id='default'):
     conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = (user_id or 'default').strip()
-    
-    cursor.execute("SELECT COUNT(*) FROM mcqs WHERE set_name = 'A'")
-    count_a = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM mcqs WHERE set_name = 'B'")
-    count_b = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM mcqs WHERE source_tag = 'Offline SPOM Recall'")
-    count_recall = cursor.fetchone()[0]
+    try:
+        cursor = conn.cursor()
+        user_id = (user_id or 'default').strip()
 
-    cursor.execute("SELECT COUNT(*) FROM mcqs WHERE source_tag = 'ICAI BoS Module'")
-    count_icai = cursor.fetchone()[0]
+        cursor.execute("""
+            SELECT
+                SUM(CASE WHEN set_name = 'A' THEN 1 ELSE 0 END) AS count_a,
+                SUM(CASE WHEN set_name = 'B' THEN 1 ELSE 0 END) AS count_b,
+                SUM(CASE WHEN source_tag = 'Offline SPOM Recall' THEN 1 ELSE 0 END) AS count_recall,
+                SUM(CASE WHEN source_tag = 'ICAI BoS Module' THEN 1 ELSE 0 END) AS count_icai
+            FROM mcqs
+        """)
+        m_row = cursor.fetchone()
+        count_a = int((m_row['count_a'] or 0) if m_row else 0)
+        count_b = int((m_row['count_b'] or 0) if m_row else 0)
+        count_recall = int((m_row['count_recall'] or 0) if m_row else 0)
+        count_icai = int((m_row['count_icai'] or 0) if m_row else 0)
 
-    cursor.execute("SELECT COUNT(*) FROM bookmarks WHERE user_id = ?", (user_id,))
-    count_bookmarks = cursor.fetchone()[0]
+        cursor.execute("""
+            SELECT
+                (SELECT COUNT(*) FROM bookmarks WHERE user_id = ?) AS b_cnt,
+                (SELECT COUNT(*) FROM mistakes_book WHERE revision_status != 'Mastered' AND user_id = ?) AS m_cnt,
+                (SELECT COUNT(*) FROM topics WHERE priority_level IN ('Very High Priority', 'High Priority')) AS t_cnt
+        """, (user_id, user_id))
+        u_row = cursor.fetchone()
+        count_bookmarks = int(u_row['b_cnt'] or 0)
+        count_active_mistakes = int(u_row['m_cnt'] or 0)
+        count_high_priority_topics = int(u_row['t_cnt'] or 0)
 
-    cursor.execute("SELECT COUNT(*) FROM mistakes_book WHERE revision_status != 'Mastered' AND user_id = ?", (user_id,))
-    count_active_mistakes = cursor.fetchone()[0]
+        cursor.execute("""
+            SELECT
+                COUNT(*) AS total_attempts,
+                SUM(CASE WHEN passed = 1 THEN 1 ELSE 0 END) AS passed_attempts,
+                AVG(percentage) AS avg_score
+            FROM attempts
+            WHERE user_id = ?
+        """, (user_id,))
+        a_row = cursor.fetchone()
+        total_attempts = int((a_row['total_attempts'] or 0) if a_row else 0)
+        passed_attempts = int((a_row['passed_attempts'] or 0) if a_row else 0)
+        avg_score = round(float(a_row['avg_score']), 1) if (a_row and a_row['avg_score'] is not None) else 0.0
 
-    cursor.execute("SELECT COUNT(*) FROM topics WHERE priority_level IN ('Very High Priority', 'High Priority')")
-    count_high_priority_topics = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM attempts WHERE user_id = ?", (user_id,))
-    total_attempts = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT COUNT(*) FROM attempts WHERE user_id = ? AND passed = 1", (user_id,))
-    passed_attempts = cursor.fetchone()[0]
-    
-    cursor.execute("SELECT AVG(percentage) FROM attempts WHERE user_id = ?", (user_id,))
-    avg_score_row = cursor.fetchone()[0]
-    avg_score = round(avg_score_row, 1) if avg_score_row else 0.0
-    
-    conn.close()
-    return {
-        "count_set_a": count_a,
-        "count_set_b": count_b,
-        "total_mcqs": count_a + count_b,
-        "offline_recalls": count_recall,
-        "icai_official": count_icai,
-        "bookmarks_count": count_bookmarks,
-        "active_mistakes_count": count_active_mistakes,
-        "high_priority_topics": count_high_priority_topics,
-        "total_attempts": total_attempts,
-        "passed_attempts": passed_attempts,
-        "pass_rate": round((passed_attempts / total_attempts * 100), 1) if total_attempts > 0 else 0.0,
-        "avg_score": avg_score
-    }
-    return {
-        "count_set_a": count_a,
-        "count_set_b": count_b,
-        "total_mcqs": count_a + count_b,
-        "offline_recalls": count_recall,
-        "icai_official": count_icai,
-        "bookmarks_count": count_bookmarks,
-        "active_mistakes_count": count_active_mistakes,
-        "high_priority_topics": count_high_priority_topics,
-        "total_attempts": total_attempts,
-        "passed_attempts": passed_attempts,
-        "pass_rate": round((passed_attempts / total_attempts * 100), 1) if total_attempts > 0 else 0.0,
-        "avg_score": avg_score
-    }
+        return {
+            "count_set_a": count_a,
+            "count_set_b": count_b,
+            "total_mcqs": count_a + count_b,
+            "offline_recalls": count_recall,
+            "icai_official": count_icai,
+            "bookmarks_count": count_bookmarks,
+            "active_mistakes_count": count_active_mistakes,
+            "high_priority_topics": count_high_priority_topics,
+            "total_attempts": total_attempts,
+            "passed_attempts": passed_attempts,
+            "pass_rate": round((passed_attempts / total_attempts * 100), 1) if total_attempts > 0 else 0.0,
+            "avg_score": avg_score
+        }
+    finally:
+        conn.close()
 
 def get_syllabus_versions(set_name=None):
     conn = get_db_connection()
@@ -1694,111 +1967,162 @@ def get_topic_stats(set_name='A'):
 def record_question_progress(mcq_id, is_correct, user_id='default'):
     """Update question attempt metrics upon practice drill or mock test attempt"""
     conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = (user_id or 'default').strip()
-    cursor.execute("SELECT set_name, chapter_code FROM mcqs WHERE id = ?", (mcq_id,))
-    q_row = cursor.fetchone()
-    if not q_row:
+    try:
+        cursor = conn.cursor()
+        user_id = (user_id or 'default').strip()
+        cursor.execute("SELECT set_name, chapter_code FROM mcqs WHERE id = ?", (mcq_id,))
+        q_row = cursor.fetchone()
+        if not q_row:
+            return
+
+        set_name = q_row['set_name']
+        chapter_code = q_row['chapter_code']
+        last_res = 'correct' if is_correct else 'incorrect'
+        inc_inc = 0 if is_correct else 1
+        cor_inc = 1 if is_correct else 0
+
+        cursor.execute("""
+        INSERT INTO question_progress (user_id, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at)
+        VALUES (?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+            attempt_count = question_progress.attempt_count + 1,
+            correct_count = question_progress.correct_count + ?,
+            incorrect_count = question_progress.incorrect_count + ?,
+            last_result = excluded.last_result,
+            last_attempted_at = CURRENT_TIMESTAMP
+        """, (user_id, mcq_id, set_name, chapter_code, cor_inc, inc_inc, last_res, cor_inc, inc_inc))
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
         conn.close()
-        return
 
-    set_name = q_row['set_name']
-    chapter_code = q_row['chapter_code']
-    last_res = 'correct' if is_correct else 'incorrect'
-    inc_inc = 0 if is_correct else 1
-    cor_inc = 1 if is_correct else 0
 
-    cursor.execute("""
-    INSERT INTO question_progress (user_id, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at)
-    VALUES (?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(user_id, mcq_id) DO UPDATE SET
-        attempt_count = attempt_count + 1,
-        correct_count = correct_count + ?,
-        incorrect_count = incorrect_count + ?,
-        last_result = excluded.last_result,
-        last_attempted_at = CURRENT_TIMESTAMP
-    """, (user_id, mcq_id, set_name, chapter_code, cor_inc, inc_inc, last_res, cor_inc, inc_inc))
+def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text='', client_event_id=None):
+    """Record a single practice drill attempt + mistake/mastery + question_progress in 1 transaction with idempotency."""
+    user_id = (user_id or 'default').strip()
+    evt_id = (client_event_id or '').strip() or None
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        if evt_id:
+            cursor.execute("SELECT 1 FROM practice_events WHERE user_id = ? AND client_event_id = ?", (user_id, evt_id))
+            if cursor.fetchone():
+                return {"deduplicated": True}
 
-    conn.commit()
-    conn.close()
+        cursor.execute("SELECT id, set_name, chapter_code, option_a, option_b, option_c, option_d FROM mcqs WHERE id = ?", (mcq_id,))
+        mcq = cursor.fetchone()
+        if not mcq:
+            return {"missing": True}
+
+        set_name = mcq['set_name']
+        chapter_code = mcq['chapter_code']
+
+        if is_correct:
+            cursor.execute("SELECT revision_status FROM mistakes_book WHERE mcq_id = ? AND user_id = ?", (mcq_id, user_id))
+            m_row = cursor.fetchone()
+            if m_row:
+                new_status = 'Mastered' if m_row['revision_status'] == 'Reviewed' else 'Reviewed'
+                cursor.execute(
+                    "UPDATE mistakes_book SET revision_status = ?, last_attempted_at = CURRENT_TIMESTAMP WHERE mcq_id = ? AND user_id = ?",
+                    (new_status, mcq_id, user_id)
+                )
+        else:
+            orig_sel_key = 'A'
+            for db_k in ['A', 'B', 'C', 'D']:
+                if mcq[f'option_{db_k.lower()}'] == selected_text:
+                    orig_sel_key = db_k
+                    break
+            cursor.execute("""
+            INSERT INTO mistakes_book (user_id, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status)
+            VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, 'Unrevised')
+            ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+                incorrect_count = mistakes_book.incorrect_count + 1,
+                last_selected_option = excluded.last_selected_option,
+                last_attempted_at = CURRENT_TIMESTAMP,
+                revision_status = CASE WHEN mistakes_book.revision_status = 'Mastered' THEN 'Reviewed' ELSE mistakes_book.revision_status END
+            """, (user_id, mcq_id, set_name, chapter_code, orig_sel_key))
+
+        last_res = 'correct' if is_correct else 'incorrect'
+        cor_inc = 1 if is_correct else 0
+        inc_inc = 0 if is_correct else 1
+        cursor.execute("""
+        INSERT INTO question_progress (user_id, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at)
+        VALUES (?, ?, ?, ?, 1, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+            attempt_count = question_progress.attempt_count + 1,
+            correct_count = question_progress.correct_count + ?,
+            incorrect_count = question_progress.incorrect_count + ?,
+            last_result = excluded.last_result,
+            last_attempted_at = CURRENT_TIMESTAMP
+        """, (user_id, mcq_id, set_name, chapter_code, cor_inc, inc_inc, last_res, cor_inc, inc_inc))
+
+        if evt_id:
+            cursor.execute(
+                "INSERT INTO practice_events (user_id, client_event_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                (user_id, evt_id)
+            )
+
+        conn.commit()
+        return {"deduplicated": False}
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def get_bank_coverage(set_name='A', user_id='default'):
     """
-    Returns high-yield coverage metrics:
-    - total_mcqs: Total size of question bank
-    - attempted: Attempted at least once by user
-    - never_attempted: Untouched / unseen questions by user
-    - wrong_many_times: Questions with repeated errors or last answered incorrectly
-    - correct_many_times: Questions consistently answered correctly or mastered
-    - coverage_pct: % of question bank covered
-    - chapters: Chapter-wise breakdown
+    Returns high-yield coverage metrics in 1 single GROUP BY query.
     """
     conn = get_db_connection()
-    cursor = conn.cursor()
-    set_name = set_name.upper()
-    user_id = (user_id or 'default').strip()
+    try:
+        cursor = conn.cursor()
+        set_name = set_name.upper()
+        user_id = (user_id or 'default').strip()
 
-    cursor.execute("SELECT COUNT(*) FROM mcqs WHERE set_name = ?", (set_name,))
-    total_mcqs = cursor.fetchone()[0]
+        cursor.execute("""
+            SELECT
+                c.code,
+                c.name,
+                c.section_group,
+                COUNT(m.id) AS total_mcqs,
+                COUNT(CASE WHEN qp.attempt_count > 0 THEN 1 END) AS attempted,
+                COUNT(CASE WHEN qp.attempt_count IS NULL OR qp.attempt_count = 0 THEN 1 END) AS never_attempted,
+                COUNT(CASE WHEN qp.attempt_count > 0 AND (qp.incorrect_count >= 1 AND (qp.last_result = 'incorrect' OR qp.incorrect_count > qp.correct_count)) THEN 1 END) AS wrong_many_times,
+                COUNT(CASE WHEN qp.attempt_count > 0 AND (qp.correct_count >= 1 AND (qp.last_result = 'correct' OR qp.correct_count >= qp.incorrect_count)) THEN 1 END) AS correct_many_times
+            FROM chapters c
+            LEFT JOIN mcqs m ON c.code = m.chapter_code AND c.set_name = m.set_name
+            LEFT JOIN question_progress qp ON m.id = qp.mcq_id AND qp.user_id = ?
+            WHERE c.set_name = ?
+            GROUP BY c.id
+            ORDER BY c.order_seq ASC
+        """, (user_id, set_name))
+        chapters_breakdown = [dict(r) for r in cursor.fetchall()]
 
-    cursor.execute("""
-        SELECT COUNT(*) FROM mcqs m
-        JOIN question_progress qp ON m.id = qp.mcq_id AND qp.user_id = ?
-        WHERE m.set_name = ? AND qp.attempt_count > 0
-    """, (user_id, set_name))
-    attempted_count = cursor.fetchone()[0]
-    never_attempted_count = max(0, total_mcqs - attempted_count)
+        total_mcqs = sum(int(ch['total_mcqs'] or 0) for ch in chapters_breakdown)
+        attempted_count = sum(int(ch['attempted'] or 0) for ch in chapters_breakdown)
+        never_attempted_count = sum(int(ch['never_attempted'] or 0) for ch in chapters_breakdown)
+        wrong_many_times_count = sum(int(ch['wrong_many_times'] or 0) for ch in chapters_breakdown)
+        correct_many_times_count = sum(int(ch['correct_many_times'] or 0) for ch in chapters_breakdown)
+        coverage_pct = round((attempted_count / total_mcqs * 100), 1) if total_mcqs > 0 else 0.0
 
-    cursor.execute("""
-        SELECT COUNT(*) FROM mcqs m
-        JOIN question_progress qp ON m.id = qp.mcq_id AND qp.user_id = ?
-        WHERE m.set_name = ? AND qp.attempt_count > 0 
-          AND (qp.incorrect_count >= 1 AND (qp.last_result = 'incorrect' OR qp.incorrect_count > qp.correct_count))
-    """, (user_id, set_name))
-    wrong_many_times_count = cursor.fetchone()[0]
-
-    cursor.execute("""
-        SELECT COUNT(*) FROM mcqs m
-        JOIN question_progress qp ON m.id = qp.mcq_id AND qp.user_id = ?
-        WHERE m.set_name = ? AND qp.attempt_count > 0
-          AND (qp.correct_count >= 1 AND (qp.last_result = 'correct' OR qp.correct_count >= qp.incorrect_count))
-    """, (user_id, set_name))
-    correct_many_times_count = cursor.fetchone()[0]
-
-    cursor.execute("""
-        SELECT 
-            c.code, 
-            c.name,
-            c.section_group,
-            COUNT(m.id) as total_mcqs,
-            COUNT(CASE WHEN qp.attempt_count > 0 THEN 1 END) as attempted,
-            COUNT(CASE WHEN qp.attempt_count IS NULL OR qp.attempt_count = 0 THEN 1 END) as never_attempted,
-            COUNT(CASE WHEN qp.attempt_count > 0 AND (qp.incorrect_count >= 1 AND (qp.last_result = 'incorrect' OR qp.incorrect_count > qp.correct_count)) THEN 1 END) as wrong_many_times,
-            COUNT(CASE WHEN qp.attempt_count > 0 AND (qp.correct_count >= 1 AND (qp.last_result = 'correct' OR qp.correct_count >= qp.incorrect_count)) THEN 1 END) as correct_many_times
-        FROM chapters c
-        LEFT JOIN mcqs m ON c.code = m.chapter_code AND c.set_name = m.set_name
-        LEFT JOIN question_progress qp ON m.id = qp.mcq_id AND qp.user_id = ?
-        WHERE c.set_name = ?
-        GROUP BY c.id
-        ORDER BY c.order_seq ASC
-    """, (user_id, set_name))
-    chapters_breakdown = [dict(r) for r in cursor.fetchall()]
-
-    coverage_pct = round((attempted_count / total_mcqs * 100), 1) if total_mcqs > 0 else 0.0
-
-    conn.close()
-    return {
-        "set_name": set_name,
-        "user_id": user_id,
-        "total_mcqs": total_mcqs,
-        "attempted": attempted_count,
-        "never_attempted": never_attempted_count,
-        "wrong_many_times": wrong_many_times_count,
-        "correct_many_times": correct_many_times_count,
-        "coverage_pct": coverage_pct,
-        "chapters": chapters_breakdown
-    }
+        return {
+            "set_name": set_name,
+            "user_id": user_id,
+            "total_mcqs": total_mcqs,
+            "attempted": attempted_count,
+            "never_attempted": never_attempted_count,
+            "wrong_many_times": wrong_many_times_count,
+            "correct_many_times": correct_many_times_count,
+            "coverage_pct": coverage_pct,
+            "chapters": chapters_breakdown
+        }
+    finally:
+        conn.close()
 
 def get_cohort_mcqs(set_name='A', cohort='never_attempted', chapter_codes=None, limit=None, random_order=True, user_id='default'):
     """
@@ -2486,65 +2810,71 @@ def update_username(user_id, new_username):
 
 
 def login_with_credentials(identifier, password):
-    """Authenticate by user_id or @username + password. Returns (profile, error_msg)."""
+    """Authenticate by user_id or @username/@handle + password. Returns (profile, error_msg)."""
     clean_id = re.sub(r'^@+', '', (identifier or '').strip())
     if not clean_id:
         return None, "Please enter your Guest ID or @username."
 
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute(
-        """SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at
-           FROM users
-           WHERE user_id = ? OR LOWER(username) = LOWER(?) OR LOWER(handle) = LOWER(?)""",
-        (clean_id, clean_id, clean_id)
-    )
-    row = cursor.fetchone()
-    if not row:
-        conn.close()
-        return None, "No account found with that Guest ID or @username."
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """SELECT *
+               FROM users
+               WHERE user_id = ? OR LOWER(username) = LOWER(?) OR handle_lower = LOWER(?)""",
+            (clean_id, clean_id, clean_id)
+        )
+        row = cursor.fetchone()
+        if not row:
+            return None, "No account found with that Guest ID or @username."
+        if not row['is_active']:
+            return None, "This account is deactivated."
 
-    pw_hash = row['password_hash']
-    if not pw_hash:
-        # Legacy/unprotected guest account: allow login if no password was ever set
-        if row['auth_type'] == 'guest' and not password:
-            cursor.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE user_id = ?", (row['user_id'],))
-            conn.commit()
-            conn.close()
-            return _format_user_row(row), None
-        conn.close()
-        return None, "This account has no password set. Leave password empty to restore an unprotected guest ID, or sign in with Google."
+        pw_hash = row['password_hash']
+        if not pw_hash:
+            if row['auth_type'] == 'guest' and not password:
+                cursor.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE user_id = ?", (row['user_id'],))
+                conn.commit()
+                return _format_user_row(row), None
+            return None, "This account has no password set. Leave password empty to restore an unprotected guest ID, or sign in with Google."
 
-    if not password or not verify_password(password, pw_hash):
-        conn.close()
-        return None, "Incorrect password. Please try again."
+        if not password or not verify_password(password, pw_hash):
+            return None, "Incorrect password. Please try again."
 
-    cursor.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE user_id = ?", (row['user_id'],))
-    conn.commit()
-    conn.close()
-    return _format_user_row(row), None
+        cursor.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE user_id = ?", (row['user_id'],))
+        conn.commit()
+        return _format_user_row(row), None
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def get_user_profile(user_id):
     """Fetch user profile for either Google or Guest session."""
     if not user_id or user_id == 'default':
-        return {"user_id": "default", "username": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None, "has_password": False}
+        return {"user_id": "default", "username": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None, "has_password": False, "role": "user", "is_active": 1}
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
-    row = cursor.fetchone()
-    conn.close()
-    if row:
-        return _format_user_row(row)
-    return {
-        "user_id": user_id,
-        "username": user_id,
-        "auth_type": "google" if user_id.startswith("g_") else "guest",
-        "email": None,
-        "name": "Google User" if user_id.startswith("g_") else "Guest Student",
-        "picture": None,
-        "has_password": False
-    }
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+        row = cursor.fetchone()
+        if row:
+            return _format_user_row(row)
+        return {
+            "user_id": user_id,
+            "username": user_id,
+            "auth_type": "google" if user_id.startswith("g_") else "guest",
+            "email": None,
+            "name": "Google User" if user_id.startswith("g_") else "Guest Student",
+            "picture": None,
+            "has_password": False,
+            "role": "user",
+            "is_active": 1
+        }
+    finally:
+        conn.close()
 
 
 def migrate_guest_progress(from_user_id, to_user_id):
@@ -2655,17 +2985,22 @@ def get_flashcards(set_name, chapter_code=None, user_id='default'):
 def update_flashcard_progress(user_id, card_key, status):
     """Save student flashcard mastery state in isolated workspace"""
     conn = get_db_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-    INSERT INTO flashcard_progress (user_id, card_key, status, updated_at)
-    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(user_id, card_key) DO UPDATE SET
-        status = excluded.status,
-        updated_at = CURRENT_TIMESTAMP
-    """, (user_id, card_key, status))
-    conn.commit()
-    conn.close()
-    return True
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+        INSERT INTO flashcard_progress (user_id, card_key, status, updated_at)
+        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT(user_id, card_key) DO UPDATE SET
+            status = excluded.status,
+            updated_at = CURRENT_TIMESTAMP
+        """, (user_id, card_key, status))
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def search_handbook_limits(set_name, query_text):
     """Full-text instant search across limits, formulas, and legal provisions"""

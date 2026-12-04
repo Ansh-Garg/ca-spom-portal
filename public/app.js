@@ -748,6 +748,7 @@ const app = {
     } catch (e) {
       console.warn("switchSet error:", e);
     }
+    this.flushSaveQueue();
     await Promise.allSettled([
       this.renderChapterSelectionGrid(),
       this.fetchQuestionBankCoverage(),
@@ -756,6 +757,113 @@ const app = {
       this.fetchBookmarks(),
       this.loadResearchLogs()
     ]);
+  },
+
+  _genClientEventId() {
+    return `pl_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  },
+
+  setSaveStatus(state, text) {
+    const pill = document.getElementById('save-status-pill');
+    if (!pill) return;
+    clearTimeout(this._savePillTimer);
+    if (state === 'idle') {
+      pill.style.display = 'none';
+      return;
+    }
+    const colors = {
+      saving: ['#1e293b', '#f8fafc'],
+      saved: ['#14532d', '#dcfce7'],
+      retrying: ['#7c2d12', '#ffedd5']
+    };
+    const [bg, fg] = colors[state] || colors.saving;
+    pill.style.background = bg;
+    pill.style.color = fg;
+    pill.textContent = text;
+    pill.style.display = 'block';
+    if (state === 'saved') {
+      this._savePillTimer = setTimeout(() => { pill.style.display = 'none'; }, 2200);
+    }
+  },
+
+  _getSaveQueue() {
+    try {
+      return JSON.parse(localStorage.getItem('pl_save_queue_v1') || '[]');
+    } catch (e) {
+      return [];
+    }
+  },
+
+  _setSaveQueue(items) {
+    try {
+      localStorage.setItem('pl_save_queue_v1', JSON.stringify(items.slice(-50)));
+    } catch (e) {}
+  },
+
+  async reliableSave(url, body, onConfirmed = null) {
+    const payload = Object.assign({ client_event_id: this._genClientEventId() }, body || {});
+    this.setSaveStatus('saving', 'Saving...');
+    try {
+      const res = await this.apiFetch(url, { method: 'POST', body: payload });
+      const data = res.ok ? await res.json() : null;
+      if (res.ok && data && data.success) {
+        this.setSaveStatus('saved', 'Saved ✓');
+        if (typeof onConfirmed === 'function') onConfirmed(data);
+        return data;
+      }
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    } catch (err) {
+      const q = this._getSaveQueue();
+      if (!q.some(it => it.body && it.body.client_event_id === payload.client_event_id)) {
+        q.push({ url, body: payload, ts: Date.now() });
+        this._setSaveQueue(q);
+      }
+      this.setSaveStatus('retrying', 'Failed — retrying...');
+      setTimeout(() => this.flushSaveQueue(), 4000);
+      return null;
+    }
+  },
+
+  async flushSaveQueue() {
+    if (this._flushingQueue || !this.isAuthenticated) return;
+    const queue = this._getSaveQueue();
+    if (!queue.length) return;
+    this._flushingQueue = true;
+    const remaining = [];
+    for (const item of queue) {
+      try {
+        const res = await this.apiFetch(item.url, { method: 'POST', body: item.body });
+        const data = res.ok ? await res.json() : null;
+        if (!(res.ok && data && data.success)) {
+          remaining.push(item);
+        }
+      } catch (e) {
+        remaining.push(item);
+      }
+    }
+    this._setSaveQueue(remaining);
+    this._flushingQueue = false;
+    if (remaining.length === 0) {
+      this.setSaveStatus('saved', 'Saved ✓');
+      this.fetchQuestionBankCoverage();
+      this.fetchStats();
+    } else {
+      this.setSaveStatus('retrying', `Failed (${remaining.length} pending) — retrying`);
+    }
+  },
+
+  saveMockDraft() {
+    if (!this.mockExam || !this.mockExam.active) return;
+    try {
+      localStorage.setItem('pl_mock_draft_v1', JSON.stringify({
+        setName: this.currentSet,
+        mode: this.mockExam.mode,
+        currentIndex: this.mockExam.currentIndex,
+        userResponses: this.mockExam.userResponses,
+        statuses: this.mockExam.statuses,
+        savedAt: Date.now()
+      }));
+    } catch (e) {}
   },
 
   renderGoogleSignInButton() {
@@ -1072,6 +1180,7 @@ const app = {
   async init() {
     this.initTheme();
     this.initKeyboardShortcuts();
+    window.addEventListener('online', () => this.flushSaveQueue());
     const ok = await this.initAuth();
     if (ok) {
       await this.bootstrapAuthenticatedApp();
@@ -2761,18 +2870,15 @@ const app = {
     const optsMap = { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d };
     const selectedText = optsMap[this.practiceState.selectedOption] || '';
 
-    // Record attempt asynchronously into DB & Mistakes Book
-    this.apiFetch('/api/record-practice-attempt', {
-      method: 'POST',
-      body: {
-        mcq_id: q.id,
-        is_correct: isCorrect,
-        selected_text: selectedText
-      }
-    }).then(() => {
+    // Record attempt reliably with idempotency key & retry queue
+    this.reliableSave('/api/record-practice-attempt', {
+      mcq_id: q.id,
+      is_correct: isCorrect,
+      selected_text: selectedText
+    }, () => {
       this.fetchQuestionBankCoverage();
       this.fetchStats();
-    }).catch(e => console.error("Error recording practice attempt:", e));
+    });
 
     // Highlight options in Review State
     document.querySelectorAll('#practice-options-container .option-item').forEach(el => {
@@ -3354,6 +3460,7 @@ const app = {
   advanceToNextQuestion() {
     this.renderQuestionPalette();
     this.updatePaletteSummary();
+    this.saveMockDraft();
 
     if (this.mockExam.currentIndex < this.mockExam.questions.length - 1) {
       this.mockExam.currentIndex++;
@@ -3546,26 +3653,38 @@ const app = {
       }))
     };
 
+    payload.client_event_id = this._genClientEventId();
     try {
+      this.setSaveStatus('saving', 'Saving...');
       this.showToast("Submitting and calculating score...", 'info');
       const res = await this.apiFetch('/api/submit-test', {
         method: 'POST',
         body: payload
       });
-      const data = await res.json();
+      const data = res.ok ? await res.json() : await res.json().catch(() => ({}));
 
-      if (data.success) {
+      if (res.ok && data.success) {
+        this.setSaveStatus('saved', 'Saved ✓');
+        try { localStorage.removeItem('pl_mock_draft_v1'); } catch (e) {}
         this.lastResult = data.result;
         this.renderTestResult();
         this.showTab('result');
         this.fetchStats();
         this.fetchQuestionBankCoverage();
       } else {
-        this.showToast(data.error || "Submission failed", 'error');
+        this.setSaveStatus('retrying', 'Failed — retrying...');
+        const q = this._getSaveQueue();
+        q.push({ url: '/api/submit-test', body: payload, ts: Date.now() });
+        this._setSaveQueue(q);
+        this.showToast(data.error || "Submission failed — queued for retry", 'error');
       }
     } catch (err) {
       console.error(err);
-      this.showToast("Network error submitting test", 'error');
+      this.setSaveStatus('retrying', 'Failed — retrying...');
+      const q = this._getSaveQueue();
+      q.push({ url: '/api/submit-test', body: payload, ts: Date.now() });
+      this._setSaveQueue(q);
+      this.showToast("Network error — saved locally & retrying", 'error');
     }
   },
 

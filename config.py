@@ -34,6 +34,7 @@ SITE_URL = os.environ.get("SITE_URL", "https://ca-spom-portal.onrender.com").str
 # Server & Database
 PORT = int(os.environ.get("PORT", 8080))
 DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+DIRECT_DATABASE_URL = os.environ.get("DIRECT_DATABASE_URL", "").strip() or DATABASE_URL
 IS_POSTGRES = DATABASE_URL.startswith("postgres://") or DATABASE_URL.startswith("postgresql://")
 
 # Auth & Security
