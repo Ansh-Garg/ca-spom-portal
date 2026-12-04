@@ -43,4 +43,5 @@ GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 ADMIN_HANDLE = os.environ.get("ADMIN_HANDLE", "").strip().lower()
 SESSION_COOKIE_NAME = "pl_session"
 CSRF_COOKIE_NAME = "pl_csrf"
+LEGAL_DRAFT = os.environ.get("LEGAL_DRAFT", "true").strip().lower() in ("1", "true", "yes")
 IS_PRODUCTION = os.environ.get("RENDER", "").lower() == "true" or SITE_URL.startswith("https://")

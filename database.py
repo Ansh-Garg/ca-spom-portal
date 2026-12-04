@@ -22,6 +22,9 @@ import time
 from datetime import datetime, timedelta
 
 import config
+from app.observability import metrics
+from app.domain.mastery import compute_mastery as _domain_compute_mastery
+from app.domain.handles import validate_handle as _domain_validate_handle
 
 DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spom_portal.db")
 BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
@@ -52,9 +55,13 @@ class _PgCursorWrapper:
             pg_sql = pg_sql.replace("INSERT OR REPLACE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
         if params:
             pg_sql = re.sub(r'%(?!s)', '%%', pg_sql.replace("?", "%s"))
+            t0 = time.perf_counter()
             self._cur.execute(pg_sql, params)
+            metrics.record_db_query(pg_sql, (time.perf_counter() - t0) * 1000.0)
         else:
+            t0 = time.perf_counter()
             self._cur.execute(pg_sql)
+            metrics.record_db_query(pg_sql, (time.perf_counter() - t0) * 1000.0)
         self._last_id = None
         if pg_sql.lstrip().upper().startswith("INSERT ") and "ON CONFLICT" not in pg_sql.upper():
             try:
@@ -635,6 +642,11 @@ def run_migrations():
         if 3 not in applied:
             _apply_003_ux_features(conn)
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (3, '003_ux_features')")
+            conn.commit()
+
+        if 4 not in applied:
+            _apply_004_single_source_truth(conn)
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (4, '004_single_source_truth')")
             conn.commit()
     except Exception:
         conn.rollback()
@@ -1834,6 +1846,24 @@ def save_attempt(data, user_id='default', client_event_id=None):
                         last_attempted_at = CURRENT_TIMESTAMP
                 """, qprog_params)
 
+            for idx_r, resp in enumerate(responses):
+                qid = int(resp['id'])
+                if qid not in mcq_meta:
+                    continue
+                _upsert_question_state_and_daily(
+                    cursor,
+                    user_id=user_id,
+                    question_id=qid,
+                    mode=data.get('mode', 'mock'),
+                    selected_option=resp.get('selected_option'),
+                    is_correct=bool(resp.get('is_correct')),
+                    time_taken_sec=int(resp.get('time_taken_sec', 0)),
+                    confidence=resp.get('confidence'),
+                    session_id=str(attempt_id),
+                    client_event_id=f"{evt_id}_{idx_r}" if evt_id else None,
+                    is_mock_submit=(idx_r == 0)
+                )
+
         conn.commit()
         return {
             "id": attempt_id,
@@ -2081,6 +2111,23 @@ def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text=''
                 "INSERT INTO practice_events (user_id, client_event_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                 (user_id, evt_id)
             )
+
+        orig_sel_key = None
+        for db_k in ['A', 'B', 'C', 'D']:
+            if mcq[f'option_{db_k.lower()}'] == selected_text:
+                orig_sel_key = db_k
+                break
+        _upsert_question_state_and_daily(
+            cursor,
+            user_id=user_id,
+            question_id=mcq_id,
+            mode='practice',
+            selected_option=orig_sel_key,
+            is_correct=is_correct,
+            time_taken_sec=t_sec,
+            confidence=conf,
+            client_event_id=evt_id
+        )
 
         conn.commit()
         return {"deduplicated": False}
@@ -2849,11 +2896,7 @@ def login_with_credentials(identifier, password):
 
         pw_hash = row['password_hash']
         if not pw_hash:
-            if row['auth_type'] == 'guest' and not password:
-                cursor.execute("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE user_id = ?", (row['user_id'],))
-                conn.commit()
-                return _format_user_row(row), None
-            return None, "This account has no password set. Leave password empty to restore an unprotected guest ID, or sign in with Google."
+            return None, "Passwordless guest login is disabled. Please sign in with your password or create a new account."
 
         if not password or not verify_password(password, pw_hash):
             return None, "Incorrect password. Please try again."
@@ -3654,6 +3697,14 @@ def create_question_report(user_id, mcq_id, reason, details=''):
             (user_id, int(mcq_id), (reason or 'other')[:64], (details or '')[:500])
         )
         rid = cursor.lastrowid
+        # Auto-hide question after 3 independent open user reports
+        cursor.execute(
+            "SELECT COUNT(DISTINCT user_id) AS c FROM question_reports WHERE mcq_id = ? AND status = 'open'",
+            (int(mcq_id),)
+        )
+        rep_cnt = int(cursor.fetchone()['c'] or 0)
+        if rep_cnt >= 3:
+            cursor.execute("UPDATE mcqs SET visibility = 'under_review' WHERE id = ?", (int(mcq_id),))
         conn.commit()
         return rid
     except Exception:
@@ -3663,17 +3714,47 @@ def create_question_report(user_id, mcq_id, reason, details=''):
         conn.close()
 
 
-def resolve_question_report(report_id, status='resolved', admin_notes=''):
+def resolve_question_report(report_id, status='resolved', admin_notes='', corrected_option=None):
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
+        cursor.execute("SELECT user_id, mcq_id FROM question_reports WHERE id = ?", (int(report_id),))
+        rep = cursor.fetchone()
+        if not rep:
+            return False
+        mcq_id = int(rep['mcq_id'])
+        reporter_uid = rep['user_id']
+
         cursor.execute(
             "UPDATE question_reports SET status = ?, admin_notes = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?",
             (status, admin_notes, int(report_id))
         )
-        ok = cursor.rowcount > 0
+
+        if corrected_option and corrected_option.upper() in ('A', 'B', 'C', 'D'):
+            new_opt = corrected_option.upper()
+            cursor.execute("UPDATE mcqs SET correct_option = ?, visibility = 'global' WHERE id = ?", (new_opt, mcq_id))
+            # Re-score affected attempt_events & question_state for this MCQ
+            cursor.execute("UPDATE attempt_events SET is_correct = CASE WHEN UPPER(COALESCE(selected_option,'')) = ? THEN 1 ELSE 0 END WHERE question_id = ?", (new_opt, mcq_id))
+            cursor.execute("""
+                UPDATE question_state
+                SET last_result = CASE WHEN EXISTS (
+                    SELECT 1 FROM attempt_events ae WHERE ae.user_id = question_state.user_id AND ae.question_id = ? AND ae.is_correct = 1
+                ) THEN 'correct' ELSE 'incorrect' END
+                WHERE question_id = ?
+            """, (mcq_id, mcq_id))
+            cursor.execute(
+                "INSERT INTO notifications (user_id, message) VALUES (?, ?)",
+                (reporter_uid, f"MCQ #{mcq_id} answer key was updated to Option {new_opt} based on your report. Affected attempts were re-scored.")
+            )
+        elif status == 'fixed':
+            cursor.execute("UPDATE mcqs SET visibility = 'global' WHERE id = ?", (mcq_id,))
+            cursor.execute(
+                "INSERT INTO notifications (user_id, message) VALUES (?, ?)",
+                (reporter_uid, f"MCQ #{mcq_id} was reviewed and marked fixed.")
+            )
+
         conn.commit()
-        return ok
+        return True
     except Exception:
         conn.rollback()
         raise
@@ -3835,4 +3916,264 @@ def get_mistakes_analytics(user_id):
         return [dict(r) for r in cursor.fetchall()]
     finally:
         conn.close()
+
+
+# =========================================================================
+# SECTION 1 & 2: SINGLE SOURCE OF TRUTH (attempt_events, question_state, daily_stats)
+# =========================================================================
+
+def compute_mastery(correct_streak, last_result, last_confidence=None):
+    """Single canonical definition of mastery: >= 3 consecutive correct with no 'Guess'."""
+    return _domain_compute_mastery(correct_streak, last_result, last_confidence)
+
+
+def _apply_004_single_source_truth(conn):
+    """Migration 004: append-only attempt_events, derived question_state, daily_stats, notifications."""
+    cursor = conn.cursor()
+    pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS attempt_events (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        question_id INTEGER NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'practice',
+        selected_option TEXT DEFAULT NULL,
+        is_correct INTEGER NOT NULL,
+        time_taken_sec INTEGER NOT NULL DEFAULT 0,
+        confidence TEXT DEFAULT NULL,
+        session_id TEXT DEFAULT NULL,
+        client_event_id TEXT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_ae_user_q ON attempt_events(user_id, question_id)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_ae_user_created ON attempt_events(user_id, created_at)")
+    cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS uq_ae_user_evt ON attempt_events(user_id, client_event_id) WHERE client_event_id IS NOT NULL")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS question_state (
+        user_id TEXT NOT NULL,
+        question_id INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        correct_streak INTEGER NOT NULL DEFAULT 0,
+        last_result TEXT DEFAULT NULL,
+        confidence_trend TEXT DEFAULT NULL,
+        due_at TIMESTAMP DEFAULT NULL,
+        mastery TEXT NOT NULL DEFAULT 'unseen',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, question_id)
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_qs_user_due ON question_state(user_id, due_at)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_qs_user_mastery ON question_state(user_id, mastery)")
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS daily_stats (
+        user_id TEXT NOT NULL,
+        stat_date TEXT NOT NULL,
+        questions_answered INTEGER NOT NULL DEFAULT 0,
+        correct_count INTEGER NOT NULL DEFAULT 0,
+        mocks_completed INTEGER NOT NULL DEFAULT 0,
+        time_spent_sec INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (user_id, stat_date)
+    )
+    """)
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS notifications (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        message TEXT NOT NULL,
+        is_read INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read)")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcqs_chapter ON mcqs(chapter_code)")
+
+    # Backfill question_state from existing question_progress without losing legacy data
+    cursor.execute("""
+    INSERT OR IGNORE INTO question_state (user_id, question_id, attempts, correct_streak, last_result, confidence_trend, due_at, mastery, updated_at)
+    SELECT
+        qp.user_id,
+        qp.mcq_id,
+        qp.attempt_count,
+        COALESCE(qp.consecutive_correct, CASE WHEN qp.last_result = 'correct' THEN 1 ELSE 0 END),
+        qp.last_result,
+        qp.last_confidence,
+        CURRENT_TIMESTAMP,
+        CASE
+            WHEN qp.last_result = 'incorrect' THEN 'needs_practice'
+            WHEN COALESCE(qp.consecutive_correct, 0) >= 3 AND COALESCE(qp.last_confidence, '') != 'Guess' THEN 'mastered'
+            ELSE 'learning'
+        END,
+        COALESCE(qp.last_attempted_at, CURRENT_TIMESTAMP)
+    FROM question_progress qp
+    """)
+    conn.commit()
+
+
+def _upsert_question_state_and_daily(cursor, user_id, question_id, mode, selected_option, is_correct, time_taken_sec=0, confidence=None, session_id=None, client_event_id=None, is_mock_submit=False):
+    """Append to attempt_events and update derived question_state + daily_stats inside caller's transaction."""
+    cursor.execute("""
+        INSERT INTO attempt_events (user_id, question_id, mode, selected_option, is_correct, time_taken_sec, confidence, session_id, client_event_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    """, (user_id, int(question_id), mode or 'practice', selected_option, 1 if is_correct else 0, max(0, int(time_taken_sec or 0)), confidence, session_id, client_event_id))
+
+    cursor.execute("SELECT attempts, correct_streak FROM question_state WHERE user_id = ? AND question_id = ?", (user_id, int(question_id)))
+    qs = cursor.fetchone()
+    prev_att = int(qs['attempts']) if qs else 0
+    prev_streak = int(qs['correct_streak']) if qs else 0
+    new_streak = (prev_streak + 1) if (is_correct and confidence != 'Guess') else (1 if is_correct else 0)
+    last_res = 'correct' if is_correct else 'incorrect'
+    mastery = compute_mastery(new_streak, last_res, confidence)
+    intervals = [1, 3, 7, 21]
+    days_ahead = 1 if not is_correct or confidence == 'Guess' else intervals[min(max(0, new_streak - 1), len(intervals) - 1)]
+    due_at = (datetime.utcnow() + timedelta(days=days_ahead)).strftime("%Y-%m-%d %H:%M:%S")
+
+    cursor.execute("""
+        INSERT INTO question_state (user_id, question_id, attempts, correct_streak, last_result, confidence_trend, due_at, mastery, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        ON CONFLICT (user_id, question_id) DO UPDATE SET
+            attempts = question_state.attempts + 1,
+            correct_streak = excluded.correct_streak,
+            last_result = excluded.last_result,
+            confidence_trend = COALESCE(excluded.confidence_trend, question_state.confidence_trend),
+            due_at = excluded.due_at,
+            mastery = excluded.mastery,
+            updated_at = CURRENT_TIMESTAMP
+    """, (user_id, int(question_id), prev_att + 1, new_streak, last_res, confidence, due_at, mastery))
+
+    today_str = datetime.utcnow().date().isoformat()
+    cursor.execute("""
+        INSERT INTO daily_stats (user_id, stat_date, questions_answered, correct_count, mocks_completed, time_spent_sec)
+        VALUES (?, ?, 1, ?, ?, ?)
+        ON CONFLICT (user_id, stat_date) DO UPDATE SET
+            questions_answered = daily_stats.questions_answered + 1,
+            correct_count = daily_stats.correct_count + excluded.correct_count,
+            mocks_completed = daily_stats.mocks_completed + excluded.mocks_completed,
+            time_spent_sec = daily_stats.time_spent_sec + excluded.time_spent_sec
+    """, (user_id, today_str, 1 if is_correct else 0, 1 if is_mock_submit else 0, max(0, int(time_taken_sec or 0))))
+
+
+def get_unified_question_counts():
+    """Single source of truth for global visible MCQ counts across landing & dashboard."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT set_name, COUNT(*) AS c
+            FROM mcqs
+            WHERE visibility = 'global' OR visibility IS NULL
+            GROUP BY set_name
+        """)
+        counts = {r['set_name']: int(r['c']) for r in cursor.fetchall()}
+        cursor.execute("SELECT set_name, COUNT(*) AS c FROM chapters GROUP BY set_name")
+        ch_counts = {r['set_name']: int(r['c']) for r in cursor.fetchall()}
+        return {
+            "set_a_mcqs": counts.get("A", 0),
+            "set_b_mcqs": counts.get("B", 0),
+            "total_mcqs": counts.get("A", 0) + counts.get("B", 0),
+            "set_a_chapters": ch_counts.get("A", 0),
+            "set_b_chapters": ch_counts.get("B", 0),
+        }
+    finally:
+        conn.close()
+
+
+def get_v1_dashboard(user_id, set_name='A'):
+    """Single aggregated /api/v1/dashboard endpoint driven by question_state, daily_stats & attempt_events."""
+    summary = get_dashboard_summary(user_id, set_name=set_name)
+    stats = get_stats(user_id=user_id)
+    counts = get_unified_question_counts()
+    set_name = (set_name or 'A').upper()
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        # Cohort counts directly from single-source-of-truth question_state
+        cursor.execute("""
+            SELECT
+                COUNT(m.id) AS total_set,
+                SUM(CASE WHEN qs.question_id IS NULL THEN 1 ELSE 0 END) AS unseen,
+                SUM(CASE WHEN qs.mastery = 'needs_practice' THEN 1 ELSE 0 END) AS needs_practice,
+                SUM(CASE WHEN qs.mastery = 'mastered' THEN 1 ELSE 0 END) AS mastered,
+                SUM(CASE WHEN qs.due_at IS NOT NULL AND qs.due_at <= CURRENT_TIMESTAMP THEN 1 ELSE 0 END) AS due_now
+            FROM mcqs m
+            LEFT JOIN question_state qs ON m.id = qs.question_id AND qs.user_id = ?
+            WHERE m.set_name = ? AND (m.visibility = 'global' OR m.visibility IS NULL)
+        """, (user_id, set_name))
+        c_row = cursor.fetchone()
+        total_set = int((c_row['total_set'] or 0) if c_row else 0)
+        unseen = int((c_row['unseen'] or 0) if c_row else 0)
+        needs_practice = int((c_row['needs_practice'] or 0) if c_row else 0)
+        mastered = int((c_row['mastered'] or 0) if c_row else 0)
+        due_now = int((c_row['due_now'] or 0) if c_row else 0)
+
+        # Study plan calculation from exam_date + remaining unseen + due
+        prefs = summary.get("preferences") or {}
+        exam_date = prefs.get("exam_date") or ""
+        days_left = None
+        recommended_daily = int(prefs.get("daily_goal") or 20)
+        if exam_date:
+            try:
+                days_left = max(1, (datetime.strptime(exam_date[:10], "%Y-%m-%d").date() - datetime.utcnow().date()).days)
+                recommended_daily = max(5, min(150, int((unseen + due_now + days_left - 1) // days_left)))
+            except Exception:
+                pass
+
+        # Readiness / passing probability estimate (requires >= 10 attempts)
+        cursor.execute("SELECT COUNT(*) AS c, SUM(CASE WHEN last_result = 'correct' THEN 1 ELSE 0 END) AS ok FROM question_state qs JOIN mcqs m ON qs.question_id = m.id WHERE qs.user_id = ? AND m.set_name = ?", (user_id, set_name))
+        r_row = cursor.fetchone()
+        att_n = int((r_row['c'] or 0) if r_row else 0)
+        ok_n = int((r_row['ok'] or 0) if r_row else 0)
+        if att_n < 10:
+            readiness = {
+                "sufficient_data": False,
+                "label": "Not enough data yet",
+                "probability_pct": None,
+                "attempts_needed": 10 - att_n,
+                "is_estimate": True,
+                "method": "Estimated from chapter-weighted accuracy and mock scores once at least 10 questions are answered."
+            }
+        else:
+            acc = ok_n / att_n
+            cov = att_n / max(1, total_set)
+            prob = round(min(99.0, max(5.0, (acc * 75.0 + cov * 25.0))), 1)
+            readiness = {
+                "sufficient_data": True,
+                "label": f"{prob}% (Estimate)",
+                "probability_pct": prob,
+                "attempts_needed": 0,
+                "is_estimate": True,
+                "method": "Estimated from 75% question accuracy + 25% syllabus coverage."
+            }
+
+        cursor.execute("SELECT id, message, is_read, created_at FROM notifications WHERE user_id = ? AND is_read = 0 ORDER BY created_at DESC LIMIT 10", (user_id,))
+        notifs = [dict(r) for r in cursor.fetchall()]
+
+        return {
+            **summary,
+            "stats": stats,
+            "counts": counts,
+            "cohorts": {
+                "total": total_set,
+                "unseen": unseen,
+                "needs_practice": needs_practice,
+                "mastered": mastered,
+                "due_now": due_now
+            },
+            "study_plan": {
+                "exam_date": exam_date,
+                "days_left": days_left,
+                "recommended_daily": recommended_daily,
+                "remaining_work": unseen + due_now
+            },
+            "readiness_estimate": readiness,
+            "notifications": notifs
+        }
+    finally:
+        conn.close()
+
 

@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
   <title>PrepLedger · CA Final SPOM practice and mocks</title>
   <meta name="description" content="PrepLedger: CA Final SPOM practice and mocks for Set A (Corporate & Economic Laws) and Set B (SCPM). Exam-style CBT simulator, Mistakes Book, and instant explanations.">
+  <link rel="canonical" href="https://ca-spom-portal.onrender.com/">
+  <meta property="og:title" content="PrepLedger · CA Final SPOM Practice & Mocks">
+  <meta property="og:description" content="Structured CA Final SPOM Set A & Set B practice, CBT mocks, Mistakes Book, and Revision Handbook.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary">
   <meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -200,7 +205,7 @@
         <li><button class="nav-item-btn" id="nav-handbook" onclick="app.showTab('handbook')">Handbook</button></li>
         <li><button class="nav-item-btn" id="nav-practice" onclick="app.showTab('practice')">Testing Centre</button></li>
         <li><button class="nav-item-btn" id="nav-mistakes" onclick="app.showTab('mistakes')">Mistakes <span class="nav-count-badge" id="nav-mistakes-count">0</span></button></li>
-        <li><button class="nav-item-btn" id="nav-studio" onclick="app.showTab('studio')">Studio</button></li>
+        <li><button class="nav-item-btn" id="nav-studio" style="display:none" onclick="app.showTab('studio')">Studio</button></li>
         <li><button class="nav-item-btn" id="nav-admin-btn" style="display:none" onclick="plFeatures.loadAdminOverview(); plOverlayMgr.open(document.getElementById('pl-admin-modal'))">Admin</button></li>
       </ul>
 
@@ -235,17 +240,17 @@
       <div id="pl-dashboard-enhanced"></div>
       <!-- Editorial Hero Header -->
       <div class="hero-card">
-        <div class="hero-tag">Official ICAI Syllabus • 0 Negative Marking • 50% Passing Standard</div>
+        <div class="hero-tag">CA Final SPOM Syllabus Reference • 0 Negative Marking • 50% Passing Standard <span title="Last verified on 2026-12-04. Always verify current ICAI announcements." style="opacity:0.85">(Verified 2026-12-04)</span></div>
         <h1 class="hero-title">
           CA Final SPOM <span class="hero-highlight" id="hero-set-title">Set A · Corporate & Economic Laws</span>
         </h1>
         <p class="hero-desc">
-          Minimalist, intelligence-driven preparation portal for the <strong>ICAI Self-Paced Online Modules (SPOM)</strong>. Incorporates official BoS study material weightages, actual offline test recalls from TCS iON examination appointments, and faculty insights from CA Harsh Gupta, CA Shubham Singhal, and CA Sankalp Kanstiya.
+          Structured, exam-focused study workspace for the <strong>ICAI Self-Paced Online Modules (SPOM)</strong>. Incorporates ICAI BoS study material weightages, offline test recalls from TCS iON examination appointments, and faculty insights from CA Harsh Gupta, CA Shubham Singhal, and CA Sankalp Kanstiya. <a href="#" onclick="plOverlayMgr.open(document.getElementById('pl-about-modal')); return false;" style="color:var(--ds-primary);font-weight:600">About &amp; Methodology</a>
         </p>
 
         <div class="hero-stats-row">
           <div class="stat-item">
-            <span class="stat-value" id="stat-total-q">68</span>
+            <span class="stat-value" id="stat-total-q">0</span>
             <span class="stat-label">Verified MCQs</span>
           </div>
           <div class="stat-item">
@@ -977,14 +982,14 @@
             </div>
           </div>
 
-          <!-- Sticky Bottom Bar on Phones -->
+          <!-- Sticky Bottom Bar on Phones (Single Primary Forward Action) -->
           <div class="practice-sticky-bar" id="practice-sticky-bar">
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.prevPracticeQuestion()">← Prev</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.toggleBookmark(app.practiceState?.questions?.[app.practiceState.currentIndex]?.id)">★ Star</button>
-            <button type="button" class="ui-btn ui-btn--primary" id="btn-practice-next-sticky" onclick="app.nextPracticeQuestion()">Next →</button>
+            <button type="button" class="ui-btn ui-btn--secondary" style="flex:0 0 48px" onclick="app.prevPracticeQuestion()" aria-label="Previous question">←</button>
+            <button type="button" class="ui-btn ui-btn--secondary" style="flex:1" onclick="app.nextPracticeQuestion()">Skip</button>
+            <button type="button" class="ui-btn ui-btn--primary" style="flex:2" id="btn-practice-primary-mobile" onclick="plFeatures.handleMobilePracticePrimary()">Check Answer</button>
           </div>
 
-          <div style="display: flex; justify-content: space-between; margin-top: 1.5rem; align-items: center;">
+          <div id="practice-desktop-actions" style="display: flex; justify-content: space-between; margin-top: 1.5rem; align-items: center;">
             <button class="btn btn-secondary btn-sm" id="btn-practice-prev" onclick="app.prevPracticeQuestion()">← Previous</button>
             <div style="display: flex; gap: 0.5rem;">
               <button class="btn btn-outline btn-sm" id="btn-practice-check" onclick="app.checkPracticeAnswer()">Check Answer</button>
@@ -1986,6 +1991,19 @@
         <li><code>?</code>: Toggle this cheat sheet</li>
         <li><code>Esc</code>: Close active modal/sheet</li>
       </ul>
+    </div>
+  </div>
+
+  <!-- About, Methodology & Sources Modal -->
+  <div class="modal-overlay" id="pl-about-modal" role="dialog" aria-modal="true" aria-label="About and Methodology">
+    <div class="modal-content" style="max-width:600px;max-height:88dvh;overflow-y:auto">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h3 style="margin:0">About, Methodology &amp; Sources</h3>
+        <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()" aria-label="Close">&times;</button>
+      </div>
+      <p><strong>PrepLedger</strong> is an independent study tool for CA Final SPOM (Set A &amp; Set B) and is not affiliated with ICAI.</p>
+      <p><strong>Question &amp; Priority Methodology:</strong> Priority scores combine syllabus weightage, student recall frequency, faculty emphasis, case-study density, and common exam traps. Mastery requires 3 consecutive correct answers without selecting "Guess".</p>
+      <p><strong>Readiness Estimate:</strong> Calculated from 75% question accuracy and 25% syllabus coverage once at least 10 questions are answered.</p>
     </div>
   </div>
 

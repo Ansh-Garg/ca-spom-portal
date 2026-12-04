@@ -29,6 +29,7 @@ import database
 import config
 import seed_data
 import seed_intelligence
+from app.observability import metrics
 
 PORT = config.PORT
 GOOGLE_CLIENT_ID = config.GOOGLE_CLIENT_ID
@@ -222,9 +223,12 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         if cache_control or etag:
             self._custom_cache_headers = True
 
+        st_hdr = metrics.finish_request(status_code, len(response_bytes))
         self.send_response(status_code)
         self.send_header('Content-Type', 'application/json; charset=utf-8')
         self.send_header('Content-Length', str(len(response_bytes)))
+        if st_hdr:
+            self.send_header('Server-Timing', st_hdr)
         if use_gzip:
             self.send_header('Content-Encoding', 'gzip')
             self.send_header('Vary', 'Accept-Encoding')
@@ -307,6 +311,13 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
     def _do_GET_impl(self):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
+        self._request_id = uuid.uuid4().hex[:12]
+        metrics.start_request(self._request_id, "GET", path)
+        if path.startswith("/api/v1/"):
+            if path == "/api/v1/dashboard":
+                path = "/api/v1/dashboard"
+            else:
+                path = "/api/" + path[8:]
         query = urllib.parse.parse_qs(parsed_url.query)
 
         # 0. Dedicated Lightweight Health Check for Render & Uptime Pingers
@@ -338,11 +349,15 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 0c. Public Brand & Auth Configuration (no secrets, zero DB hits)
         if path == "/api/config/public":
+            sup = config.SUPPORT_EMAIL
+            is_placeholder_email = (not sup) or ("[" in sup) or ("yourdomain" in sup.lower())
             self.send_json({
                 "success": True,
                 "brand_name": config.BRAND_NAME,
                 "brand_descriptor": config.BRAND_DESCRIPTOR,
-                "support_email": config.SUPPORT_EMAIL,
+                "support_email": "" if is_placeholder_email else sup,
+                "contact_configured": not is_placeholder_email,
+                "legal_draft": config.LEGAL_DRAFT,
                 "site_url": config.SITE_URL,
                 "google_enabled": bool(GOOGLE_CLIENT_ID),
                 "google_client_id": GOOGLE_CLIENT_ID
@@ -424,14 +439,14 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "data": database.get_user_preferences(user_id)})
             return
 
-        if path == "/api/dashboard/summary":
+        if path in ("/api/dashboard/summary", "/api/v1/dashboard"):
             set_name = query.get('set', ['A'])[0].upper()
-            ck = f"user:{user_id}:dash:{set_name}"
+            ck = f"user:{user_id}:dash_v1:{set_name}"
             cached = _CACHE.get(ck)
             if cached:
                 summary = cached[0]
             else:
-                summary = database.get_dashboard_summary(user_id, set_name=set_name)
+                summary = database.get_v1_dashboard(user_id, set_name=set_name)
                 _CACHE.set(ck, summary, ttl_sec=45)
             self.send_json({"success": True, "data": summary})
             return
@@ -473,6 +488,14 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
                 return
             self.send_json({"success": True, "data": database.get_admin_overview()})
+            return
+
+        if path == "/api/admin/system-health":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            hours = int(query.get('hours', [24])[0] or 24)
+            self.send_json({"success": True, "data": metrics.get_system_health(window_hours=hours)})
             return
 
         if path == "/api/admin/backup":
@@ -1091,6 +1114,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
     def _do_POST_impl(self):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
+        if path.startswith("/api/v1/"):
+            path = "/api/" + path[8:]
 
         PUBLIC_POST_PATHS = {
             "/api/auth/google", "/api/auth/guest", "/api/auth/guest/signup",
@@ -1465,8 +1490,11 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": "MCQ not found or not authorized"}, status_code=403)
             return
 
-        # 5. Bulk Upload (CSV / JSON)
+        # 5. Bulk Upload (CSV / JSON) — Admin-only
         elif path in ["/api/mcqs/bulk-upload", "/api/upload"]:
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required for bulk upload."}, status_code=403)
+                return
             content_str = body_bytes.decode('utf-8', errors='ignore')
             items_to_insert = []
             
@@ -1933,11 +1961,17 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
                 return
             data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            corr_opt = (data.get('corrected_option') or '').strip().upper() or None
             ok = database.resolve_question_report(
                 int(data.get('report_id', 0)),
                 status=data.get('status', 'resolved'),
-                admin_notes=data.get('admin_notes', '')
+                admin_notes=data.get('admin_notes', ''),
+                corrected_option=corr_opt
             )
+            if ok:
+                _CACHE.invalidate_prefix("user:")
+            if ok and corr_opt:
+                _invalidate_global_cache()
             self.send_json({"success": ok})
             return
 

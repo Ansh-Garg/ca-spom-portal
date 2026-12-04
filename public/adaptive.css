@@ -129,7 +129,10 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
     padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important;
   }
 
-  /* Practice sticky bottom action bar */
+  /* Practice sticky bottom action bar (hide duplicate desktop row) */
+  #practice-desktop-actions {
+    display: none !important;
+  }
   .practice-sticky-bar {
     position: sticky;
     bottom: calc(64px + env(safe-area-inset-bottom));
@@ -141,7 +144,7 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
     border-top: 1px solid var(--ds-border);
     box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.1);
   }
-  .practice-sticky-bar .ui-btn { flex: 1; }
+  .practice-sticky-bar .ui-btn { min-height: 44px; }
 
   /* Case scenario collapsible on phones */
   .case-scenario-box {
@@ -215,4 +218,9 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
     display: none !important;
   }
   body { background: #ffffff !important; color: #000000 !important; }
+}
+
+/* Hide keyboard-shortcut hints on touch devices */
+@media (hover: none) {
+  .kbd-hint { display: none !important; }
 }

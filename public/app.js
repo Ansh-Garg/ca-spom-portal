@@ -348,8 +348,13 @@ const app = {
       el.textContent = cfg.brand_descriptor || 'CA Final SPOM practice and mocks';
     });
     const contactLink = document.getElementById('landing-contact-link');
-    if (contactLink && cfg.support_email) {
-      contactLink.href = `mailto:${cfg.support_email}`;
+    if (contactLink) {
+      if (cfg.contact_configured && cfg.support_email) {
+        contactLink.href = `mailto:${cfg.support_email}`;
+        contactLink.style.display = 'inline';
+      } else {
+        contactLink.style.display = 'none';
+      }
     }
     document.title = `${cfg.brand_name || 'PrepLedger'} · ${cfg.brand_descriptor || 'CA Final SPOM practice and mocks'}`;
   },
@@ -2819,6 +2824,9 @@ const app = {
       nextBtn.textContent = isLast ? "Finish & Test Question →" : "Next Question →";
       nextBtn.className = "btn btn-primary btn-sm";
     }
+    const metaCtrl = document.getElementById('practice-meta-controls');
+    if (metaCtrl) metaCtrl.style.display = 'none';
+    if (window.plFeatures) window.plFeatures.syncMobilePracticeButton();
   },
 
   selectPracticeOption(letter) {
@@ -2835,6 +2843,7 @@ const app = {
 
     const target = document.getElementById(`p-opt-${letter}`);
     if (target) target.classList.add('selected');
+    if (window.plFeatures) window.plFeatures.syncMobilePracticeButton();
   },
 
   async checkPracticeAnswer() {
@@ -2929,6 +2938,9 @@ const app = {
     if (vw >= 768 && vw <= 1023) {
       feedbackPanel.classList.add('sheet-tablet');
     }
+    const metaCtrl = document.getElementById('practice-meta-controls');
+    if (metaCtrl) metaCtrl.style.display = 'flex';
+    if (window.plFeatures) window.plFeatures.syncMobilePracticeButton();
     setTimeout(() => {
       try { feedbackPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
     }, 50);
@@ -4244,6 +4256,7 @@ const app = {
     }, 3200);
   }
 };
+window.app = app;
 
 // Global Bootstrapper
 document.addEventListener('DOMContentLoaded', () => {

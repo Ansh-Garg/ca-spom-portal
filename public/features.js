@@ -103,12 +103,13 @@
         }
       } catch (e) {}
 
-      // Track guest session count for Google link nudge
+      // Track guest session count for Google link nudge (7-day dismissal, never during practice/mock)
       const p = window.app.userProfile || {};
-      if (p.auth_type === 'guest') {
+      if (p.auth_type === 'guest' && window.app.authConfig?.google_enabled) {
         const cnt = Number(localStorage.getItem('pl_guest_sessions') || '0') + 1;
         localStorage.setItem('pl_guest_sessions', String(cnt));
-        if (cnt >= 3 && !localStorage.getItem('pl_google_nudge_dismissed')) {
+        const until = Number(localStorage.getItem('pl_google_nudge_dismissed_until') || '0');
+        if (cnt >= 3 && Date.now() > until) {
           this.showGoogleNudgeBanner();
         }
       }
@@ -129,29 +130,62 @@
       const isAdmin = window.app?.userProfile?.role === 'admin';
       const btn = document.getElementById('nav-admin-btn');
       if (btn) btn.style.display = isAdmin ? 'inline-flex' : 'none';
+      const studioBtn = document.getElementById('nav-studio');
+      if (studioBtn) studioBtn.style.display = isAdmin ? 'inline-flex' : 'none';
     },
 
     showGoogleNudgeBanner() {
+      if (window.app?.practiceState?.active || window.app?.mockExam?.active) return;
       const el = document.getElementById('google-nudge-banner');
       if (el) el.style.display = 'flex';
     },
 
-    // D. Dashboard Summary (Streak, Goal Ring, Heatmap, Mastery, Resume, Achievements)
+    handleMobilePracticePrimary() {
+      if (!window.app) return;
+      const ps = window.app.practiceState || {};
+      if (!ps.isAnswerChecked) {
+        window.app.checkPracticeAnswer();
+      } else {
+        window.app.nextPracticeQuestion();
+      }
+      this.syncMobilePracticeButton();
+    },
+
+    syncMobilePracticeButton() {
+      const btn = document.getElementById('btn-practice-primary-mobile');
+      if (!btn || !window.app) return;
+      const ps = window.app.practiceState || {};
+      const qs = ps.questions || [];
+      const isLast = ps.currentIndex >= qs.length - 1;
+      if (!ps.isAnswerChecked) {
+        btn.textContent = 'Check Answer';
+        btn.disabled = !ps.selectedOption;
+      } else {
+        btn.textContent = isLast ? 'Finish' : 'Next →';
+        btn.disabled = false;
+      }
+    },
+
+    // D. Dashboard Summary (Single /api/v1/dashboard endpoint)
     async loadDashboardSummary() {
       const host = document.getElementById('pl-dashboard-enhanced');
       if (!host || !window.app?.isAuthenticated) return;
       host.innerHTML = `<div class="pl-dash-grid">${'<div class="ui-card"><div class="ui-skeleton" style="height:90px"></div></div>'.repeat(4)}</div>`;
       try {
         const set = window.app.currentSet || 'A';
-        const res = await window.app.apiFetch(`/api/dashboard/summary?set=${set}`);
+        const res = await window.app.apiFetch(`/api/v1/dashboard?set=${set}`);
         const d = await res.json();
         if (!d.success || !d.data) return;
         const s = d.data;
-        const examDate = s.preferences?.exam_date;
-        let countdownText = 'Set exam month in Settings';
-        if (examDate) {
-          const days = Math.ceil((new Date(examDate) - new Date()) / 86400000);
-          countdownText = days >= 0 ? `${fmtIN(days)} days left` : 'Exam window active';
+        if (s.counts && document.getElementById('stat-total-q')) {
+          document.getElementById('stat-total-q').textContent = s.counts.total_mcqs;
+        }
+        const sp = s.study_plan || {};
+        const rd = s.readiness_estimate || {};
+        const ch = s.cohorts || {};
+        let countdownText = 'Set exam date in Settings';
+        if (sp.days_left !== null && sp.days_left !== undefined) {
+          countdownText = `${fmtIN(sp.days_left)} days left · ${fmtIN(sp.recommended_daily)} Qs/day`;
         }
         const goalPct = Math.min(100, Math.round(((s.today_count || 0) / Math.max(1, s.daily_goal || 20)) * 100));
 
@@ -191,11 +225,14 @@
         host.innerHTML = `
           <div class="pl-dash-grid">
             <div class="ui-card">
-              <div style="font-size:12px;color:var(--ds-text-muted)">Exam Countdown</div>
-              <div style="font-size:22px;font-weight:700;margin:4px 0">${countdownText}</div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-                <span class="ui-badge ui-badge--success">🔥 ${fmtIN(s.streak_days)}d streak${s.grace_used ? ' (grace used)' : ''}</span>
-                <span class="ui-badge">Queue due: ${fmtIN(s.revision_due_count)}</span>
+              <div style="font-size:12px;color:var(--ds-text-muted)">Study Plan &amp; Readiness <span data-pl-tooltip="${rd.method || 'Estimated from accuracy and coverage.'}" style="cursor:help">ⓘ</span></div>
+              <div style="font-size:18px;font-weight:700;margin:4px 0">${countdownText}</div>
+              <div style="font-size:13px;margin:4px 0">Readiness: <strong>${rd.label || 'Not enough data yet'}</strong></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+                <span class="ui-badge ui-badge--success">🔥 ${fmtIN(s.streak_days)}d streak${s.grace_used ? ' (grace)' : ''}</span>
+                <span class="ui-badge">Unseen: ${fmtIN(ch.unseen || 0)}</span>
+                <span class="ui-badge">Mastered: ${fmtIN(ch.mastered || 0)}</span>
+                <span class="ui-badge">Due: ${fmtIN(s.revision_due_count)}</span>
               </div>
             </div>
             <div class="ui-card">
@@ -442,7 +479,9 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
             <a class="ui-btn ui-btn--secondary" href="/api/admin/backup" target="_blank">Download DB Backup</a>
             <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.clearServerCache()">Clear Server Cache</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.loadSystemHealth()">System Health (24h)</button>
           </div>
+          <div id="pl-admin-health-box" style="margin-bottom:14px"></div>
           <h4>Pending User MCQs (${(a.pending_mcqs || []).length})</h4>
           ${(a.pending_mcqs || []).map(m => `
             <div class="ui-card" style="margin-bottom:8px">
@@ -483,6 +522,16 @@
       const res = await window.app.apiFetch('/api/admin/cache/clear', { method: 'POST', body: {} });
       const d = await res.json();
       window.app.showToast(d.message || 'Cache cleared', 'success');
+    },
+
+    async loadSystemHealth() {
+      const box = document.getElementById('pl-admin-health-box');
+      if (!box) return;
+      const res = await window.app.apiFetch('/api/admin/system-health?hours=24');
+      const d = await res.json();
+      if (!d.success) return;
+      const h = d.data;
+      box.innerHTML = `<div class="ui-card"><strong>System Health (24h):</strong> ${fmtIN(h.total_requests)} reqs · p50 ${h.p50_ms}ms · p95 ${h.p95_ms}ms · p99 ${h.p99_ms}ms · Errors ${(h.error_rate*100).toFixed(2)}% · Cache hit ${(h.cache_hit_rate*100).toFixed(1)}%</div>`;
     }
   };
 

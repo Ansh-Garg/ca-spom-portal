@@ -1,0 +1,18 @@
+{
+  "max_queries_per_request": {
+    "/healthz": 0,
+    "/": 0,
+    "/styles.css": 0,
+    "/app.js": 0,
+    "/api/config/public": 0,
+    "/api/landing/stats_cached": 0,
+    "/api/v1/dashboard_cached": 1,
+    "/api/stats_cached": 1,
+    "/api/chapters_cached": 1
+  },
+  "latency_budgets_ms": {
+    "landing_lcp_ms": 2500,
+    "warm_api_p95_ms": 300,
+    "slow_query_threshold_ms": 100
+  }
+}
