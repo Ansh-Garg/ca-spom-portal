@@ -1,0 +1,36 @@
+{
+  "brand_name": "PrepLedger",
+  "brand_descriptor": "CA Final SPOM practice and mocks",
+  "disclaimer": "Independent study tool, not affiliated with ICAI.",
+  "nav": {
+    "dashboard": "Dashboard",
+    "handbook": "Handbook",
+    "testing": "Testing Centre",
+    "mistakes": "Mistakes Book",
+    "studio": "Studio",
+    "admin": "Admin",
+    "settings": "Settings"
+  },
+  "actions": {
+    "check_answer": "Check Answer",
+    "next": "Next",
+    "finish": "Finish",
+    "skip": "Skip",
+    "previous": "Previous",
+    "save_and_next": "Save & Next",
+    "mark_for_review": "Mark for Review & Next",
+    "clear": "Clear"
+  },
+  "states": {
+    "saving": "Saving...",
+    "saved": "Saved",
+    "retrying": "Save failed — retrying",
+    "not_enough_data": "Not enough data yet"
+  },
+  "errors": {
+    "auth_required": "Please sign in to continue.",
+    "csrf_invalid": "Your session token expired. Refresh the page and try again.",
+    "admin_required": "Administrator access is required for this action.",
+    "temp_unavailable": "The server is temporarily unavailable. Please retry in a moment."
+  }
+}

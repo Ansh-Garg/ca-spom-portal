@@ -498,6 +498,52 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "data": metrics.get_system_health(window_hours=hours)})
             return
 
+        if path == "/api/admin/item-analysis":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            set_name = query.get('set', ['A'])[0].upper()
+            self.send_json({"success": True, "data": database.get_admin_item_analysis(set_name=set_name)})
+            return
+
+        if path == "/api/today":
+            set_name = query.get('set', ['A'])[0].upper()
+            exam_day = query.get('exam_day', ['0'])[0] == '1'
+            self.send_json({"success": True, "data": database.get_today_plan(user_id, set_name=set_name, exam_day_override=exam_day)})
+            return
+
+        if path == "/api/session/next":
+            set_name = query.get('set', ['A'])[0].upper()
+            limit = int(query.get('limit', [15])[0] or 15)
+            mode = query.get('mode', ['mixed'])[0]
+            self.send_json({"success": True, "data": database.get_next_session_queue(user_id, set_name=set_name, limit=limit, mode=mode)})
+            return
+
+        if path.startswith("/api/mock/analytics/"):
+            try:
+                att_id = int(path.split("/")[-1])
+            except Exception:
+                self.send_json({"success": False, "error": "Invalid attempt ID"}, status_code=400)
+                return
+            analytics = database.get_mock_analytics(user_id, att_id)
+            if not analytics:
+                self.send_json({"success": False, "error": "Attempt not found"}, status_code=404)
+                return
+            self.send_json({"success": True, "data": analytics})
+            return
+
+        if path == "/api/review/queue":
+            set_name = query.get('set', ['A'])[0].upper()
+            limit = int(query.get('limit', [30])[0] or 30)
+            self.send_json({"success": True, "data": database.get_unified_review_queue(user_id, set_name=set_name, limit=limit)})
+            return
+
+        if path == "/api/notes":
+            q_str = query.get('q', [''])[0]
+            t_type = query.get('target_type', [''])[0]
+            self.send_json({"success": True, "data": database.get_user_notes(user_id, query=q_str, target_type=t_type)})
+            return
+
         if path == "/api/admin/backup":
             if not is_admin:
                 self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
@@ -1153,6 +1199,42 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": True, "is_bookmarked": is_bm, "mcq_id": mcq_id, "user_id": user_id})
             except Exception as e:
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
+            return
+
+        if path == "/api/notes":
+            try:
+                data = json.loads(body_bytes.decode('utf-8'))
+                saved = database.upsert_user_note(
+                    user_id,
+                    data.get('target_type', 'mcq'),
+                    data.get('target_id'),
+                    title=data.get('title', ''),
+                    body=data.get('body', ''),
+                )
+                if not saved:
+                    self.send_json({"success": False, "error": "target_id is required"}, status_code=400)
+                    return
+                self.send_json({"success": True, "data": saved})
+            except Exception as e:
+                self.send_json({"success": False, "error": "Could not save note"}, status_code=400)
+            return
+
+        if path == "/api/admin/amendment":
+            if not is_admin:
+                self.send_json({"success": False, "error": "Admin access required"}, status_code=403)
+                return
+            try:
+                data = json.loads(body_bytes.decode('utf-8'))
+                ok = database.flag_amendment(
+                    int(data.get('mcq_id')),
+                    amendment_date=data.get('amendment_date', ''),
+                    amendment_note=data.get('amendment_note', ''),
+                    review_status=data.get('review_status'),
+                )
+                _CACHE.invalidate_prefix("global:")
+                self.send_json({"success": ok})
+            except Exception:
+                self.send_json({"success": False, "error": "Invalid amendment payload"}, status_code=400)
             return
 
         # 2. Submit Mock Test & Score Calculation
@@ -2081,6 +2163,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
     def _do_DELETE_impl(self):
         parsed_url = urllib.parse.urlparse(self.path)
         path = parsed_url.path
+        if path.startswith("/api/v1/"):
+            path = "/api/" + path[8:]
         query = urllib.parse.parse_qs(parsed_url.query)
 
         sess, profile = self.get_authenticated_session()
@@ -2093,6 +2177,15 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         user_id = sess["user_id"]
         is_admin = bool(profile.get("role") == "admin")
+
+        if path == "/api/notes":
+            note_id = query.get('id', [None])[0]
+            if not note_id:
+                self.send_json({"success": False, "error": "id is required"}, status_code=400)
+                return
+            ok = database.delete_user_note(user_id, int(note_id))
+            self.send_json({"success": ok})
+            return
 
         if path in ["/api/mcq", "/api/mcq/delete"]:
             mcq_id = query.get('id', [None])[0]

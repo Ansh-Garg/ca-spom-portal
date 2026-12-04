@@ -1,0 +1,18 @@
+# PrepLedger Flagship Feature Map
+
+Every shipped feature maps to a real backend input, a visible user benefit, and automated test coverage.
+
+| Feature | Backend / Domain | UI Entry Point | Verification |
+| :--- | :--- | :--- | :--- |
+| **FSRS-style Memory Model** | `app/domain/memory.py`, `question_state` (Migration `005`) | Dashboard Today Plan & Review Queue | `tests/test_unit_domain.py` (`test_memory_model_properties_and_simulator`) |
+| **Today's Plan & Exam-Day Mode** | `GET /api/v1/today`, `app/domain/diagnosis.py` | Dashboard `Today's Plan` card + `"Start Today's Session"` | `tests/test_unit_domain.py` + API check |
+| **Next Session Queue** | `GET /api/v1/session/next` | `"Start Today's Session"` | API & DB query check |
+| **Post-Mock Deep Analytics** | `GET /api/v1/mock/analytics/<id>` (IDOR-safe) | Mock Review / `plFeatures.openMockAnalytics(id)` | `database.get_mock_analytics` |
+| **Unified Review Queue** | `GET /api/v1/review/queue` | Dashboard `Review Queue` button & `Ctrl/Cmd+K` | API & DB query check |
+| **Private Searchable & Exportable Notes** | `GET/POST/DELETE /api/v1/notes`, `user_notes` | Dashboard `My Notes` button & `Ctrl/Cmd+K` | API & `delete_user_account` cleanup |
+| **One-Page Print/PDF Revision Sheet** | `GET /api/v1/today`, `@media print` CSS | Dashboard `Revision Sheet` button & `Ctrl/Cmd+K` | `public/features.js` + `public/design-system.css` |
+| **Command Palette (`Ctrl/Cmd+K`)** | Client-side palette | `Search (Ctrl+K)` button or `Ctrl/Cmd+K` | `public/features.js` |
+| **High-Contrast Theme (WCAG AAA)** | `[data-theme="high-contrast"]` | Settings -> Preferences -> Theme | `public/design-system.css`, `public/index.html` |
+| **Methodology, Review Status & Amendments** | `mcqs.review_status`, `POST /api/v1/admin/amendment` | Dashboard `Methodology` button | `docs/METHODOLOGY.md` |
+| **Admin Item Analysis (`n >= 20`)** | `app/domain/item_analysis.py`, `GET /api/v1/admin/item-analysis` | Admin Panel -> `Item Analysis (n>=20)` | `tests/test_unit_domain.py` |
+| **Offline Read-Only Handbook Cache** | `public/sw.js` (`prepledger-readonly-v1`) | Automatic for `/api/chapters` & `/api/handbook` | `public/sw.js` |

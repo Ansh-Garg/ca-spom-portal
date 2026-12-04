@@ -25,6 +25,9 @@ import config
 from app.observability import metrics
 from app.domain.mastery import compute_mastery as _domain_compute_mastery
 from app.domain.handles import validate_handle as _domain_validate_handle
+from app.domain.memory import update_memory_state as _domain_update_memory_state
+from app.domain.diagnosis import diagnose_weak_cause as _domain_diagnose_weak_cause, rank_needle_movers as _domain_rank_needle_movers
+from app.domain.item_analysis import analyze_question_item as _domain_analyze_question_item
 
 DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spom_portal.db")
 BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
@@ -647,6 +650,11 @@ def run_migrations():
         if 4 not in applied:
             _apply_004_single_source_truth(conn)
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (4, '004_single_source_truth')")
+            conn.commit()
+
+        if 5 not in applied:
+            _apply_005_flagship_engine(conn)
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (5, '005_flagship_engine')")
             conn.commit()
     except Exception:
         conn.rollback()
@@ -3302,15 +3310,25 @@ def delete_user_account(user_id):
     if not user_id or user_id == 'default':
         return False
     conn = get_db_connection()
-    cursor = conn.cursor()
-    for tbl in ["sessions", "recovery_codes", "handle_history", "auth_audit_logs", "topic_revisions",
-                "user_preferences", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress"]:
-        cursor.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (user_id,))
-    cursor.execute("DELETE FROM mcqs WHERE created_by_user_id = ?", (user_id,))
-    cursor.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
-    conn.commit()
-    conn.close()
-    return True
+    try:
+        cursor = conn.cursor()
+        for tbl in [
+            "sessions", "recovery_codes", "handle_history", "auth_audit_logs", "topic_revisions",
+            "user_preferences", "attempts", "bookmarks", "mistakes_book", "question_progress",
+            "flashcard_progress", "question_reports", "practice_sessions", "mock_sessions",
+            "attempt_events", "question_state", "daily_stats", "notifications", "practice_events",
+            "user_notes"
+        ]:
+            cursor.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (user_id,))
+        cursor.execute("DELETE FROM mcqs WHERE created_by_user_id = ?", (user_id,))
+        cursor.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+        conn.commit()
+        return True
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def has_unclaimed_legacy_data(user_id):
@@ -4021,20 +4039,44 @@ def _upsert_question_state_and_daily(cursor, user_id, question_id, mode, selecte
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (user_id, int(question_id), mode or 'practice', selected_option, 1 if is_correct else 0, max(0, int(time_taken_sec or 0)), confidence, session_id, client_event_id))
 
-    cursor.execute("SELECT attempts, correct_streak FROM question_state WHERE user_id = ? AND question_id = ?", (user_id, int(question_id)))
+    cursor.execute("""
+        SELECT attempts, correct_streak,
+               COALESCE(stability, 1.0) AS stability,
+               COALESCE(difficulty, 0.5) AS difficulty,
+               last_reviewed_at
+        FROM question_state WHERE user_id = ? AND question_id = ?
+    """, (user_id, int(question_id)))
     qs = cursor.fetchone()
     prev_att = int(qs['attempts']) if qs else 0
     prev_streak = int(qs['correct_streak']) if qs else 0
+    prev_stab = float(qs['stability']) if qs and qs['stability'] is not None else 1.0
+    prev_diff = float(qs['difficulty']) if qs and qs['difficulty'] is not None else 0.5
+    elapsed_days = 0.0
+    if qs and qs['last_reviewed_at']:
+        try:
+            lr = qs['last_reviewed_at']
+            if isinstance(lr, str):
+                lr = datetime.fromisoformat(lr.replace('Z', '').split('.')[0])
+            elapsed_days = max(0.0, (datetime.utcnow() - lr).total_seconds() / 86400.0)
+        except Exception:
+            elapsed_days = 0.0
     new_streak = (prev_streak + 1) if (is_correct and confidence != 'Guess') else (1 if is_correct else 0)
     last_res = 'correct' if is_correct else 'incorrect'
     mastery = compute_mastery(new_streak, last_res, confidence)
-    intervals = [1, 3, 7, 21]
-    days_ahead = 1 if not is_correct or confidence == 'Guess' else intervals[min(max(0, new_streak - 1), len(intervals) - 1)]
-    due_at = (datetime.utcnow() + timedelta(days=days_ahead)).strftime("%Y-%m-%d %H:%M:%S")
+    mem = _domain_update_memory_state(
+        prev_stab,
+        prev_diff,
+        bool(is_correct),
+        confidence=confidence,
+        time_taken_sec=float(time_taken_sec or 60),
+        typical_time_sec=60.0,
+        elapsed_days=elapsed_days,
+    )
+    due_at = mem["next_due"]
 
     cursor.execute("""
-        INSERT INTO question_state (user_id, question_id, attempts, correct_streak, last_result, confidence_trend, due_at, mastery, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO question_state (user_id, question_id, attempts, correct_streak, last_result, confidence_trend, due_at, mastery, stability, difficulty, retrievability, last_reviewed_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT (user_id, question_id) DO UPDATE SET
             attempts = question_state.attempts + 1,
             correct_streak = excluded.correct_streak,
@@ -4042,8 +4084,12 @@ def _upsert_question_state_and_daily(cursor, user_id, question_id, mode, selecte
             confidence_trend = COALESCE(excluded.confidence_trend, question_state.confidence_trend),
             due_at = excluded.due_at,
             mastery = excluded.mastery,
+            stability = excluded.stability,
+            difficulty = excluded.difficulty,
+            retrievability = excluded.retrievability,
+            last_reviewed_at = CURRENT_TIMESTAMP,
             updated_at = CURRENT_TIMESTAMP
-    """, (user_id, int(question_id), prev_att + 1, new_streak, last_res, confidence, due_at, mastery))
+    """, (user_id, int(question_id), prev_att + 1, new_streak, last_res, confidence, due_at, mastery, mem["stability"], mem["difficulty"], mem["retrievability"]))
 
     today_str = datetime.utcnow().date().isoformat()
     cursor.execute("""
@@ -4175,5 +4221,527 @@ def get_v1_dashboard(user_id, set_name='A'):
         }
     finally:
         conn.close()
+
+
+def _safe_add_column(cursor, table, column_def):
+    """Idempotently add a column on both SQLite and Postgres."""
+    col_name = column_def.split()[0]
+    try:
+        if config.IS_POSTGRES:
+            cursor.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column_def}")
+        else:
+            cursor.execute(f"PRAGMA table_info({table})")
+            existing = {r[1] for r in cursor.fetchall()}
+            if col_name not in existing:
+                cursor.execute(f"ALTER TABLE {table} ADD COLUMN {column_def}")
+    except Exception:
+        pass
+
+
+def _apply_005_flagship_engine(conn):
+    """Migration 005: FSRS memory state, MCQ review/amendment metadata, and private user_notes."""
+    cursor = conn.cursor()
+    pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+
+    for col_def in [
+        "stability REAL DEFAULT 1.0",
+        "difficulty REAL DEFAULT 0.5",
+        "retrievability REAL DEFAULT 1.0",
+        "last_reviewed_at TIMESTAMP DEFAULT NULL",
+    ]:
+        _safe_add_column(cursor, "question_state", col_def)
+
+    for col_def in [
+        "review_status TEXT DEFAULT 'Reviewed'",
+        "verified_at TEXT DEFAULT NULL",
+        "amendment_date TEXT DEFAULT NULL",
+        "amendment_note TEXT DEFAULT NULL",
+    ]:
+        _safe_add_column(cursor, "mcqs", col_def)
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS user_notes (
+        id {pk_auto},
+        user_id TEXT NOT NULL,
+        target_type TEXT NOT NULL,
+        target_id TEXT NOT NULL,
+        title TEXT DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, target_type, target_id)
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_user_notes_uid ON user_notes(user_id, target_type)")
+
+
+def get_today_plan(user_id, set_name='A', exam_day_override=False):
+    """Build Today's Plan: due reviews, weak-area diagnosis, needle-movers, and Exam-day mode."""
+    user_id = (user_id or 'default').strip()
+    set_name = (set_name or 'A').upper()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        today_str = datetime.utcnow().date().isoformat()
+
+        cursor.execute("""
+            SELECT COALESCE(m.chapter_code, 'General') AS chapter,
+                   COUNT(m.id) AS total_questions,
+                   SUM(CASE WHEN qs.attempts > 0 THEN 1 ELSE 0 END) AS attempted,
+                   SUM(CASE WHEN qs.last_result = 'correct' THEN 1 ELSE 0 END) AS correct,
+                   SUM(CASE WHEN qs.due_at IS NOT NULL AND qs.due_at <= ? THEN 1 ELSE 0 END) AS due_count,
+                   MAX(c.weightage) AS weight
+            FROM mcqs m
+            LEFT JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?
+            LEFT JOIN chapters c ON c.code = m.chapter_code AND c.set_name = m.set_name
+            WHERE (m.visibility = 'global' OR m.visibility IS NULL) AND m.set_name = ?
+            GROUP BY COALESCE(m.chapter_code, 'General')
+        """, (now_str, user_id, set_name))
+        ch_rows = []
+        for r in cursor.fetchall():
+            d = dict(r)
+            raw_w = str(d.get('weight') or '')
+            m_num = re.search(r'(\d+(?:\.\d+)?)', raw_w)
+            d['weight'] = float(m_num.group(1)) if m_num else 10.0
+            ch_rows.append(d)
+
+        total_q = sum(int(r['total_questions'] or 0) for r in ch_rows)
+        attempted_q = sum(int(r['attempted'] or 0) for r in ch_rows)
+        due_now = sum(int(r['due_count'] or 0) for r in ch_rows)
+        unseen_q = max(0, total_q - attempted_q)
+
+        cursor.execute("""
+            SELECT questions_answered, correct_count, time_spent_sec
+            FROM daily_stats WHERE user_id = ? AND stat_date = ?
+        """, (user_id, today_str))
+        today_row = cursor.fetchone()
+        done_today = int(today_row['questions_answered']) if today_row else 0
+
+        cursor.execute("SELECT exam_date, daily_goal FROM user_preferences WHERE user_id = ?", (user_id,))
+        pref = cursor.fetchone()
+        exam_date = pref['exam_date'] if pref else None
+        daily_goal = int(pref['daily_goal'] or 20) if pref else 20
+        days_left = None
+        if exam_date:
+            try:
+                d_exam = datetime.strptime(str(exam_date)[:10], "%Y-%m-%d").date()
+                days_left = max(0, (d_exam - datetime.utcnow().date()).days)
+            except Exception:
+                days_left = None
+
+        cursor.execute("""
+            SELECT ae.is_correct, ae.confidence, ae.time_taken_sec, COALESCE(m.chapter_code, 'General') AS chapter
+            FROM attempt_events ae
+            JOIN mcqs m ON m.id = ae.question_id
+            WHERE ae.user_id = ? AND m.set_name = ?
+            ORDER BY ae.created_at DESC
+            LIMIT 80
+        """, (user_id, set_name))
+        recent_events = [dict(r) for r in cursor.fetchall()]
+        diagnosis = _domain_diagnose_weak_cause(recent_events, typical_time_sec=60.0)
+        needle_movers = _domain_rank_needle_movers(ch_rows, limit=3)
+
+        exam_day_mode = bool(exam_day_override or (days_left is not None and days_left <= 7))
+        target_today = max(5, min(60, daily_goal))
+        due_block = min(due_now, max(5, target_today // 2))
+        weak_block = min(max(0, target_today - due_block), 10)
+        new_block = max(0, target_today - due_block - weak_block)
+
+        blocks = []
+        if due_block > 0:
+            blocks.append({"type": "due", "label": "Spaced-repetition reviews due", "count": due_block, "est_minutes": max(3, due_block)})
+        if weak_block > 0:
+            blocks.append({"type": "weak", "label": "High-yield weak & flagged items", "count": weak_block, "est_minutes": max(4, weak_block)})
+        if new_block > 0 and not exam_day_mode:
+            blocks.append({"type": "new", "label": "New questions from priority chapters", "count": new_block, "est_minutes": max(4, new_block)})
+
+        exam_day_plan = None
+        if exam_day_mode:
+            exam_day_plan = {
+                "active": True,
+                "days_left": days_left,
+                "focus": "Consolidation only: spaced-repetition reviews, statutory limits, and Mistakes Book.",
+                "checklist": [
+                    "Clear all overdue Mistakes Book items",
+                    "Review one-page statutory limits & penalties sheet",
+                    "Attempt at most 1 timed 40-question or 100-mark mock in Exam Mode",
+                    "Avoid starting brand-new low-weight topics within 48 hours of exam",
+                ],
+                "must_revise_chapters": [m["chapter"] for m in needle_movers],
+            }
+
+        return {
+            "set_name": set_name,
+            "done_today": done_today,
+            "daily_target": target_today,
+            "due_now": due_now,
+            "unseen": unseen_q,
+            "days_left": days_left,
+            "exam_date": exam_date,
+            "blocks": blocks,
+            "diagnosis": diagnosis,
+            "needle_movers": needle_movers,
+            "exam_day_mode": exam_day_mode,
+            "exam_day_plan": exam_day_plan,
+        }
+    finally:
+        conn.close()
+
+
+def get_next_session_queue(user_id, set_name='A', limit=15, mode='mixed'):
+    """Return an ordered practice queue blending due reviews, mistakes, and priority unseen MCQs."""
+    user_id = (user_id or 'default').strip()
+    set_name = (set_name or 'A').upper()
+    limit = max(1, min(50, int(limit or 15)))
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        seen_ids = set()
+        queue = []
+
+        if mode in ('mixed', 'due', 'review'):
+            cursor.execute("""
+                SELECT m.*, 'due' AS queue_reason, qs.due_at, COALESCE(qs.retrievability, 1.0) AS retrievability
+                FROM mcqs m
+                JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?
+                WHERE (m.visibility = 'global' OR m.visibility IS NULL) AND m.set_name = ?
+                  AND qs.due_at IS NOT NULL AND qs.due_at <= ?
+                ORDER BY COALESCE(qs.retrievability, 1.0) ASC, qs.due_at ASC
+                LIMIT ?
+            """, (user_id, set_name, now_str, limit))
+            for r in cursor.fetchall():
+                d = dict(r)
+                seen_ids.add(d['id'])
+                queue.append(d)
+
+        if len(queue) < limit and mode in ('mixed', 'weak', 'review'):
+            cursor.execute("""
+                SELECT m.*, 'weak' AS queue_reason
+                FROM mcqs m
+                JOIN mistakes_book mb ON mb.mcq_id = m.id AND mb.user_id = ?
+                WHERE (m.visibility = 'global' OR m.visibility IS NULL) AND m.set_name = ?
+                  AND mb.revision_status != 'Mastered'
+                ORDER BY mb.incorrect_count DESC, mb.last_attempted_at ASC
+                LIMIT ?
+            """, (user_id, set_name, limit - len(queue)))
+            for r in cursor.fetchall():
+                d = dict(r)
+                if d['id'] not in seen_ids:
+                    seen_ids.add(d['id'])
+                    queue.append(d)
+
+        if len(queue) < limit and mode in ('mixed', 'new'):
+            cursor.execute("""
+                SELECT m.*, 'new' AS queue_reason
+                FROM mcqs m
+                LEFT JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?
+                WHERE (m.visibility = 'global' OR m.visibility IS NULL) AND m.set_name = ?
+                  AND qs.question_id IS NULL
+                ORDER BY m.id ASC
+                LIMIT ?
+            """, (user_id, set_name, limit - len(queue)))
+            for r in cursor.fetchall():
+                d = dict(r)
+                if d['id'] not in seen_ids:
+                    seen_ids.add(d['id'])
+                    queue.append(d)
+
+        return {"set_name": set_name, "mode": mode, "count": len(queue), "questions": queue[:limit]}
+    finally:
+        conn.close()
+
+
+def get_mock_analytics(user_id, attempt_id):
+    """Compute deep post-mock analytics for a user-owned mock attempt (IDOR-safe)."""
+    user_id = (user_id or 'default').strip()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM attempts WHERE id = ? AND user_id = ?", (int(attempt_id), user_id))
+        att = cursor.fetchone()
+        if not att:
+            return None
+        att_d = dict(att)
+        details = []
+        try:
+            raw = att_d.get('details_json')
+            if raw:
+                details = json.loads(raw) if isinstance(raw, str) else raw
+        except Exception:
+            details = []
+
+        buckets = {"<=30s": [0, 0], "31-60s": [0, 0], "61-120s": [0, 0], ">120s": [0, 0]}
+        chapters = {}
+        guess_wrong_marks = 0.0
+        unattempted_count = 0
+        correct_count = 0
+        wrong_count = 0
+        diag_inputs = []
+
+        for item in details:
+            marks = float(item.get('marks') or 1.0)
+            is_att = item.get('is_attempted', True)
+            is_ok = bool(item.get('is_correct'))
+            t_sec = float(item.get('time_taken_sec') or item.get('time_spent_sec') or 45.0)
+            conf = item.get('confidence') or 'Sure'
+            ch = str(item.get('chapter_code') or item.get('chapter') or 'General')
+
+            ch_stat = chapters.setdefault(ch, {"chapter": ch, "attempted": 0, "correct": 0, "marks": 0.0, "max_marks": 0.0})
+            ch_stat["max_marks"] += marks
+
+            if not is_att:
+                unattempted_count += 1
+                continue
+
+            ch_stat["attempted"] += 1
+            if is_ok:
+                correct_count += 1
+                ch_stat["correct"] += 1
+                ch_stat["marks"] += marks
+            else:
+                wrong_count += 1
+                if conf == 'Guess':
+                    guess_wrong_marks += marks
+
+            diag_inputs.append({"is_correct": is_ok, "confidence": conf, "time_taken_sec": t_sec})
+            b_key = "<=30s" if t_sec <= 30 else ("31-60s" if t_sec <= 60 else ("61-120s" if t_sec <= 120 else ">120s"))
+            buckets[b_key][0] += 1
+            if is_ok:
+                buckets[b_key][1] += 1
+
+        time_curve = [
+            {
+                "bucket": k,
+                "count": v[0],
+                "accuracy_pct": round((v[1] / v[0]) * 100, 1) if v[0] > 0 else None,
+            }
+            for k, v in buckets.items()
+        ]
+        chapter_breakdown = sorted(
+            [
+                {
+                    **c,
+                    "accuracy_pct": round((c["correct"] / c["attempted"]) * 100, 1) if c["attempted"] > 0 else None,
+                }
+                for c in chapters.values()
+            ],
+            key=lambda x: (x["accuracy_pct"] if x["accuracy_pct"] is not None else 101.0),
+        )
+        diag = _domain_diagnose_weak_cause(diag_inputs)
+        weakest_chs = [c["chapter"] for c in chapter_breakdown if c["accuracy_pct"] is not None and c["accuracy_pct"] < 60][:2]
+        actions = [diag["action"]]
+        if weakest_chs:
+            actions.append(f"Revise lowest-scoring chapters first: {', '.join(weakest_chs)}.")
+        if guess_wrong_marks > 0:
+            actions.append(f"Eliminate low-confidence guesses ({guess_wrong_marks:.1f} marks missed on Guess-tagged items).")
+        elif unattempted_count > 0:
+            actions.append(f"Work on pacing to attempt the {unattempted_count} skipped items.")
+
+        return {
+            "attempt_id": att_d["id"],
+            "score": att_d.get("score"),
+            "total_marks": att_d.get("total_marks"),
+            "set_name": att_d.get("set_name"),
+            "created_at": att_d.get("created_at"),
+            "correct_count": correct_count,
+            "wrong_count": wrong_count,
+            "unattempted_count": unattempted_count,
+            "marks_missed_guessing": round(guess_wrong_marks, 1),
+            "time_curve": time_curve,
+            "chapter_breakdown": chapter_breakdown,
+            "diagnosis": diag,
+            "action_list": actions[:3],
+        }
+    finally:
+        conn.close()
+
+
+def get_user_notes(user_id, query='', target_type=''):
+    """List private user notes with optional search query and target_type filter."""
+    user_id = (user_id or 'default').strip()
+    q = (query or '').strip().lower()
+    t = (target_type or '').strip().lower()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        sql = "SELECT id, target_type, target_id, title, body, updated_at FROM user_notes WHERE user_id = ?"
+        params = [user_id]
+        if t in ('mcq', 'handbook'):
+            sql += " AND target_type = ?"
+            params.append(t)
+        sql += " ORDER BY updated_at DESC"
+        cursor.execute(sql, tuple(params))
+        rows = [dict(r) for r in cursor.fetchall()]
+        if q:
+            rows = [r for r in rows if q in (r.get('title') or '').lower() or q in (r.get('body') or '').lower()]
+        return rows
+    finally:
+        conn.close()
+
+
+def upsert_user_note(user_id, target_type, target_id, title='', body=''):
+    """Create or update a private note for a user."""
+    user_id = (user_id or 'default').strip()
+    t = (target_type or 'mcq').strip().lower()
+    if t not in ('mcq', 'handbook'):
+        t = 'mcq'
+    tid = str(target_id or '').strip()
+    if not tid:
+        return None
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            INSERT INTO user_notes (user_id, target_type, target_id, title, body, updated_at)
+            VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT (user_id, target_type, target_id) DO UPDATE SET
+                title = excluded.title,
+                body = excluded.body,
+                updated_at = CURRENT_TIMESTAMP
+        """, (user_id, t, tid, (title or '')[:200], (body or '')[:8000]))
+        conn.commit()
+        cursor.execute("SELECT id, target_type, target_id, title, body, updated_at FROM user_notes WHERE user_id = ? AND target_type = ? AND target_id = ?", (user_id, t, tid))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def delete_user_note(user_id, note_id):
+    """Delete a user-owned note."""
+    user_id = (user_id or 'default').strip()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM user_notes WHERE id = ? AND user_id = ?", (int(note_id), user_id))
+        deleted = cursor.rowcount > 0
+        conn.commit()
+        return deleted
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_unified_review_queue(user_id, set_name='A', limit=30):
+    """Merge due reviews, mistakes book, and starred bookmarks into one prioritized list."""
+    user_id = (user_id or 'default').strip()
+    set_name = (set_name or 'A').upper()
+    limit = max(1, min(100, int(limit or 30)))
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        cursor.execute("""
+            SELECT m.id, m.set_name, m.chapter_code, m.question_text, m.review_status, m.amendment_note,
+                   qs.mastery, qs.due_at, qs.retrievability,
+                   CASE WHEN mb.mcq_id IS NOT NULL AND mb.revision_status != 'Mastered' THEN 1 ELSE 0 END AS is_mistake,
+                   CASE WHEN b.mcq_id IS NOT NULL THEN 1 ELSE 0 END AS is_starred,
+                   CASE WHEN qs.due_at IS NOT NULL AND qs.due_at <= ? THEN 1 ELSE 0 END AS is_due
+            FROM mcqs m
+            LEFT JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?
+            LEFT JOIN mistakes_book mb ON mb.mcq_id = m.id AND mb.user_id = ?
+            LEFT JOIN bookmarks b ON b.mcq_id = m.id AND b.user_id = ?
+            WHERE (m.visibility = 'global' OR m.visibility IS NULL) AND m.set_name = ?
+              AND (
+                  (qs.due_at IS NOT NULL AND qs.due_at <= ?)
+                  OR (mb.mcq_id IS NOT NULL AND mb.revision_status != 'Mastered')
+                  OR (b.mcq_id IS NOT NULL)
+              )
+            ORDER BY is_due DESC, is_mistake DESC, COALESCE(qs.retrievability, 1.0) ASC
+            LIMIT ?
+        """, (now_str, user_id, user_id, user_id, set_name, now_str, limit))
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def flag_amendment(mcq_id, amendment_date='', amendment_note='', review_status=None):
+    """Update MCQ amendment notice and/or review verification status."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        fields = []
+        params = []
+        if amendment_date is not None:
+            fields.append("amendment_date = ?")
+            params.append(amendment_date.strip() or None)
+        if amendment_note is not None:
+            fields.append("amendment_note = ?")
+            params.append(amendment_note.strip() or None)
+        if review_status in ('Draft', 'Reviewed', 'Verified'):
+            fields.append("review_status = ?")
+            params.append(review_status)
+            if review_status == 'Verified':
+                fields.append("verified_at = ?")
+                params.append(datetime.utcnow().date().isoformat())
+        if not fields:
+            return False
+        params.append(int(mcq_id))
+        cursor.execute(f"UPDATE mcqs SET {', '.join(fields)} WHERE id = ?", tuple(params))
+        ok = cursor.rowcount > 0
+        conn.commit()
+        return ok
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_admin_item_analysis(set_name='A', limit=50):
+    """Aggregate anonymous attempt_events per MCQ and flag suspicious items (n >= 20)."""
+    set_name = (set_name or 'A').upper()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT m.id, m.chapter_code, m.question_text, m.correct_option, m.option_a, m.option_b, m.option_c, m.option_d,
+                   ae.selected_option, ae.is_correct
+            FROM attempt_events ae
+            JOIN mcqs m ON m.id = ae.question_id
+            WHERE m.set_name = ?
+        """, (set_name,))
+        grouped = {}
+        key_map = {'A': 0, 'B': 1, 'C': 2, 'D': 3}
+        for r in cursor.fetchall():
+            qid = r['id']
+            if qid not in grouped:
+                c_idx = 0
+                for idx, opt_col in enumerate(('option_a', 'option_b', 'option_c', 'option_d')):
+                    if r[opt_col] == r['correct_option']:
+                        c_idx = idx
+                        break
+                grouped[qid] = {
+                    "id": qid,
+                    "chapter_code": r['chapter_code'],
+                    "question_text": (r['question_text'] or '')[:140],
+                    "correct_idx": c_idx,
+                    "events": [],
+                }
+            sel_raw = str(r['selected_option'] or '').strip().upper()
+            sel_idx = key_map.get(sel_raw)
+            grouped[qid]["events"].append({"selected_option": sel_idx, "is_correct": bool(r['is_correct'])})
+
+        results = []
+        for qid, g in grouped.items():
+            analysis = _domain_analyze_question_item(g["events"], g["correct_idx"])
+            if analysis["n"] >= 5:
+                results.append({
+                    "question_id": qid,
+                    "chapter_code": g["chapter_code"],
+                    "question_preview": g["question_text"],
+                    **analysis,
+                })
+        results.sort(key=lambda x: (not x["flagged"], -x["n"]))
+        return results[: int(limit or 50)]
+    finally:
+        conn.close()
+
 
 
