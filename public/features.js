@@ -169,7 +169,7 @@
           ? s.weak_chapters.map(w => `
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--ds-border)">
                 <span style="font-size:13px">${w.name} (${w.accuracy}%)</span>
-                <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px;padding:0 10px" onclick="app.startChapterPractice('${w.code}')">Drill</button>
+                <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px;padding:0 10px" onclick="app.showTab('practice'); app.startPracticeSession('chapter', 10, '${w.code}')">Drill</button>
               </div>`).join('')
           : '<div class="ui-empty" style="padding:12px">No weak chapters yet — keep practicing!</div>';
 
@@ -177,7 +177,7 @@
           ? `<button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.resumePracticeSession()">Resume Practice (Q${(s.resume_practice.current_index||0)+1})</button>`
           : s.resume_mock
             ? `<button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.resumeMockSession()">Resume Active Mock</button>`
-            : `<button type="button" class="ui-btn ui-btn--primary" onclick="app.startPractice('mixed', 10)">Quick 10Q Drill</button>`;
+            : `<button type="button" class="ui-btn ui-btn--primary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 10)">Quick 10Q Drill</button>`;
 
         const showAch = (s.preferences?.prefs?.achievements !== false);
         const achHtml = showAch ? `
@@ -219,9 +219,9 @@
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.startPractice('mixed', 10)">Start 10 Qs</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.startPractice('mixed', 25)">Start 25 Qs</button>
-            <button type="button" class="ui-btn ui-btn--primary" onclick="app.startFullMock()">Full Mock</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 10)">Start 10 Qs</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 25)">Start 25 Qs</button>
+            <button type="button" class="ui-btn ui-btn--primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Full Mock</button>
             <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openSettingsModal()">⚙ Settings</button>
             <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openShortcutsModal()">? Shortcuts</button>
           </div>
@@ -384,7 +384,8 @@
       const d = await res.json();
       if (d.success && d.data && window.app) {
         window.app.showToast('Resuming saved practice session...', 'info');
-        window.app.startPractice(d.data.mode || 'mixed', (d.data.question_ids || []).length || 10);
+        window.app.showTab('practice');
+        window.app.startPracticeSession(d.data.mode || 'mixed', (d.data.question_ids || []).length || 10);
       }
     },
 
