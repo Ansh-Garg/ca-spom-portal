@@ -1,0 +1,139 @@
+"""Fast unit & property-style tests for pure domain logic (no DB/network required)."""
+import random
+import string
+import unittest
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from app.domain.mastery import compute_mastery, next_review_due
+from app.domain.handles import validate_handle
+from app.domain.readiness import compute_readiness_estimate, compute_recommended_daily
+from app.domain.scoring import score_mock_responses
+from app.domain.memory import compute_retrievability, update_memory_state, simulate_memory_vs_fixed
+from app.domain.diagnosis import diagnose_weak_cause, rank_needle_movers
+from app.domain.item_analysis import analyze_question_item
+
+
+class TestDomainUnit(unittest.TestCase):
+    def test_mastery_rules(self):
+        self.assertEqual(compute_mastery(0, "incorrect", "Sure"), "needs_practice")
+        self.assertEqual(compute_mastery(3, "incorrect", "Sure"), "needs_practice")
+        self.assertEqual(compute_mastery(3, "correct", "Guess"), "needs_practice")
+        self.assertEqual(compute_mastery(2, "correct", "Sure"), "learning")
+        self.assertEqual(compute_mastery(3, "correct", "Sure"), "mastered")
+        self.assertEqual(compute_mastery(5, "correct", None), "mastered")
+
+    def test_spaced_repetition_intervals(self):
+        from datetime import datetime
+        base = datetime(2026, 12, 1, 0, 0, 0)
+        self.assertEqual(next_review_due(1, False, "Sure", now=base), "2026-12-02 00:00:00")
+        self.assertEqual(next_review_due(3, True, "Guess", now=base), "2026-12-02 00:00:00")
+        self.assertEqual(next_review_due(1, True, "Sure", now=base), "2026-12-02 00:00:00")
+        self.assertEqual(next_review_due(2, True, "Sure", now=base), "2026-12-04 00:00:00")
+        self.assertEqual(next_review_due(3, True, "Sure", now=base), "2026-12-08 00:00:00")
+        self.assertEqual(next_review_due(4, True, "Sure", now=base), "2026-12-22 00:00:00")
+
+    def test_handle_validation_and_property_fuzz(self):
+        self.assertFalse(validate_handle("ab")[0])
+        self.assertFalse(validate_handle("adm1n")[0])
+        self.assertFalse(validate_handle("guest12345")[0])
+        self.assertFalse(validate_handle(".bad")[0])
+        self.assertTrue(validate_handle("@ansh_ca")[0])
+        # Property-based fuzzing (200 random handles)
+        rng = random.Random(42)
+        for _ in range(200):
+            length = rng.randint(1, 30)
+            s = "".join(rng.choice(string.ascii_lowercase + string.digits + "._-@! ") for _ in range(length))
+            ok, msg = validate_handle(s)
+            self.assertIsInstance(ok, bool)
+            self.assertIsInstance(msg, str)
+
+    def test_readiness_and_study_plan(self):
+        r0 = compute_readiness_estimate(9, 9, 200)
+        self.assertFalse(r0["sufficient_data"])
+        self.assertEqual(r0["label"], "Not enough data yet")
+        r1 = compute_readiness_estimate(20, 16, 200)
+        self.assertTrue(r1["sufficient_data"])
+        self.assertTrue(5.0 <= r1["probability_pct"] <= 99.0)
+        self.assertEqual(compute_recommended_daily(100, 20, 10), 12)
+        self.assertEqual(compute_recommended_daily(100, 20, None, fallback_goal=25), 25)
+
+    def test_scoring_property_bounds(self):
+        rng = random.Random(99)
+        for _ in range(50):
+            items = [
+                {"marks": rng.choice([1, 2]), "is_attempted": rng.choice([True, False]), "is_correct": rng.choice([True, False])}
+                for _ in range(rng.randint(1, 50))
+            ]
+            res = score_mock_responses(items)
+            self.assertTrue(0.0 <= res["score"] <= res["max_marks"])
+            self.assertTrue(0.0 <= res["percentage"] <= 100.0)
+            self.assertEqual(res["attempted"] + res["unattempted"], res["total_questions"])
+
+    def test_memory_model_properties_and_simulator(self):
+        from datetime import datetime
+        self.assertAlmostEqual(compute_retrievability(5.0, 5.0), 0.9, places=3)
+        self.assertEqual(compute_retrievability(5.0, 0.0), 1.0)
+        base = datetime(2026, 12, 1, 0, 0, 0)
+        sure_res = update_memory_state(2.0, 0.5, True, "Sure", 30.0, 60.0, 2.0, now=base)
+        unsure_res = update_memory_state(2.0, 0.5, True, "Unsure", 30.0, 60.0, 2.0, now=base)
+        guess_res = update_memory_state(2.0, 0.5, True, "Guess", 30.0, 60.0, 2.0, now=base)
+        wrong_res = update_memory_state(2.0, 0.5, False, "Sure", 30.0, 60.0, 2.0, now=base)
+        self.assertGreater(sure_res["stability"], unsure_res["stability"])
+        self.assertEqual(guess_res["interval_days"], 1)
+        self.assertEqual(wrong_res["interval_days"], 1)
+        self.assertLess(wrong_res["stability"], 2.0)
+
+        rng = random.Random(123)
+        for _ in range(100):
+            s = rng.uniform(0.1, 200.0)
+            d = rng.uniform(0.0, 1.0)
+            out = update_memory_state(
+                s, d, rng.choice([True, False]),
+                rng.choice(["Sure", "Unsure", "Guess", None]),
+                rng.uniform(1.0, 300.0), 60.0, rng.uniform(0.0, 30.0), now=base
+            )
+            self.assertTrue(0.5 <= out["stability"] <= 180.0)
+            self.assertTrue(0.1 <= out["difficulty"] <= 1.0)
+            self.assertTrue(1 <= out["interval_days"] <= 180)
+
+        sim = simulate_memory_vs_fixed(num_questions=60, horizon_days=45, seed=42)
+        self.assertTrue(sim["adaptive_beats_fixed"], f"Simulator failed: {sim}")
+
+    def test_diagnosis_and_needle_movers(self):
+        careless = diagnose_weak_cause([
+            {"is_correct": False, "confidence": "Sure", "time_taken_sec": 20},
+            {"is_correct": False, "confidence": "Sure", "time_taken_sec": 25},
+            {"is_correct": True, "confidence": "Sure", "time_taken_sec": 30},
+        ])
+        self.assertEqual(careless["cause"], "careless")
+
+        time_p = diagnose_weak_cause([
+            {"is_correct": False, "confidence": "Unsure", "time_taken_sec": 110},
+            {"is_correct": False, "confidence": "Unsure", "time_taken_sec": 95},
+        ])
+        self.assertEqual(time_p["cause"], "time_pressure")
+
+        movers = rank_needle_movers([
+            {"chapter": "Ch1", "total_questions": 30, "attempted": 10, "correct": 3, "due_count": 5, "weight": 20},
+            {"chapter": "Ch2", "total_questions": 20, "attempted": 20, "correct": 19, "due_count": 0, "weight": 10},
+            {"chapter": "Ch3", "total_questions": 25, "attempted": 5, "correct": 2, "due_count": 2, "weight": 15},
+        ], limit=2)
+        self.assertEqual(len(movers), 2)
+        self.assertEqual(movers[0]["chapter"], "Ch1")
+
+    def test_item_analysis_sample_guard(self):
+        small = analyze_question_item([{"selected_option": 1, "is_correct": False}] * 19, 0)
+        self.assertFalse(small["sufficient_data"])
+        self.assertFalse(small["flagged"])
+
+        events = [{"selected_option": 1, "is_correct": False}] * 15 + [{"selected_option": 0, "is_correct": True}] * 5
+        flagged = analyze_question_item(events, 0)
+        self.assertTrue(flagged["sufficient_data"])
+        self.assertTrue(flagged["flagged"])
+        self.assertTrue(len(flagged["reasons"]) >= 1)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,12 @@
+# PrepLedger — Engineering Assumptions & Decisions (`docs/ASSUMPTIONS.md`)
+
+1. **Git Branching & Commits:** `git` CLI is not installed in the Windows PowerShell `PATH` on this machine. Changes are verified in the workspace; branch creation and commits are listed as a manual step in the Final Report.
+2. **Playwright Browsers:** `chromium` is installed and verified across all viewports (`360x640`, `390x844`, `412x915`, `844x390` landscape, `768x1024`, `1280x800`). `webkit` binary is not installed locally; noted in Final Report.
+3. **Mastered Definition:** A question in `question_state` is `'mastered'` iff `correct_streak >= 3` AND `last_confidence != 'Guess'`. A correct `'Guess'` sets `mastery = 'needs_practice'` and keeps the due interval short (1 day).
+4. **Auto-Hide Threshold for Reported Questions:** A question is automatically moved to `visibility = 'under_review'` after `3` independent user reports (`COUNT(DISTINCT user_id) >= 3` in `question_reports` with `status = 'open'`).
+5. **Readiness Minimum Sample:** Readiness / passing probability shows `"Not enough data yet"` when a user has `< 10` total recorded attempts in `question_state` for that set, and is explicitly labeled an **estimate** with a method tooltip.
+6. **Guest Accounts:** Passwordless guest logins are rejected across devices; guest sign-up requires a password (min 8 chars).
+7. **Faculty Names, ICAI/Recall Content & Marking Rule (Owner Confirmed 2026-12-04):** Owner confirmed permission to name faculties (`CA Harsh Gupta`, `CA Shubham Singhal`, `CA Sankalp Kanstiya`) and reference ICAI BoS weightages & TCS iON exam recalls. Standard marking rule (`0 Negative Marking • 50% Passing Standard`) is kept with `(Verified 2026-12-04)` and a reminder to check current ICAI announcements.
+8. **Admin / Studio Visibility:** Studio, Admin, and bulk upload are hidden from non-admins in the UI and enforced with `403 Forbidden` on the server.
+9. **Lighthouse / Local CI:** Lighthouse CLI (`npx lighthouse`) is unavailable locally because `node`/`npm` are not installed; Core Web Vitals & Lighthouse CI budget are configured in `.github/workflows/ci.yml` and local API p50/p95 + bundle sizes are measured directly in `docs/PERFORMANCE_REPORT.md`.
+10. **Adaptive Memory Model Efficiency Criterion:** In `simulate_memory_vs_fixed()`, the adaptive FSRS-style model beats fixed `(1,3,7,21)`-day intervals by achieving higher retention per review while maintaining `>= 90%` mean retention across the horizon.

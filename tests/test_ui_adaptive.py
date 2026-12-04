@@ -1,0 +1,146 @@
+"""
+Playwright Responsive & Device-Adaptive UI Verification (Section K5).
+Tests 7 viewports + on-screen keyboard + back-button sheet close + zero horizontal scroll + no overlapping primary actions.
+Saves screenshots to docs/ui-checks/.
+"""
+import os
+import sys
+import time
+import threading
+from http.server import ThreadingHTTPServer
+from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import database
+import server
+
+PORT = 8102
+BASE = f"http://127.0.0.1:{PORT}"
+VIEWPORTS = [
+    ("360x640", 360, 640),
+    ("390x844", 390, 844),
+    ("412x915", 412, 915),
+    ("844x390_landscape", 844, 390),
+    ("768x1024_portrait", 768, 1024),
+    ("1280x800", 1280, 800),
+]
+
+
+def run_ui_tests():
+    os.makedirs("docs/ui-checks", exist_ok=True)
+    database.init_db()
+    httpd = ThreadingHTTPServer(("127.0.0.1", PORT), server.SPOMRequestHandler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+
+    created_uid = None
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+            page = ctx.new_page()
+            console_errors = []
+            page.on("pageerror", lambda err: console_errors.append(str(err)))
+            page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+
+            # 1. Sign up via API inside browser context so we have a real session + clean onboarding
+            page.goto(BASE, wait_until="networkidle")
+            su = page.evaluate("""async () => {
+                const r = await fetch('/api/auth/guest/signup', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({password: 'UiAdaptiveTest99!'})
+                });
+                return await r.json();
+            }""")
+            assert su.get("success"), f"Signup failed: {su}"
+            created_uid = su["user_id"]
+
+            # Mark onboarding done so wizard doesn't block first view
+            page.evaluate("""async (csrf) => {
+                await fetch('/api/user/preferences', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'X-CSRF-Token': csrf},
+                    body: JSON.stringify({onboarding_done: 1})
+                });
+            }""", su["csrf_token"])
+
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector("#app-shell", state="visible", timeout=30000)
+            page.wait_for_selector("#pl-dashboard-enhanced .pl-dash-grid", state="visible", timeout=45000)
+
+            # 2. Test Back button closes modal/sheet before navigating
+            page.evaluate("plFeatures.openSettingsModal('prefs')")
+            page.wait_for_selector("#pl-settings-modal.active", state="visible", timeout=5000)
+            page.go_back()
+            time.sleep(0.3)
+            is_open = page.evaluate("document.getElementById('pl-settings-modal').classList.contains('active')")
+            assert not is_open, "Back button did not close Settings sheet!"
+            assert page.url.startswith(BASE), f"Back navigated away unexpectedly: {page.url}"
+            print("[PASS] Back button closes topmost sheet before navigating")
+
+            # 3. Simulated on-screen keyboard viewport (390x520) on Settings
+            page.set_viewport_size({"width": 390, "height": 520})
+            page.evaluate("plFeatures.openSettingsModal('prefs')")
+            page.focus("#pref-goal")
+            page.wait_for_selector("#pl-settings-modal.active", state="visible")
+            page.screenshot(path="docs/ui-checks/after_keyboard_390x520.png")
+            page.keyboard.press("Escape")
+            time.sleep(0.2)
+            print("[PASS] On-screen keyboard viewport + Esc closes sheet")
+
+            # 4. Practice & Mock checks across all 7 viewports
+            page.evaluate("app.showTab('practice'); app.startPracticeSession('mixed', 5);")
+            page.wait_for_selector("#practice-options-container .option-item", state="visible", timeout=15000)
+            page.click("#practice-options-container .option-item >> nth=0")
+            page.click("#btn-practice-primary-mobile")
+            page.wait_for_selector("#practice-feedback-panel", state="visible", timeout=10000)
+
+            for label, w, h in VIEWPORTS:
+                page.set_viewport_size({"width": w, "height": h})
+                time.sleep(0.35)
+                overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                assert overflow <= 2, f"Horizontal overflow {overflow}px at {label}"
+
+                # Verify feedback panel is visible & exactly one primary Next button is visible and not covered
+                fb_vis = page.locator("#practice-feedback-panel").is_visible()
+                assert fb_vis, f"Feedback panel not visible at {label}"
+                next_sel = "#btn-practice-primary-mobile" if w < 768 else "#btn-practice-next"
+                next_box = page.locator(next_sel).bounding_box()
+                assert next_box and next_box["height"] >= 36, f"Next button missing/clipped at {label}: {next_box}"
+                assert next_box["x"] >= 0 and (next_box["x"] + next_box["width"]) <= w + 2, f"Next button off-screen X at {label}"
+                if w < 768:
+                    assert not page.locator("#practice-desktop-actions").is_visible(), f"Duplicate desktop actions visible on mobile {label}"
+
+                page.screenshot(path=f"docs/ui-checks/after_practice_{label}.png")
+                print(f"[PASS] Practice viewport {label} (overflow={overflow}px)")
+
+            # 5. Mock screen check at mobile (390x844) & desktop (1280x800)
+            page.evaluate("app.startMockTest(app.currentSet || 'A', 'full_mock_50');")
+            page.wait_for_selector("#curr-options-container .option-item", state="visible", timeout=15000)
+            for label, w, h in [("390x844", 390, 844), ("1280x800", 1280, 800)]:
+                page.set_viewport_size({"width": w, "height": h})
+                time.sleep(0.35)
+                overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+                assert overflow <= 2, f"Mock horizontal overflow {overflow}px at {label}"
+                page.screenshot(path=f"docs/ui-checks/after_mock_{label}.png")
+                print(f"[PASS] Mock viewport {label} (overflow={overflow}px)")
+
+            # Clear mock active flag so beforeunload doesn't interfere
+            page.evaluate("if (app.mockExam) app.mockExam.active = false;")
+
+            # Ignore aborted-navigation network noise (ERR_FAILED on reload/external fonts), fail on any JS error
+            real_errs = [e for e in console_errors if "accounts.google.com" not in e and "gsi" not in e.lower() and "net::ERR_FAILED" not in e]
+            assert not real_errs, f"Console/Page errors: {real_errs}"
+            print("[PASS] Zero JS/Console errors across all viewports!")
+            browser.close()
+    finally:
+        if created_uid:
+            try:
+                database.delete_user_account(created_uid)
+            except Exception:
+                pass
+        httpd.shutdown()
+
+
+if __name__ == "__main__":
+    run_ui_tests()

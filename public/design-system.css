@@ -215,3 +215,53 @@ body[data-font="xl"] { font-size: 19px; }
   border-radius: var(--rad-md); padding: 10px 12px; box-shadow: var(--sh-lg); font-size: var(--fs-xs);
 }
 .ui-tooltip-pop.open { display: block; }
+
+/* High-Contrast Theme (WCAG AAA) */
+[data-theme="high-contrast"] {
+  --ds-bg: #000000;
+  --ds-surface: #0a0a0a;
+  --ds-surface-2: #171717;
+  --ds-text: #ffffff;
+  --ds-text-muted: #e5e7eb;
+  --ds-border: #ffffff;
+  --ds-primary: #ffd60a;
+  --ds-primary-hover: #fde047;
+  --ds-primary-fg: #000000;
+  --ds-success: #4ade80;
+  --ds-success-bg: #052e16;
+  --ds-danger: #f87171;
+  --ds-danger-bg: #450a0a;
+  --ds-warning: #facc15;
+  --ds-warning-bg: #422006;
+  --ds-focus: #ffd60a;
+}
+
+/* Flagship Today Plan & Command Palette */
+.pl-today-card {
+  border-left: 4px solid var(--ds-primary);
+}
+.pl-cmdk-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--rad-md);
+  padding: 10px 12px;
+  min-height: 44px;
+  color: var(--ds-text);
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.pl-cmdk-item:hover, .pl-cmdk-item:focus-visible {
+  background: var(--ds-surface-2);
+  border-color: var(--ds-primary);
+}
+
+@media print {
+  header, nav, .pl-mobile-bar, .ui-btn, .ui-modal-backdrop { display: none !important; }
+  body { background: #fff !important; color: #000 !important; }
+  .pl-print-sheet { display: block !important; }
+}
