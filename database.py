@@ -2728,44 +2728,54 @@ def upsert_google_user(google_sub, email="", name="", picture="", email_verified
     clean_sub = ''.join(c for c in str(google_sub) if c.isalnum() or c in '-_')[:58]
     user_id = f"g_{clean_sub}"
     conn = get_db_connection()
-    cursor = conn.cursor()
+    try:
+        cursor = conn.cursor()
+        # Check if this Google sub is already linked to an existing account (e.g., upgraded guest)
+        cursor.execute("SELECT user_id FROM identities WHERE provider = 'google' AND provider_subject = ?", (clean_sub,))
+        id_row = cursor.fetchone()
+        if id_row and id_row['user_id']:
+            user_id = id_row['user_id']
 
-    cursor.execute("SELECT user_id, handle, handle_lower, role FROM users WHERE user_id = ?", (user_id,))
-    existing = cursor.fetchone()
-    email_role = _role_for_google_email(email, email_verified)
-    is_internal_flag = 1 if email_role in ("owner", "admin") else 0
+        cursor.execute("SELECT user_id, handle, handle_lower, role FROM users WHERE user_id = ?", (user_id,))
+        existing = cursor.fetchone()
+        email_role = _role_for_google_email(email, email_verified)
+        is_internal_flag = 1 if email_role in ("owner", "admin") else 0
 
-    if existing:
-        ex_role = (existing['role'] or 'user').lower()
-        new_role = email_role if email_role in ("owner", "admin") else ex_role
+        if existing:
+            ex_role = (existing['role'] or 'user').lower()
+            new_role = email_role if email_role in ("owner", "admin") else ex_role
+            cursor.execute("""
+            UPDATE users
+            SET auth_type = CASE WHEN password_hash IS NOT NULL THEN 'both' ELSE 'google' END,
+                email = ?, email_verified = ?, name = ?, display_name = COALESCE(display_name, ?),
+                picture = ?, avatar_url = ?, role = ?, is_internal = CASE WHEN ? = 1 THEN 1 ELSE COALESCE(is_internal, 0) END,
+                last_login_at = CURRENT_TIMESTAMP
+            WHERE user_id = ?
+            """, (email, 1 if email_verified else 0, name, name, picture, picture, new_role, is_internal_flag, user_id))
+        else:
+            cursor.execute("""
+            INSERT INTO users (user_id, auth_type, google_sub, email, email_verified, name, display_name, picture, avatar_url, role, is_internal, last_login_at)
+            VALUES (?, 'google', ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            """, (user_id, clean_sub, email, 1 if email_verified else 0, name, name, picture, picture, email_role, is_internal_flag))
+
         cursor.execute("""
-        UPDATE users
-        SET auth_type = CASE WHEN password_hash IS NOT NULL THEN 'both' ELSE 'google' END,
-            email = ?, email_verified = ?, name = ?, display_name = COALESCE(display_name, ?),
-            picture = ?, avatar_url = ?, role = ?, is_internal = CASE WHEN ? = 1 THEN 1 ELSE COALESCE(is_internal, 0) END,
-            last_login_at = CURRENT_TIMESTAMP
-        WHERE user_id = ?
-        """, (email, 1 if email_verified else 0, name, name, picture, picture, new_role, is_internal_flag, user_id))
-    else:
-        cursor.execute("""
-        INSERT INTO users (user_id, auth_type, google_sub, email, email_verified, name, display_name, picture, avatar_url, role, is_internal, last_login_at)
-        VALUES (?, 'google', ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        """, (user_id, clean_sub, email, 1 if email_verified else 0, name, name, picture, picture, email_role, is_internal_flag))
+            INSERT INTO identities (user_id, provider, provider_subject, email, email_verified, is_primary, last_used_at)
+            VALUES (?, 'google', ?, ?, ?, 1, CURRENT_TIMESTAMP)
+            ON CONFLICT (provider, provider_subject) DO UPDATE SET
+                email = excluded.email,
+                email_verified = excluded.email_verified,
+                last_used_at = CURRENT_TIMESTAMP
+        """, (user_id, clean_sub, email, 1 if email_verified else 0))
 
-    cursor.execute("""
-        INSERT INTO identities (user_id, provider, provider_subject, email, email_verified, is_primary, last_used_at)
-        VALUES (?, 'google', ?, ?, ?, 1, CURRENT_TIMESTAMP)
-        ON CONFLICT (provider, provider_subject) DO UPDATE SET
-            email = excluded.email,
-            email_verified = excluded.email_verified,
-            last_used_at = CURRENT_TIMESTAMP
-    """, (user_id, clean_sub, email, 1 if email_verified else 0))
-
-    conn.commit()
-    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
-    row = cursor.fetchone()
-    suggested = generate_unique_username(name=name, email=email, conn=conn) if not (row and row['handle']) else None
-    conn.close()
+        conn.commit()
+        cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+        row = cursor.fetchone()
+        suggested = generate_unique_username(name=name, email=email, conn=conn) if not (row and row['handle']) else None
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
     prof = _format_user_row(row) if row else {
         "user_id": user_id, "auth_type": "google", "email": email, "name": name, "picture": picture, "has_password": False
@@ -5398,6 +5408,10 @@ def check_server_drill_answer(user_id, session_id, mcq_id, selected_option_id, c
         confidence=confidence,
         time_spent_sec=time_spent_sec,
     )
+    why_by_oid = {
+        oid: m_dict.get(f"why_incorrect_{orig_k.lower()}", "")
+        for oid, orig_k in q_omap.items()
+    }
     return {
         "mcq_id": int(mcq_id),
         "set_name": set_name,
@@ -5405,7 +5419,10 @@ def check_server_drill_answer(user_id, session_id, mcq_id, selected_option_id, c
         "correct_option_id": correct_oid,
         "correct_text": correct_text,
         "explanation": m_dict.get('explanation', ''),
+        "section_ref": m_dict.get('section_ref', ''),
+        "exam_tip": m_dict.get('exam_tip', ''),
         "why_incorrect": m_dict.get(f"why_incorrect_{orig_sel.lower()}", "") if not is_correct else "",
+        "why_incorrect_by_id": why_by_oid,
         **rec,
     }, None
 

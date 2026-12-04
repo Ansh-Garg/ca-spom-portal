@@ -450,29 +450,35 @@ const app = {
     }
   },
 
-  renderAuthGoogleButton() {
+  renderAuthGoogleButton(retries = 0) {
     const btnBox = document.getElementById('auth-google-btn');
     const fbBox = document.getElementById('auth-google-fallback');
     if (!btnBox || !fbBox) return;
     const cfg = this.authConfig;
-    if (cfg && cfg.google_enabled && cfg.google_client_id && window.google?.accounts?.id) {
-      fbBox.style.display = 'none';
-      btnBox.style.display = 'flex';
-      btnBox.innerHTML = '';
-      window.google.accounts.id.initialize({
-        client_id: cfg.google_client_id,
-        callback: (resp) => this.handleGoogleCredentialResponse(resp)
-      });
-      window.google.accounts.id.renderButton(btnBox, {
-        theme: 'outline',
-        size: 'large',
-        width: 300,
-        text: 'continue_with'
-      });
-    } else {
-      btnBox.style.display = 'none';
-      fbBox.style.display = 'block';
+    if (cfg && cfg.google_enabled && cfg.google_client_id) {
+      if (window.google?.accounts?.id) {
+        fbBox.style.display = 'none';
+        btnBox.style.display = 'flex';
+        btnBox.innerHTML = '';
+        window.google.accounts.id.initialize({
+          client_id: cfg.google_client_id,
+          callback: (resp) => this.handleGoogleCredentialResponse(resp)
+        });
+        window.google.accounts.id.renderButton(btnBox, {
+          theme: 'outline',
+          size: 'large',
+          width: 300,
+          text: 'continue_with'
+        });
+        return;
+      }
+      if (retries < 24) {
+        setTimeout(() => this.renderAuthGoogleButton(retries + 1), 250);
+        return;
+      }
     }
+    btnBox.style.display = 'none';
+    fbBox.style.display = 'block';
   },
 
   regenerateSignupGuestId() {
@@ -872,31 +878,37 @@ const app = {
     } catch (e) {}
   },
 
-  renderGoogleSignInButton() {
+  renderGoogleSignInButton(retries = 0) {
     const container = document.getElementById('google-btn-container');
     const fallbackBox = document.getElementById('google-not-configured-box');
     if (!container || !fallbackBox) return;
 
     const cfg = this.authConfig;
-    if (cfg && cfg.google_enabled && cfg.google_client_id && window.google && window.google.accounts && window.google.accounts.id) {
-      fallbackBox.style.display = 'none';
-      container.style.display = 'flex';
-      container.innerHTML = '';
-      window.google.accounts.id.initialize({
-        client_id: cfg.google_client_id,
-        callback: (resp) => this.handleGoogleCredentialResponse(resp)
-      });
-      window.google.accounts.id.renderButton(container, {
-        theme: 'outline',
-        size: 'large',
-        width: 280,
-        text: 'signin_with',
-        shape: 'rectangular'
-      });
-    } else {
-      container.style.display = 'none';
-      fallbackBox.style.display = 'block';
+    if (cfg && cfg.google_enabled && cfg.google_client_id) {
+      if (window.google?.accounts?.id) {
+        fallbackBox.style.display = 'none';
+        container.style.display = 'flex';
+        container.innerHTML = '';
+        window.google.accounts.id.initialize({
+          client_id: cfg.google_client_id,
+          callback: (resp) => this.handleGoogleCredentialResponse(resp)
+        });
+        window.google.accounts.id.renderButton(container, {
+          theme: 'outline',
+          size: 'large',
+          width: 280,
+          text: 'signin_with',
+          shape: 'rectangular'
+        });
+        return;
+      }
+      if (retries < 24) {
+        setTimeout(() => this.renderGoogleSignInButton(retries + 1), 250);
+        return;
+      }
     }
+    container.style.display = 'none';
+    fallbackBox.style.display = 'block';
   },
 
   showGoogleSetupInfo() {
@@ -1372,6 +1384,9 @@ const app = {
     }
 
     this.activeTab = tabName;
+    document.body.classList.remove('modal-open');
+    document.body.style.overflow = '';
+    try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
 
     // Update Top & Mobile Bottom Navigation Buttons
     const navItems = ['home', 'handbook', 'practice', 'mistakes', 'studio'];
@@ -2763,7 +2778,10 @@ const app = {
       this.practiceState.currentIndex = 0;
       this.practiceState.selectedOption = null;
       this.practiceState.isAnswerChecked = false;
+      document.body.classList.remove('modal-open');
+      document.body.style.overflow = '';
       if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
+      try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
 
       document.getElementById('practice-selector-view').style.display = 'none';
       document.getElementById('practice-quiz-view').style.display = 'block';
@@ -2947,11 +2965,18 @@ const app = {
           const d = chkData.data;
           isCorrect = !!d.is_correct;
           q.explanation = d.explanation || q.explanation || '';
+          q.section_ref = d.section_ref || q.section_ref || '';
+          q.exam_tip = d.exam_tip || q.exam_tip || '';
           if (q.options && d.correct_option_id) {
             const cIdx = q.options.findIndex(o => o.id === d.correct_option_id);
             if (cIdx >= 0) correctKey = letters[cIdx];
           }
-          if (!isCorrect && d.why_incorrect) {
+          if (q.options && d.why_incorrect_by_id) {
+            q.options.forEach((opt, idx) => {
+              const l = letters[idx].toLowerCase();
+              q[`why_incorrect_${l}`] = d.why_incorrect_by_id[opt.id] || '';
+            });
+          } else if (!isCorrect && d.why_incorrect) {
             q[`why_incorrect_${this.practiceState.selectedOption.toLowerCase()}`] = d.why_incorrect;
           }
           this.setSaveStatus('saved', 'Saved ✓');
@@ -2997,6 +3022,7 @@ const app = {
     const whyBox = document.getElementById('practice-feedback-why');
 
     feedbackPanel.classList.remove('is-correct', 'is-wrong', 'sheet-tablet');
+    feedbackPanel.style.display = 'block';
     if (isCorrect) {
       resultPill.className = 'badge success';
       resultPill.textContent = '✓ Correct (+2 Marks)';
@@ -3012,7 +3038,7 @@ const app = {
     }
     const vw = window.innerWidth;
     if (whyBox) {
-      whyBox.style.display = vw < 768 ? 'none' : 'block';
+      whyBox.style.display = 'block';
     }
     if (vw >= 768 && vw <= 1023) {
       feedbackPanel.classList.add('sheet-tablet');

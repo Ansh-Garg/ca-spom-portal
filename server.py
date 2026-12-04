@@ -147,6 +147,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         # Phase 2 Security Headers
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Cross-Origin-Opener-Policy', 'same-origin-allow-popups')
         self.send_header('Referrer-Policy', 'strict-origin-when-cross-origin')
         self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
         self.send_header(
@@ -157,7 +158,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             "font-src 'self' https://fonts.gstatic.com; "
             "img-src 'self' data: https://*.googleusercontent.com; "
             "connect-src 'self' https://accounts.google.com https://oauth2.googleapis.com; "
-            "frame-src https://accounts.google.com/gsi/;"
+            "frame-src https://accounts.google.com/gsi/ https://accounts.google.com/;"
         )
         super().end_headers()
 
@@ -1670,6 +1671,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
                 self.send_json({"success": False, "error": "Google token verification failed or expired."}, status_code=401)
             except Exception as e:
+                traceback.print_exc()
                 self.send_json({"success": False, "error": f"Google verification error: {str(e)}"}, status_code=401)
             return
 

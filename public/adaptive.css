@@ -9,8 +9,6 @@ html, body {
 
 body.modal-open {
   overflow: hidden;
-  position: fixed;
-  width: 100%;
 }
 
 /* Minimum 44px tap targets on interactive controls */
