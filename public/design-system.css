@@ -1,6 +1,6 @@
-/* PrepLedger Design System Tokens & Reusable Components (Section A) */
+/* PrepLedger Design System Tokens & Reusable Components (Single Contract) */
 :root {
-  /* Color Tokens (Light - WCAG AA) */
+  /* Color Tokens (Light - WCAG AA >= 4.5:1) */
   --ds-bg: #f8fafc;
   --ds-surface: #ffffff;
   --ds-surface-2: #f1f5f9;
@@ -10,13 +10,39 @@
   --ds-primary: #1d4ed8;
   --ds-primary-hover: #1e40af;
   --ds-primary-fg: #ffffff;
+  --ds-primary-100: #dbeafe;
+  --ds-primary-200: #bfdbfe;
+  --ds-primary-300: #60a5fa;
+  --ds-primary-600: #1d4ed8;
   --ds-success: #15803d;
   --ds-success-bg: #dcfce7;
   --ds-danger: #b91c1c;
   --ds-danger-bg: #fee2e2;
-  --ds-warning: #b45309;
+  --ds-warning: #92400e;
   --ds-warning-bg: #fef3c7;
   --ds-focus: #2563eb;
+  --ds-focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.35);
+
+  /* Unified Legacy Aliases (ensures styles.css switches cleanly with data-theme) */
+  --bg-base: var(--ds-bg);
+  --bg-surface: var(--ds-surface);
+  --bg-elevated: var(--ds-surface-2);
+  --bg-subtle: var(--ds-surface-2);
+  --bg-highlight: var(--ds-surface);
+  --text-main: var(--ds-text);
+  --text-secondary: var(--ds-text-muted);
+  --text-muted: var(--ds-text-muted);
+  --border-subtle: var(--ds-border);
+  --border-medium: var(--ds-border);
+  --primary: var(--ds-primary);
+  --primary-hover: var(--ds-primary-hover);
+  --primary-fg: var(--ds-primary-fg);
+  --success: var(--ds-success);
+  --success-bg: var(--ds-success-bg);
+  --danger: var(--ds-danger);
+  --danger-bg: var(--ds-danger-bg);
+  --warning: var(--ds-warning);
+  --warning-bg: var(--ds-warning-bg);
 
   /* Spacing Scale */
   --sp-1: 4px;
@@ -44,23 +70,52 @@
   --fs-xl: clamp(1.35rem, 1.2rem + 0.7vw, 1.75rem);
 }
 
+[data-theme="dark"],
+[data-theme="high-contrast"],
+[data-theme="light"] {
+  --bg-base: var(--ds-bg);
+  --bg-surface: var(--ds-surface);
+  --bg-elevated: var(--ds-surface-2);
+  --bg-subtle: var(--ds-surface-2);
+  --bg-highlight: var(--ds-surface);
+  --text-main: var(--ds-text);
+  --text-secondary: var(--ds-text-muted);
+  --text-muted: var(--ds-text-muted);
+  --border-subtle: var(--ds-border);
+  --border-medium: var(--ds-border);
+  --primary: var(--ds-primary);
+  --primary-hover: var(--ds-primary-hover);
+  --primary-fg: var(--ds-primary-fg);
+  --success: var(--ds-success);
+  --success-bg: var(--ds-success-bg);
+  --danger: var(--ds-danger);
+  --danger-bg: var(--ds-danger-bg);
+  --warning: var(--ds-warning);
+  --warning-bg: var(--ds-warning-bg);
+}
+
 [data-theme="dark"] {
   --ds-bg: #0b1120;
   --ds-surface: #111827;
   --ds-surface-2: #1e293b;
   --ds-text: #f8fafc;
-  --ds-text-muted: #94a3b8;
+  --ds-text-muted: #cbd5e1;
   --ds-border: #334155;
-  --ds-primary: #3b82f6;
-  --ds-primary-hover: #60a5fa;
-  --ds-primary-fg: #0f172a;
+  --ds-primary: #60a5fa;
+  --ds-primary-hover: #93c5fd;
+  --ds-primary-fg: #0b1120;
+  --ds-primary-100: #1e3a8a;
+  --ds-primary-200: #1d4ed8;
+  --ds-primary-300: #3b82f6;
+  --ds-primary-600: #93c5fd;
   --ds-success: #4ade80;
   --ds-success-bg: #14532d;
-  --ds-danger: #f87171;
+  --ds-danger: #fca5a5;
   --ds-danger-bg: #7f1d1d;
-  --ds-warning: #fbbf24;
+  --ds-warning: #fcd34d;
   --ds-warning-bg: #78350f;
   --ds-focus: #60a5fa;
+  --ds-focus-ring: 0 0 0 3px rgba(96, 165, 250, 0.45);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -69,18 +124,23 @@
     --ds-surface: #111827;
     --ds-surface-2: #1e293b;
     --ds-text: #f8fafc;
-    --ds-text-muted: #94a3b8;
+    --ds-text-muted: #cbd5e1;
     --ds-border: #334155;
-    --ds-primary: #3b82f6;
-    --ds-primary-hover: #60a5fa;
-    --ds-primary-fg: #0f172a;
+    --ds-primary: #60a5fa;
+    --ds-primary-hover: #93c5fd;
+    --ds-primary-fg: #0b1120;
+    --ds-primary-100: #1e3a8a;
+    --ds-primary-200: #1d4ed8;
+    --ds-primary-300: #3b82f6;
+    --ds-primary-600: #93c5fd;
     --ds-success: #4ade80;
     --ds-success-bg: #14532d;
-    --ds-danger: #f87171;
+    --ds-danger: #fca5a5;
     --ds-danger-bg: #7f1d1d;
-    --ds-warning: #fbbf24;
+    --ds-warning: #fcd34d;
     --ds-warning-bg: #78350f;
     --ds-focus: #60a5fa;
+    --ds-focus-ring: 0 0 0 3px rgba(96, 165, 250, 0.45);
   }
 }
 

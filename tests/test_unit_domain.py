@@ -8,7 +8,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.domain.mastery import compute_mastery, next_review_due
 from app.domain.handles import validate_handle
-from app.domain.readiness import compute_readiness_estimate, compute_recommended_daily
+from app.domain.readiness import compute_readiness_estimate, compute_recommended_daily, compute_heatmap_mode
 from app.domain.scoring import score_mock_responses
 from app.domain.memory import compute_retrievability, update_memory_state, simulate_memory_vs_fixed
 from app.domain.diagnosis import diagnose_weak_cause, rank_needle_movers
@@ -60,6 +60,20 @@ class TestDomainUnit(unittest.TestCase):
         self.assertTrue(5.0 <= r1["probability_pct"] <= 99.0)
         self.assertEqual(compute_recommended_daily(100, 20, 10), 12)
         self.assertEqual(compute_recommended_daily(100, 20, None, fallback_goal=25), 25)
+
+    def test_heatmap_days_left_modes(self):
+        self.assertEqual(compute_heatmap_mode(None)["mode"], "onboarding")
+        self.assertEqual(compute_heatmap_mode(-3)["mode"], "passed")
+        self.assertEqual(compute_heatmap_mode(3)["mode"], "countdown")
+        self.assertFalse(compute_heatmap_mode(14)["show_heatmap"])
+        m30 = compute_heatmap_mode(30)
+        self.assertEqual(m30["mode"], "windowed")
+        self.assertEqual(m30["window_days"], 30)
+        self.assertEqual(m30["label"], "Last 30 days")
+        m120 = compute_heatmap_mode(120)
+        self.assertEqual(m120["mode"], "full")
+        self.assertEqual(m120["window_days"], 90)
+        self.assertEqual(m120["label"], "Last 90 days")
 
     def test_scoring_property_bounds(self):
         rng = random.Random(99)

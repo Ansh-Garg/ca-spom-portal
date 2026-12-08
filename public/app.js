@@ -81,6 +81,9 @@ const app = {
   // =========================================================================
 
   getUserId() {
+    if (this.isAuthenticated && this.userProfile && this.userProfile.user_id) {
+      return this.userProfile.user_id;
+    }
     let uid = null;
     try {
       uid = localStorage.getItem('spom_uid');
@@ -107,6 +110,11 @@ const app = {
     } catch (e) {}
 
     return uid;
+  },
+
+  clearGuestIdentity() {
+    try { localStorage.removeItem('spom_uid'); } catch (e) {}
+    try { document.cookie = 'spom_uid=; Path=/; Max-Age=0; SameSite=Lax'; } catch (e) {}
   },
 
   getCache(key) {
@@ -153,6 +161,7 @@ const app = {
   },
 
   async apiFetch(url, options = {}) {
+    const method = (options.method || 'GET').toUpperCase();
     const headers = Object.assign({}, options.headers || {});
     const csrf = this.getCsrfToken();
     if (csrf) {
@@ -164,6 +173,27 @@ const app = {
       options.body = JSON.stringify(options.body);
     }
 
+    if (method === 'GET' && !options.noCoalesce) {
+      this._inFlightGets = this._inFlightGets || new Map();
+      const existing = this._inFlightGets.get(url);
+      if (existing) {
+        const res = await existing;
+        return res.clone();
+      }
+      const reqPromise = fetch(url, { ...options, headers, credentials: 'same-origin' })
+        .finally(() => { this._inFlightGets.delete(url); });
+      this._inFlightGets.set(url, reqPromise);
+      const res = await reqPromise;
+      if (res.status === 401 && this.isAuthenticated && !url.startsWith('/api/auth/')) {
+        this.isAuthenticated = false;
+        this.clearGuestIdentity();
+        this.showLandingOrApp(false);
+        this.openAuthScreen('login');
+        this.showToast("Session expired. Please log in again.", 'warning');
+      }
+      return res.clone();
+    }
+
     const res = await fetch(url, {
       ...options,
       headers,
@@ -172,6 +202,7 @@ const app = {
 
     if (res.status === 401 && this.isAuthenticated && !url.startsWith('/api/auth/')) {
       this.isAuthenticated = false;
+      this.clearGuestIdentity();
       this.showLandingOrApp(false);
       this.openAuthScreen('login');
       this.showToast("Session expired. Please log in again.", 'warning');
@@ -306,11 +337,13 @@ const app = {
       if (me.success && me.authenticated && me.profile) {
         this.isAuthenticated = true;
         this.userProfile = me.profile;
+        this.entitlements = me.entitlements || {};
         this.csrfToken = me.csrf_token || '';
         this.setActiveUserId(me.user_id);
 
         if (me.profile.needs_handle) {
-          this.showLandingOrApp(false);
+          this.clearGuestIdentity();
+      this.showLandingOrApp(false);
           this.openAuthScreen('choose-id');
           return false;
         }
@@ -325,13 +358,15 @@ const app = {
       } else {
         this.isAuthenticated = false;
         this.userProfile = null;
-        this.showLandingOrApp(false);
+        this.clearGuestIdentity();
+      this.showLandingOrApp(false);
         this.loadLandingStats();
         this.handleInitialPublicRoute();
         return false;
       }
     } catch (e) {
       console.warn("Auth init error:", e);
+      this.clearGuestIdentity();
       this.showLandingOrApp(false);
       return false;
     } finally {
@@ -533,7 +568,7 @@ const app = {
     if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score++;
     if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score++;
     const pct = [0, 25, 50, 75, 100][score];
-    const colors = ['#dc3545', '#dc3545', '#f59e0b', '#10b981', '#059669'];
+    const colors = ['var(--ds-danger)', 'var(--ds-danger)', '#f59e0b', '#10b981', '#059669'];
     const labels = ['', 'Weak', 'Fair', 'Good', 'Strong'];
     fill.style.width = `${pct}%`;
     fill.style.background = colors[score];
@@ -665,7 +700,7 @@ const app = {
         const d = await res.json();
         if (statusEl) {
           statusEl.textContent = d.status === 'available' ? `✓ @${val.trim()} is available` : `✕ ${d.reason}`;
-          statusEl.style.color = d.status === 'available' ? 'var(--success)' : '#dc3545';
+          statusEl.style.color = d.status === 'available' ? 'var(--ds-success)' : 'var(--ds-danger)';
         }
         if (sugEl && d.suggestions && d.suggestions.length) {
           sugEl.innerHTML = d.suggestions.map(s => `<button type="button" class="handle-chip" onclick="document.getElementById('choose-id-input').value='${s}'; app.debouncedHandleCheck('${s}')">@${s}</button>`).join('');
@@ -691,7 +726,7 @@ const app = {
         this.showToast(`Handle @${d.user.handle} claimed!`, 'success');
       } else if (statusEl) {
         statusEl.textContent = `✕ ${d.error || 'Could not claim handle'}`;
-        statusEl.style.color = '#dc3545';
+        statusEl.style.color = 'var(--ds-danger)';
       }
     } catch (e) {}
   },
@@ -711,7 +746,7 @@ const app = {
       const d = await res.json();
       if (msgEl) {
         msgEl.textContent = d.message || d.error || 'Done';
-        msgEl.style.color = d.success ? 'var(--success)' : '#dc3545';
+        msgEl.style.color = d.success ? 'var(--ds-success)' : 'var(--ds-danger)';
         msgEl.style.display = 'block';
       }
       if (d.success) {
@@ -763,22 +798,17 @@ const app = {
   },
 
   async bootstrapAuthenticatedApp() {
+    this.clearGuestIdentity();
     this.updateWorkspaceUI();
     try {
-      await this.switchSet('A', false);
+      await this.switchSet(this.currentSet || 'A', false, true);
     } catch (e) {
       console.warn("switchSet error:", e);
     }
     this.flushSaveQueue();
-    await Promise.allSettled([
-      this.renderChapterSelectionGrid(),
-      this.fetchQuestionBankCoverage(),
-      this.fetchStats(),
-      this.fetchReadiness(),
-      this.fetchBookmarks(),
-      this.loadResearchLogs()
-    ]);
-    if (window.plFeatures) window.plFeatures.initAfterAuth();
+    if (window.plFeatures) {
+      await window.plFeatures.initAfterAuth();
+    }
   },
 
   _genClientEventId() {
@@ -999,6 +1029,7 @@ const app = {
       this.userProfile = null;
       this.csrfToken = '';
       this.closeWorkspaceModal();
+      this.clearGuestIdentity();
       this.showLandingOrApp(false);
       this.loadLandingStats();
       this.showToast("Logged out safely.", 'info');
@@ -1334,7 +1365,7 @@ const app = {
     }
   },
 
-  async switchSet(setName, showToastMessage = true) {
+  async switchSet(setName, showToastMessage = true, skipDashboardFetches = false) {
     if (this.isTestActive()) {
       this.showToast("Finish or exit this test to change set", 'warning');
       return;
@@ -1375,14 +1406,14 @@ const app = {
     }
 
     this.selectedChapters = [];
-    await this.fetchChapters(this.currentSet);
-    await this.fetchIntelligenceDashboard();
-    await this.fetchReadiness();
-    await this.fetchQuestionBankCoverage();
-    this.renderHomeChapters();
-    this.renderChapterSelectionGrid();
-    this.updateChapterDropdowns();
-    this.updateChapterDropdownForForm();
+    if (!skipDashboardFetches) {
+      await this.fetchChapters(this.currentSet);
+      if (window.plFeatures) await window.plFeatures.loadDashboardSummary();
+      this.renderHomeChapters();
+      this.renderChapterSelectionGrid();
+      this.updateChapterDropdowns();
+      this.updateChapterDropdownForForm();
+    }
 
     if (this.activeTab === 'handbook') {
       this.loadHandbookContent();
@@ -1560,7 +1591,7 @@ const app = {
         if (weakChaps.length > 0) {
           html += `
             <div style="background: var(--danger-bg); border: 1px solid rgba(158, 67, 67, 0.2); border-radius: var(--radius-md); padding: 0.85rem 1.25rem; margin-bottom: 0.85rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-              <span style="font-size: 0.86rem; color: var(--danger);">
+              <span style="font-size: 0.86rem; color: var(--ds-danger);">
                 <strong>Weak Chapters Target:</strong> ${weakChaps.map(c => `${c.chapter_code} (${c.mistake_count} errors)`).join(', ')}.
               </span>
               <button class="btn btn-secondary btn-sm" onclick="app.startPracticeSession('weak_area')">Drill Mistakes →</button>
@@ -1735,7 +1766,7 @@ const app = {
                     <div style="font-size: 0.84rem; color: var(--text-muted); line-height: 1.5;">${r.detail}</div>
                   </div>
                   <div style="text-align: right; min-width: 130px;">
-                    <span class="badge" style="font-weight: 700; color: var(--primary); background: var(--primary-light); font-size: 0.82rem; font-family: var(--font-mono);">${r.highlight}</span>
+                    <span class="badge" style="font-weight: 700; color: var(--ds-primary); background: var(--primary-light); font-size: 0.82rem; font-family: var(--font-mono);">${r.highlight}</span>
                     <div style="font-size: 0.72rem; color: var(--text-dim); margin-top: 0.25rem; text-transform: capitalize;">${r.type.replace('_', ' ')}</div>
                   </div>
                 </div>
@@ -1764,7 +1795,7 @@ const app = {
                       <span class="badge primary">${r.chapter_code}</span>
                       <h4 style="margin: 0; font-size: 0.98rem; font-family: var(--font-serif);">${r.title}</h4>
                     </div>
-                    <span class="badge" style="font-family: var(--font-mono); font-weight: 700; color: var(--primary); background: var(--primary-light);">${r.highlight}</span>
+                    <span class="badge" style="font-family: var(--font-mono); font-weight: 700; color: var(--ds-primary); background: var(--primary-light);">${r.highlight}</span>
                   </div>
                   <p style="margin: 0; font-size: 0.88rem; color: var(--text-muted); line-height: 1.6;">${r.detail}</p>
                 </div>
@@ -1940,7 +1971,7 @@ const app = {
       container.innerHTML = renderedHtml || `<div class="card" style="text-align: center; color: var(--text-muted); padding: 2rem;">No data entries found for this category.</div>`;
     } catch (err) {
       console.error("Error loading handbook content:", err);
-      container.innerHTML = `<div class="card" style="text-align: center; color: var(--danger); padding: 2rem;">Failed to load handbook content.</div>`;
+      container.innerHTML = `<div class="card" style="text-align: center; color: var(--ds-danger); padding: 2rem;">Failed to load handbook content.</div>`;
     }
   },
 
@@ -1974,7 +2005,7 @@ const app = {
       this.renderFlashcardViewer();
     } catch (err) {
       console.error("Error loading flashcards:", err);
-      container.innerHTML = `<div class="card" style="text-align: center; color: var(--danger); padding: 2rem;">Error loading flashcards. Please try again.</div>`;
+      container.innerHTML = `<div class="card" style="text-align: center; color: var(--ds-danger); padding: 2rem;">Error loading flashcards. Please try again.</div>`;
     }
   },
 
@@ -2015,7 +2046,7 @@ const app = {
 
         <!-- Linear Progress Bar -->
         <div style="background: var(--bg-elevated); height: 6px; border-radius: 3px; overflow: hidden; margin-bottom: 1.5rem; border: 1px solid var(--border-subtle);">
-          <div style="background: var(--primary); height: 100%; width: ${progressPercent}%; transition: width 0.3s ease;"></div>
+          <div style="background: var(--ds-primary); height: 100%; width: ${progressPercent}%; transition: width 0.3s ease;"></div>
         </div>
 
         <!-- 3D Interactive Flashcard Scene -->
@@ -2291,7 +2322,7 @@ const app = {
       }).join('');
     } catch (err) {
       console.error(err);
-      container.innerHTML = `<div class="card" style="text-align: center; color: var(--danger); padding: 2rem;">Failed to load priority matrix.</div>`;
+      container.innerHTML = `<div class="card" style="text-align: center; color: var(--ds-danger); padding: 2rem;">Failed to load priority matrix.</div>`;
     }
   },
 
@@ -2676,13 +2707,13 @@ const app = {
           </div>
           <div style="text-align: center; font-weight: 600;">${tot}</div>
           <div style="text-align: center; color: var(--text-muted);">${nev}</div>
-          <div style="text-align: center; color: var(--danger); font-weight: 600;">${wrg}</div>
-          <div style="text-align: center; color: var(--success); font-weight: 600;">${cor}</div>
+          <div style="text-align: center; color: var(--ds-danger); font-weight: 600;">${wrg}</div>
+          <div style="text-align: center; color: var(--ds-success); font-weight: 600;">${cor}</div>
           <div style="text-align: right;">
             <div style="display: flex; align-items: center; justify-content: flex-end; gap: 0.5rem;">
               <span style="font-size: 0.78rem; font-weight: 600;">${pct}%</span>
               <div style="width: 50px; height: 6px; background: var(--bg-subtle); border-radius: 999px; overflow: hidden;">
-                <div style="width: ${pct}%; height: 100%; background: ${pct >= 70 ? 'var(--success)' : pct >= 40 ? 'var(--accent-gold)' : 'var(--danger)'};"></div>
+                <div style="width: ${pct}%; height: 100%; background: ${pct >= 70 ? 'var(--ds-success)' : pct >= 40 ? 'var(--accent-gold)' : 'var(--ds-danger)'};"></div>
               </div>
             </div>
           </div>
@@ -3182,7 +3213,7 @@ const app = {
       if (scoreEl) scoreEl.textContent = `${score} / ${maxMarks} M`;
       if (pctEl) {
         pctEl.textContent = `${pct}%`;
-        pctEl.style.color = pct >= 50 ? 'var(--success)' : 'var(--danger)';
+        pctEl.style.color = pct >= 50 ? 'var(--ds-success)' : 'var(--ds-danger)';
       }
       if (ratioEl) ratioEl.textContent = `${correct} / ${total}`;
       if (timeEl) timeEl.textContent = `Time: ${mins}m ${secs}s`;
@@ -3334,10 +3365,10 @@ const app = {
 
           <div style="display: flex; gap: 0.75rem; font-size: 0.85rem; margin-bottom: 0.75rem; flex-wrap: wrap;">
             <div style="background: var(--danger-bg); padding: 0.35rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(158, 67, 67, 0.2);">
-              Your Last Pick: <strong style="color: var(--danger);">Option ${m.last_selected_option || 'N/A'}</strong>
+              Your Last Pick: <strong style="color: var(--ds-danger);">Option ${m.last_selected_option || 'N/A'}</strong>
             </div>
             <div style="background: var(--success-bg); padding: 0.35rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(59, 107, 80, 0.2);">
-              Correct Answer: <strong style="color: var(--success);">Option ${m.correct_option}</strong>
+              Correct Answer: <strong style="color: var(--ds-success);">Option ${m.correct_option}</strong>
             </div>
           </div>
 
@@ -3722,11 +3753,11 @@ const app = {
     if (summaryBox) {
       summaryBox.innerHTML = `
         <div style="display: flex; justify-content: space-between; font-size: 0.8rem; padding: 0.35rem 0;">
-          <span style="color: var(--success);">Answered:</span>
+          <span style="color: var(--ds-success);">Answered:</span>
           <strong>${counts.answered}</strong>
         </div>
         <div style="display: flex; justify-content: space-between; font-size: 0.8rem; padding: 0.35rem 0;">
-          <span style="color: var(--danger);">Not Answered:</span>
+          <span style="color: var(--ds-danger);">Not Answered:</span>
           <strong>${counts['not-answered']}</strong>
         </div>
         <div style="display: flex; justify-content: space-between; font-size: 0.8rem; padding: 0.35rem 0;">
@@ -4260,9 +4291,9 @@ const app = {
           <small style="color: var(--text-dim);">${q.topic || ''}</small>
         </td>
         <td><span class="badge">${q.source_tag || 'ICAI'}</span></td>
-        <td><strong style="color: var(--success); font-weight: 700;">Option ${q.correct_option}</strong></td>
+        <td><strong style="color: var(--ds-success); font-weight: 700;">Option ${q.correct_option}</strong></td>
         <td>
-          <button class="btn btn-secondary btn-sm" onclick="app.deleteMCQ(${q.id})" style="color: var(--danger);">Delete</button>
+          <button class="btn btn-secondary btn-sm" onclick="app.deleteMCQ(${q.id})" style="color: var(--ds-danger);">Delete</button>
         </td>
       </tr>
     `).join('');

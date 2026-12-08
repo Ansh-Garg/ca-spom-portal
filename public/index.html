@@ -2,6 +2,25 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('spom_theme') || 'system';
+        var resolved = saved;
+        if (saved === 'system') {
+          resolved = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', resolved);
+        if (window.matchMedia) {
+          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function (e) {
+            if ((localStorage.getItem('spom_theme') || 'system') === 'system') {
+              document.documentElement.setAttribute('data-theme', e.matches ? 'dark' : 'light');
+            }
+          });
+        }
+      } catch (e) {}
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
   <title>PrepLedger · CA Final SPOM practice and mocks</title>
   <meta name="description" content="PrepLedger: CA Final SPOM practice and mocks for Set A (Corporate & Economic Laws) and Set B (SCPM). Exam-style CBT simulator, Mistakes Book, and instant explanations.">
@@ -17,9 +36,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261204">
-  <link rel="stylesheet" href="design-system.css?v=20261204">
-  <link rel="stylesheet" href="adaptive.css?v=20261204">
+  <link rel="stylesheet" href="styles.css?v=20261208">
+  <link rel="stylesheet" href="design-system.css?v=20261208">
+  <link rel="stylesheet" href="adaptive.css?v=20261208">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>

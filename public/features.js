@@ -91,17 +91,7 @@
 
     async initAfterAuth() {
       if (!window.app || !window.app.isAuthenticated) return;
-      try {
-        const res = await window.app.apiFetch('/api/user/preferences');
-        const d = await res.json();
-        if (d.success && d.data) {
-          this.prefs = d.data;
-          this.applyPreferences(d.data);
-          if (!d.data.onboarding_done) {
-            this.openOnboardingWizard();
-          }
-        }
-      } catch (e) {}
+      await this.loadDashboardSummary();
 
       // Track guest session count for Google link nudge (7-day dismissal, never during practice/mock)
       const p = window.app.userProfile || {};
@@ -113,21 +103,34 @@
           this.showGoogleNudgeBanner();
         }
       }
-      this.loadDashboardSummary();
       this.renderAdminNavIfAllowed();
       this.setupMockTabSwitchGuard();
     },
 
+    can(featureKey) {
+      const ents = window.app?.entitlements || {};
+      if (!ents || Object.keys(ents).length === 0) return true;
+      return Boolean(ents[featureKey] && ents[featureKey].enabled);
+    },
+
     applyPreferences(p) {
       const theme = p.theme || 'system';
-      document.documentElement.setAttribute('data-theme', theme);
+      try { localStorage.setItem('spom_theme', theme); } catch (e) {}
+      const resolved = theme === 'system'
+        ? ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light')
+        : theme;
+      document.documentElement.setAttribute('data-theme', resolved);
+      if (window.app && typeof window.app.renderAuthGoogleButton === 'function') {
+        window.app.renderAuthGoogleButton();
+        window.app.renderGoogleSignInButton();
+      }
       const sub = p.prefs || {};
       document.body.setAttribute('data-density', sub.density || 'comfortable');
       document.body.setAttribute('data-font', sub.font_size || 'md');
     },
 
     renderAdminNavIfAllowed() {
-      const isAdmin = window.app?.userProfile?.role === 'admin';
+      const isAdmin = ['owner', 'admin'].includes((window.app?.userProfile?.role || '').toLowerCase());
       const btn = document.getElementById('nav-admin-btn');
       if (btn) btn.style.display = isAdmin ? 'inline-flex' : 'none';
       const studioBtn = document.getElementById('nav-studio');
@@ -173,15 +176,19 @@
       host.innerHTML = `<div class="pl-dash-grid">${'<div class="ui-card"><div class="ui-skeleton" style="height:90px"></div></div>'.repeat(4)}</div>`;
       try {
         const set = window.app.currentSet || 'A';
-        const [res, todayRes] = await Promise.all([
-          window.app.apiFetch(`/api/v1/dashboard?set=${set}`),
-          window.app.apiFetch(`/api/v1/today?set=${set}`).catch(() => null),
-        ]);
+        const res = await window.app.apiFetch(`/api/v1/dashboard?set=${set}`);
         const d = await res.json();
-        const todayData = todayRes ? await todayRes.json().catch(() => null) : null;
-        const tp = (todayData && todayData.success && todayData.data) ? todayData.data : null;
         if (!d.success || !d.data) return;
         const s = d.data;
+        const tp = s.today_plan || null;
+        if (s.preferences) {
+          this.prefs = s.preferences;
+          this.applyPreferences(s.preferences);
+          if (!s.preferences.onboarding_done && !this._onboardingShown) {
+            this._onboardingShown = true;
+            this.openOnboardingWizard();
+          }
+        }
         if (s.counts && document.getElementById('stat-total-q')) {
           document.getElementById('stat-total-q').textContent = s.counts.total_mcqs;
         }
@@ -190,18 +197,52 @@
         const ch = s.cohorts || {};
         let countdownText = 'Set exam date in Settings';
         if (sp.days_left !== null && sp.days_left !== undefined) {
-          countdownText = `${fmtIN(sp.days_left)} days left · ${fmtIN(sp.recommended_daily)} Qs/day`;
+          countdownText = sp.days_left < 0
+            ? 'Exam passed / set next attempt'
+            : `${fmtIN(sp.days_left)} days left · ${fmtIN(sp.recommended_daily)} Qs/day`;
         }
         const goalPct = Math.min(100, Math.round(((s.today_count || 0) / Math.max(1, s.daily_goal || 20)) * 100));
 
-        // Build 91-day heatmap cells
-        const heatCells = [];
-        const today = new Date();
-        for (let i = 90; i >= 0; i--) {
-          const dt = new Date(today.getTime() - i * 86400000).toISOString().slice(0, 10);
-          const cnt = s.heatmap?.[dt] || 0;
-          const lvl = cnt === 0 ? 0 : cnt < 5 ? 1 : cnt < 15 ? 2 : 3;
-          heatCells.push(`<div class="pl-heat-cell" data-lvl="${lvl}" title="${dt}: ${cnt} Qs"></div>`);
+        // Build clock-aware heatmap / countdown / onboarding card from server heatmap_view
+        const hv = s.heatmap_view || { mode: 'onboarding', window_days: 0, label: 'Set your exam date to track consistency', show_heatmap: false };
+        let heatmapCardHtml = '';
+        if (hv.mode === 'countdown') {
+          heatmapCardHtml = `
+            <div class="ui-card" id="pl-heatmap-card" data-heatmap-mode="countdown">
+              <div style="font-size:12px;color:var(--ds-text-muted)">Exam Countdown · Set ${set}</div>
+              <div style="font-size:24px;font-weight:800;margin:6px 0">${fmtIN(sp.days_left)} days left</div>
+              <p style="font-size:13px;color:var(--ds-text-muted);margin:0 0 10px">Final stretch — focus on full mocks and due reviews.</p>
+              <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.openMockPreTest('${set}', 'full_mock_50')">Start Mock</button>
+            </div>`;
+        } else if (hv.mode === 'passed') {
+          heatmapCardHtml = `
+            <div class="ui-card" id="pl-heatmap-card" data-heatmap-mode="passed">
+              <div style="font-size:12px;color:var(--ds-text-muted)">Study Consistency</div>
+              <div style="font-size:16px;font-weight:700;margin:6px 0">${hv.label}</div>
+              <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.openSettingsPage('prefs')">Update Exam Date</button>
+            </div>`;
+        } else if (!hv.show_heatmap) {
+          heatmapCardHtml = `
+            <div class="ui-card" id="pl-heatmap-card" data-heatmap-mode="onboarding">
+              <div style="font-size:12px;color:var(--ds-text-muted)">Study Consistency</div>
+              <div style="font-size:15px;font-weight:600;margin:6px 0">${hv.label}</div>
+              <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.openSettingsPage('prefs')">Set Exam Date</button>
+            </div>`;
+        } else {
+          const wDays = Math.max(1, Math.min(90, Number(hv.window_days || 90)));
+          const heatCells = [];
+          const today = new Date();
+          for (let i = wDays - 1; i >= 0; i--) {
+            const dt = new Date(today.getTime() - i * 86400000).toISOString().slice(0, 10);
+            const cnt = s.heatmap?.[dt] || 0;
+            const lvl = cnt === 0 ? 0 : cnt < 5 ? 1 : cnt < 15 ? 2 : 3;
+            heatCells.push(`<div class="pl-heat-cell" data-lvl="${lvl}" title="${dt}: ${cnt} Qs"></div>`);
+          }
+          heatmapCardHtml = `
+            <div class="ui-card" id="pl-heatmap-card" data-heatmap-mode="${hv.mode}">
+              <div style="font-size:12px;color:var(--ds-text-muted);margin-bottom:6px">Study Consistency · ${hv.label}</div>
+              <div class="pl-heatmap">${heatCells.join('')}</div>
+            </div>`;
         }
 
         const weakHtml = (s.weak_chapters || []).length
@@ -267,10 +308,7 @@
               <div class="ui-progress" style="margin:10px 0"><div class="ui-progress__fill" style="width:${goalPct}%"></div></div>
               <div style="display:flex;gap:8px;flex-wrap:wrap">${resumeHtml}</div>
             </div>
-            <div class="ui-card">
-              <div style="font-size:12px;color:var(--ds-text-muted);margin-bottom:6px">90-Day Study Heatmap</div>
-              <div class="pl-heatmap">${heatCells.join('')}</div>
-            </div>
+            ${heatmapCardHtml}
             <div class="ui-card">
               <div style="font-size:12px;color:var(--ds-text-muted);margin-bottom:6px">Weak Chapters (One-Click Drill)</div>
               ${weakHtml}

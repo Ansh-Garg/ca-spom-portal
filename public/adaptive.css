@@ -90,9 +90,9 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
   border-radius: 3px;
   background: var(--ds-surface-2);
 }
-.pl-heat-cell[data-lvl="1"] { background: #93c5fd; }
-.pl-heat-cell[data-lvl="2"] { background: #3b82f6; }
-.pl-heat-cell[data-lvl="3"] { background: #1d4ed8; }
+.pl-heat-cell[data-lvl="1"] { background: var(--ds-primary-100); }
+.pl-heat-cell[data-lvl="2"] { background: var(--ds-primary-300); }
+.pl-heat-cell[data-lvl="3"] { background: var(--ds-primary-600); }
 
 /* =========================================================
    MOBILE (< 768px): Bottom sheets, inline feedback, sticky bar

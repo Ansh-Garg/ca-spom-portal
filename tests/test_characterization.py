@@ -80,8 +80,43 @@ class TestCharacterizationAndBudgets(unittest.TestCase):
         st, hdrs, dash = self._req("GET", "/api/v1/dashboard?set=A", csrf=self.csrf)
         self.assertEqual(st, 200)
         self.assertIn("Server-Timing", hdrs)
-        for key in ("stats", "counts", "cohorts", "study_plan", "readiness_estimate"):
+        for key in ("stats", "counts", "cohorts", "study_plan", "readiness_estimate", "heatmap_view", "today_plan", "days_left"):
             self.assertIn(key, dash["data"])
+
+        # Phase 3: /api/v1/today days_left matches DB after setting exam_date
+        from datetime import datetime, timedelta
+        target_30 = (datetime.utcnow().date() + timedelta(days=30)).isoformat()
+        st_p, _, _ = self._req("POST", "/api/user/preferences", {"exam_date": target_30, "daily_goal": 20}, csrf=self.csrf)
+        self.assertEqual(st_p, 200)
+        st_t, _, today_res = self._req("GET", "/api/v1/today?set=A", csrf=self.csrf)
+        self.assertEqual(st_t, 200)
+        self.assertEqual(today_res["data"]["days_left"], 30)
+        self.assertEqual(today_res["data"]["heatmap_view"]["mode"], "windowed")
+
+        # Phase 7/8: can() server-side entitlement check (free plan allows core features)
+        self.assertTrue(database.can_user_access_feature(self.uid, "full_mocks_unlimited"))
+
+        # Phase 6: guest -> account merge idempotency
+        g_prof = database.create_guest_account(password="GuestMerge99!")
+        g_uid = g_prof["user_id"]
+        mcqs_a = database.get_mcqs(set_name="A", user_id=g_uid)
+        if mcqs_a:
+            database.record_practice_attempt_atomic(g_uid, mcqs_a[0]["id"], True, "Opt")
+        ok_m1 = database.migrate_guest_progress(g_uid, self.uid)
+        ok_m2 = database.migrate_guest_progress(g_uid, self.uid)
+        self.assertTrue(ok_m1)
+        if mcqs_a:
+            conn_chk = database.get_db_connection()
+            cnt_row = conn_chk.cursor().execute(
+                "SELECT COUNT(*) AS c FROM question_progress WHERE user_id = ? AND mcq_id = ?",
+                (self.uid, mcqs_a[0]["id"]),
+            ).fetchone()
+            conn_chk.close()
+            self.assertEqual(int(cnt_row["c"] if isinstance(cnt_row, dict) else cnt_row[0]), 1)
+        try:
+            database.delete_user_account(g_uid)
+        except Exception:
+            pass
 
     def test_query_budgets_no_n_plus_1(self):
         # Warm cache first, then check cached query counts in Server-Timing
