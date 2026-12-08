@@ -156,16 +156,19 @@ body.drawer-open-lock {
    TOP NAVIGATION: DESK BINDER & INDEX HEADER
    ========================================================================== */
 .navbar {
-  background: var(--bg-surface);
+  background: rgba(255, 255, 255, 0.86);
   border-bottom: 1px solid var(--border-subtle);
   position: sticky;
   top: 0;
   z-index: 1000;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
   width: 100%;
-  box-shadow: 0 1px 3px rgba(36, 33, 29, 0.03);
+  box-shadow: 0 1px 4px rgba(28, 25, 23, 0.04);
   transition: background-color var(--transition), border-color var(--transition);
+}
+[data-theme="dark"] .navbar {
+  background: rgba(28, 25, 23, 0.86);
 }
 
 .nav-wrapper {
@@ -306,8 +309,8 @@ body.drawer-open-lock {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  padding: 0.45rem 0.85rem;
-  border-radius: var(--radius-xs);
+  padding: 0.48rem 0.9rem;
+  border-radius: var(--rad-sm, 8px);
   font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
@@ -326,7 +329,7 @@ body.drawer-open-lock {
 .nav-item-btn.active {
   background: var(--bg-elevated);
   color: var(--text-main);
-  border-bottom: 2px solid var(--text-main);
+  box-shadow: inset 0 -2px 0 var(--accent-gold);
 }
 
 .nav-count-badge {
@@ -500,15 +503,16 @@ body.drawer-open-lock {
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--rad-lg, 16px);
   padding: 1.75rem;
-  box-shadow: var(--shadow-sm);
-  transition: var(--transition-fast);
+  box-shadow: var(--sh-sm);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease, border-color 0.18s ease;
   position: relative;
 }
 
 .card:hover {
   border-color: var(--border-medium);
+  box-shadow: var(--sh-md);
 }
 
 .card-title {
@@ -597,14 +601,14 @@ body.drawer-open-lock {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  padding: 0.65rem 1.25rem;
-  border-radius: var(--radius-xs);
+  padding: 0.65rem 1.3rem;
+  border-radius: var(--rad-sm, 8px);
   font-family: var(--font-sans);
   font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
   border: 1px solid transparent;
-  transition: var(--transition-fast);
+  transition: transform 0.14s ease, background-color 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
   text-decoration: none;
   user-select: none;
   min-height: 44px;
@@ -715,14 +719,14 @@ body.drawer-open-lock {
    TAB 1: HERO & STUDY DESK
    ========================================================================== */
 .hero-card {
-  background: var(--bg-surface);
+  background: linear-gradient(145deg, var(--bg-surface) 0%, var(--bg-elevated) 140%);
   border: 1px solid var(--border-subtle);
-  border-left: 5px solid var(--text-main);
-  border-radius: var(--radius-md);
+  border-top: 3px solid var(--accent-gold);
+  border-radius: var(--rad-lg, 16px);
   padding: 2.25rem 2.5rem;
   margin-bottom: 1.75rem;
   position: relative;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--sh-md);
 }
 
 .hero-tag {
@@ -768,25 +772,27 @@ body.drawer-open-lock {
 /* Desk Stat Cards */
 .hero-stats-row {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.85rem;
   margin-top: 1.5rem;
-  border-top: 1px dashed var(--border-medium);
+  border-top: 1px solid var(--border-subtle);
   padding-top: 1.5rem;
 }
 
 .stat-item {
-  background: var(--bg-elevated);
+  background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xs);
-  padding: 0.85rem 1rem;
+  border-radius: var(--rad-md, 10px);
+  padding: 0.95rem 1.1rem;
   display: flex;
   flex-direction: column;
-  transition: var(--transition-fast);
+  box-shadow: var(--sh-sm);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
 }
 
 .stat-item:hover {
-  background: var(--bg-surface);
+  transform: translateY(-1px);
+  box-shadow: var(--sh-md);
   border-color: var(--border-medium);
 }
 
@@ -2312,9 +2318,9 @@ footer {
 .readiness-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: 1.5rem 1.75rem;
-  box-shadow: var(--shadow-paper);
+  border-radius: var(--rad-lg, 16px);
+  padding: 1.75rem;
+  box-shadow: var(--sh-md);
   position: relative;
   overflow: hidden;
 }

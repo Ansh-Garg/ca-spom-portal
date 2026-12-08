@@ -1,27 +1,27 @@
 /* PrepLedger Design System Tokens & Reusable Components (Single Contract) */
 :root {
-  /* Color Tokens (Light - WCAG AA >= 4.5:1) */
-  --ds-bg: #f8fafc;
+  /* Color Tokens (Light — Editorial Warm Ivory & Deep Ink, WCAG AA >= 4.5:1) */
+  --ds-bg: #faf8f4;
   --ds-surface: #ffffff;
-  --ds-surface-2: #f1f5f9;
-  --ds-text: #0f172a;
-  --ds-text-muted: #475569;
-  --ds-border: #cbd5e1;
-  --ds-primary: #1d4ed8;
-  --ds-primary-hover: #1e40af;
-  --ds-primary-fg: #ffffff;
-  --ds-primary-100: #dbeafe;
-  --ds-primary-200: #bfdbfe;
-  --ds-primary-300: #60a5fa;
-  --ds-primary-600: #1d4ed8;
-  --ds-success: #15803d;
-  --ds-success-bg: #dcfce7;
-  --ds-danger: #b91c1c;
-  --ds-danger-bg: #fee2e2;
+  --ds-surface-2: #f3efe7;
+  --ds-text: #1c1917;
+  --ds-text-muted: #57534e;
+  --ds-border: #e5dfd5;
+  --ds-primary: #1c1917;
+  --ds-primary-hover: #35302c;
+  --ds-primary-fg: #faf8f4;
+  --ds-primary-100: #f3efe7;
+  --ds-primary-200: #e5dfd5;
+  --ds-primary-300: #b45309;
+  --ds-primary-600: #1c1917;
+  --ds-success: #1e6b45;
+  --ds-success-bg: #e6f4ec;
+  --ds-danger: #9e2a2b;
+  --ds-danger-bg: #fbeaea;
   --ds-warning: #92400e;
   --ds-warning-bg: #fef3c7;
-  --ds-focus: #2563eb;
-  --ds-focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.35);
+  --ds-focus: #b45309;
+  --ds-focus-ring: 0 0 0 3px rgba(180, 83, 9, 0.25);
 
   /* Unified Legacy Aliases (ensures styles.css switches cleanly with data-theme) */
   --bg-base: var(--ds-bg);
@@ -54,13 +54,13 @@
   --sp-8: 32px;
 
   /* Radius & Shadow */
-  --rad-sm: 6px;
+  --rad-sm: 8px;
   --rad-md: 10px;
-  --rad-lg: 14px;
+  --rad-lg: 16px;
   --rad-pill: 9999px;
-  --sh-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
-  --sh-md: 0 6px 20px rgba(15, 23, 42, 0.12);
-  --sh-lg: 0 14px 36px rgba(15, 23, 42, 0.18);
+  --sh-sm: 0 1px 2px rgba(28, 25, 23, 0.04), 0 1px 3px rgba(28, 25, 23, 0.03);
+  --sh-md: 0 8px 24px rgba(28, 25, 23, 0.07), 0 2px 6px rgba(28, 25, 23, 0.04);
+  --sh-lg: 0 18px 44px rgba(28, 25, 23, 0.12), 0 4px 12px rgba(28, 25, 23, 0.05);
 
   /* Fluid Type Scale */
   --fs-xs: clamp(0.75rem, 0.72rem + 0.15vw, 0.8125rem);
