@@ -537,23 +537,11 @@
         const d = await res.json();
         if (!d.success) { host.innerHTML = `<div class="ui-empty">${d.error || 'Admin access required'}</div>`; return; }
         const a = d.data;
-        const todayHtml = tp ? `
-          <div class="ui-card pl-today-card" style="margin-bottom:14px">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-              <div>
-                <div style="font-size:12px;color:var(--ds-text-muted)">Today's Plan (Set ${set}) <span data-pl-tooltip="Built from your due spaced-repetition items, Mistakes Book, and highest-weight unseen chapters." style="cursor:help">ⓘ</span></div>
-                <div style="font-size:17px;font-weight:700">${fmtIN(tp.done_today)} / ${fmtIN(tp.daily_target)} questions completed today</div>
-              </div>
-              <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.startTodaySession()">Start Today's Session</button>
-            </div>
-            ${(tp.blocks || []).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${tp.blocks.map(b => `<span class="ui-badge">${b.label}: ${fmtIN(b.count)} (~${fmtIN(b.est_minutes)}m)</span>`).join('')}</div>` : ''}
-            ${tp.diagnosis && tp.diagnosis.sample_size > 0 ? `<div style="margin-top:10px;font-size:13px;color:var(--ds-text-muted)"><strong>Diagnosis:</strong> ${tp.diagnosis.label} — ${tp.diagnosis.evidence} <em>${tp.diagnosis.action}</em></div>` : ''}
-            ${(tp.needle_movers || []).length ? `<div style="margin-top:10px;font-size:13px"><strong>What moves the needle most:</strong> ${tp.needle_movers.map(m => `<span class="ui-badge">${m.chapter} (+~${m.expected_marks_gain}m / ${m.est_hours}h)</span>`).join(' ')}</div>` : ''}
-            ${tp.exam_day_mode && tp.exam_day_plan ? `<div style="margin-top:10px;padding:10px;border-radius:var(--rad-md);background:var(--ds-warning-bg);font-size:13px"><strong>Exam-Day Mode (${fmtIN(tp.exam_day_plan.days_left ?? 0)}d left):</strong> ${tp.exam_day_plan.focus}</div>` : ''}
-          </div>` : '';
-
         host.innerHTML = `
-          ${todayHtml}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+            <span style="font-size:13px;color:var(--ds-text-muted)">Quick moderation &amp; health overview</span>
+            <a class="ui-btn ui-btn--primary" href="/admin">Open Full Admin Console &rarr;</a>
+          </div>
           <div class="pl-dash-grid">
             <div class="ui-card"><strong>Total Users</strong><div style="font-size:24px">${fmtIN(a.total_users)}</div></div>
             <div class="ui-card"><strong>Active Today</strong><div style="font-size:24px">${fmtIN(a.active_today)}</div></div>

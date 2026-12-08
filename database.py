@@ -4791,7 +4791,7 @@ def get_admin_item_analysis(set_name='A', limit=50):
     try:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT m.id, m.chapter_code, m.question_text, m.correct_option, m.option_a, m.option_b, m.option_c, m.option_d,
+            SELECT m.id, m.chapter_code, m.question AS question_text, m.correct_option, m.option_a, m.option_b, m.option_c, m.option_d,
                    ae.selected_option, ae.is_correct
             FROM attempt_events ae
             JOIN mcqs m ON m.id = ae.question_id

@@ -1,4 +1,7 @@
 /* PrepLedger Separate Admin Console Styles */
+.adm-shell, .adm-shell *, .adm-modal-backdrop, .adm-modal-backdrop * {
+  box-sizing: border-box;
+}
 .adm-shell {
   display: grid;
   grid-template-columns: 240px 1fr;
@@ -34,6 +37,7 @@
   max-width: 1280px;
   width: 100%;
   margin: 0 auto;
+  min-width: 0;
 }
 .adm-topbar {
   display: flex;
@@ -44,9 +48,57 @@
   flex-wrap: wrap;
 }
 .adm-menu-toggle { display: none; }
+.adm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.adm-input, .adm-select {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--rad-md);
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font-size: 14px;
+}
+.adm-filter-bar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
 .adm-table-wrap { overflow-x: auto; }
 .adm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.adm-table th, .adm-table td { padding: 10px 8px; border-bottom: 1px solid var(--ds-border); text-align: left; }
+.adm-table th, .adm-table td { padding: 10px 8px; border-bottom: 1px solid var(--ds-border); text-align: left; vertical-align: middle; }
+.adm-toast {
+  padding: 10px 14px;
+  border-radius: var(--rad-md);
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+}
+.adm-toast--success { border-color: var(--ds-success, #16a34a); color: var(--ds-success, #16a34a); }
+.adm-toast--error { border-color: var(--ds-danger, #dc2626); color: var(--ds-danger, #dc2626); }
+.adm-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 2000;
+}
+.adm-modal-backdrop[hidden] { display: none; }
+.adm-modal {
+  width: 100%;
+  max-width: 420px;
+}
 @media (max-width: 1023px) {
   .adm-shell { grid-template-columns: 1fr; }
   .adm-sidebar {

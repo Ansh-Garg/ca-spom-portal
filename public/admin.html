@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PrepLedger Admin Console</title>
-  <link rel="stylesheet" href="/design-system.css?v=20261204">
-  <link rel="stylesheet" href="/admin.css?v=20261204">
+  <link rel="stylesheet" href="/design-system.css?v=20261208">
+  <link rel="stylesheet" href="/admin.css?v=20261208">
 </head>
 <body>
   <div class="adm-shell">
@@ -27,11 +27,35 @@
           <button type="button" class="ui-btn ui-btn--secondary adm-menu-toggle" onclick="document.getElementById('adm-sidebar').classList.toggle('open')">Menu</button>
           <h1 id="adm-page-title" style="margin:0;font-size:22px">Overview</h1>
         </div>
-        <div id="adm-actor-badge" class="ui-badge">Loading...</div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.show(adm.section)" title="Refresh current view">Refresh</button>
+          <div id="adm-actor-badge" class="ui-badge">Loading...</div>
+        </div>
       </div>
+      <div id="adm-toast-region" aria-live="polite"></div>
       <div id="adm-content"><div class="ui-skeleton" style="height:160px"></div></div>
     </main>
   </div>
-  <script src="/admin.js?v=20261204"></script>
+
+  <!-- Step-Up Authentication Modal -->
+  <div id="adm-stepup-modal" class="adm-modal-backdrop" hidden>
+    <div class="adm-modal ui-card" role="dialog" aria-modal="true" aria-labelledby="adm-stepup-title">
+      <h2 id="adm-stepup-title" style="margin:0 0 8px;font-size:18px">Verify Identity (Step-Up Auth)</h2>
+      <p style="margin:0 0 12px;font-size:13px;color:var(--ds-text-muted)">
+        This sensitive action requires recent verification. Enter your account password or 6-digit 2FA code.
+      </p>
+      <div style="display:flex;flex-direction:column;gap:10px">
+        <input id="adm-stepup-pw" type="password" class="adm-input" placeholder="Password (if set)">
+        <input id="adm-stepup-totp" type="text" inputmode="numeric" maxlength="12" class="adm-input" placeholder="Or 6-digit 2FA / backup code">
+        <div id="adm-stepup-err" style="color:var(--ds-danger);font-size:13px;display:none"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px">
+          <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.cancelStepUp()">Cancel</button>
+          <button type="button" class="ui-btn ui-btn--primary" onclick="adm.submitStepUp()">Verify &amp; Continue</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/admin.js?v=20261208"></script>
 </body>
 </html>

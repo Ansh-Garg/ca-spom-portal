@@ -286,7 +286,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(response_bytes)
 
-    def _serve_static_optimized(self, rel_path):
+    def _serve_static_optimized(self, rel_path, cache_control=None):
         """Serve static files from PUBLIC_DIR with ETag, Cache-Control, and gzip (zero DB hits)."""
         clean_rel = rel_path.lstrip("/") or "index.html"
         full_path = os.path.abspath(os.path.join(PUBLIC_DIR, clean_rel))
@@ -308,7 +308,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             raw = f.read()
         etag = '"' + hashlib.md5(raw).hexdigest()[:16] + '"'
         inm = (self.headers.get('If-None-Match') or '').strip()
-        cc = 'no-cache' if ext == '.html' else 'public, max-age=86400'
+        cc = cache_control or ('no-cache' if ext == '.html' else 'public, max-age=86400')
         self._custom_cache_headers = True
         if inm == etag:
             self.send_response(304)
@@ -2141,7 +2141,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             ok, msg = database.set_user_role(
                 user_id, profile.get("handle"), data.get("target_user_id"),
                 data.get("role"), reason=data.get("reason", ""),
-                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+                ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""),
             )
             self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
             return
