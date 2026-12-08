@@ -3055,7 +3055,12 @@ def migrate_guest_progress(from_user_id, to_user_id):
         attempt_count = question_progress.attempt_count + excluded.attempt_count,
         correct_count = question_progress.correct_count + excluded.correct_count,
         incorrect_count = question_progress.incorrect_count + excluded.incorrect_count,
-        last_attempted_at = MAX(question_progress.last_attempted_at, excluded.last_attempted_at)
+        last_attempted_at = CASE
+            WHEN question_progress.last_attempted_at IS NULL THEN excluded.last_attempted_at
+            WHEN excluded.last_attempted_at IS NULL THEN question_progress.last_attempted_at
+            WHEN excluded.last_attempted_at > question_progress.last_attempted_at THEN excluded.last_attempted_at
+            ELSE question_progress.last_attempted_at
+        END
     """, (to_user_id, from_user_id))
     cursor.execute("DELETE FROM question_progress WHERE user_id = ?", (from_user_id,))
 
