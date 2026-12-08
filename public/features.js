@@ -335,6 +335,8 @@
           </div>
           ${achHtml}
         `;
+        const legacyToday = document.getElementById('study-today-box');
+        if (legacyToday && tp) legacyToday.style.display = 'none';
       } catch (e) {
         host.innerHTML = '';
       }

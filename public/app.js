@@ -2989,7 +2989,13 @@ const app = {
     }
     const metaCtrl = document.getElementById('practice-meta-controls');
     if (metaCtrl) metaCtrl.style.display = 'none';
-    if (window.plFeatures) window.plFeatures.syncMobilePracticeButton();
+    if (q._checkedState) {
+      this.practiceState.isAnswerChecked = true;
+      this.practiceState.selectedOption = q._checkedState.selectedOption;
+      this._renderPracticeFeedback(q, q._checkedState.isCorrect, q._checkedState.correctKey, false);
+    } else if (window.plFeatures) {
+      window.plFeatures.syncMobilePracticeButton();
+    }
   },
 
   selectPracticeOption(letter) {
@@ -3103,7 +3109,19 @@ const app = {
       this.practiceState.incorrectCount++;
     }
 
-    // Highlight options in Review State
+    q._checkedState = {
+      selectedOption: this.practiceState.selectedOption,
+      isCorrect,
+      correctKey,
+    };
+    this._renderPracticeFeedback(q, isCorrect, correctKey, true);
+    return true;
+  },
+
+  _renderPracticeFeedback(q, isCorrect, correctKey, shouldScroll = true) {
+    const letters = ['A', 'B', 'C', 'D'];
+    const optsMap = { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d };
+
     document.querySelectorAll('#practice-options-container .option-item').forEach(el => {
       el.classList.add('review-neutral');
     });
@@ -3122,7 +3140,6 @@ const app = {
       }
     }
 
-    // Populate statutory feedback panel (device-adaptive K2)
     const feedbackPanel = document.getElementById('practice-feedback-panel');
     const resultPill = document.getElementById('practice-result-pill');
     const oneLineEl = document.getElementById('practice-oneline-answer');
@@ -3144,30 +3161,21 @@ const app = {
       oneLineEl.textContent = `Right answer: ${correctKey} — ${corrTxt}`;
     }
     const vw = window.innerWidth;
-    if (whyBox) {
-      whyBox.style.display = 'block';
-    }
-    if (vw >= 768 && vw <= 1023) {
-      feedbackPanel.classList.add('sheet-tablet');
-    }
+    if (whyBox) whyBox.style.display = 'block';
+    if (vw >= 768 && vw <= 1023) feedbackPanel.classList.add('sheet-tablet');
     const metaCtrl = document.getElementById('practice-meta-controls');
     if (metaCtrl) metaCtrl.style.display = 'flex';
     if (window.plFeatures) window.plFeatures.syncMobilePracticeButton();
-    setTimeout(() => {
-      try { feedbackPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
-    }, 50);
+    if (shouldScroll) {
+      setTimeout(() => {
+        try { feedbackPanel.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (e) {}
+      }, 50);
+    }
 
     document.getElementById('practice-explanation-text').innerHTML = this.formatMCQText(q.explanation);
 
-    // Build Option-by-Option Breakdown
     const breakdownContainer = document.getElementById('practice-options-breakdown');
-    const reasons = [
-      { k: 'A', why: q.why_incorrect_a },
-      { k: 'B', why: q.why_incorrect_b },
-      { k: 'C', why: q.why_incorrect_c },
-      { k: 'D', why: q.why_incorrect_d }
-    ];
-
+    const reasons = letters.map(k => ({ k, why: q[`why_incorrect_${k.toLowerCase()}`] }));
     let breakdownHtml = '';
     reasons.forEach(r => {
       if (r.k === correctKey) {
@@ -3176,7 +3184,6 @@ const app = {
         breakdownHtml += `<div class="option-why-box incorrect-reason"><strong>Option ${r.k} [Incorrect]:</strong> ${this.formatMCQText(r.why)}</div>`;
       }
     });
-
     if (breakdownContainer) breakdownContainer.innerHTML = breakdownHtml;
 
     const secRefEl = document.getElementById('practice-section-ref');
@@ -3185,23 +3192,18 @@ const app = {
     const trapEl = document.getElementById('practice-exam-tip');
     if (trapEl) trapEl.innerHTML = `<span>Exam Trap: ${this.formatMCQText(q.exam_tip) || 'Remember this core rule.'}</span>`;
 
-    if (feedbackPanel) feedbackPanel.style.display = 'block';
-
     const checkBtn = document.getElementById('btn-practice-check');
     if (checkBtn) {
       checkBtn.disabled = true;
       checkBtn.textContent = "Tested ✓";
     }
 
-    // Update Next button to allow advancing
     const nextBtn = document.getElementById('btn-practice-next');
     if (nextBtn) {
       const isLast = (this.practiceState.currentIndex === this.practiceState.questions.length - 1);
       nextBtn.textContent = isLast ? "Finish Drill & View Results →" : "Continue to Next Question →";
       nextBtn.className = "btn btn-primary btn-sm";
     }
-
-    return true;
   },
 
   async nextPracticeQuestion() {
