@@ -38,6 +38,7 @@ import seed_data
 import seed_intelligence
 from app.observability import metrics
 from app.domain.permissions import has_permission, permissions_for_role, is_admin_role
+from app.domain.scoring import compute_cbt_duration_minutes
 
 PORT = config.PORT
 GOOGLE_CLIENT_ID = config.GOOGLE_CLIENT_ID
@@ -952,7 +953,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     q_copy['section_title'] = "Part II: Economic Laws (30 Marks)" if set_name == 'A' else "Part II: Strategic Performance Management (50 Marks)"
                     combined.append(q_copy)
 
-            duration = 180 if mode != 'quick_blitz' else 45
+            duration = compute_cbt_duration_minutes(len(combined), mode)
             session_id, final_questions = database.create_server_mock_session(
                 user_id=user_id,
                 set_name=set_name,
@@ -1225,6 +1226,19 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 "count": len(final_qs),
                 "questions": final_qs
             })
+            return
+
+        elif path == "/api/practice/reveal":
+            sid = query.get('session_id', [None])[0]
+            if not sid:
+                self.send_json({"success": False, "error": "Missing session_id"}, status_code=400)
+                return
+            items, err = database.get_server_drill_reveals(user_id=user_id, session_id=int(sid))
+            if err:
+                msg, code = err
+                self.send_json({"success": False, "error": msg}, status_code=code)
+                return
+            self.send_json({"success": True, "items": items})
             return
 
         # 14. Research Records & Audit Log

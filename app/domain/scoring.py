@@ -4,6 +4,15 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable
 
 PASS_THRESHOLD_RATIO: float = 0.50
+MAX_CBT_DURATION_MINUTES: int = 180
+
+
+def compute_cbt_duration_minutes(question_count: int, mode: str = "full_mock_50") -> int:
+    """Compute CBT exam duration in minutes proportional to question count, capped at 3 hours (180 min)."""
+    n = max(1, int(question_count or 1))
+    if (mode or "").strip().lower() == "quick_blitz":
+        return min(MAX_CBT_DURATION_MINUTES, max(10, round(n * 1.8)))
+    return min(MAX_CBT_DURATION_MINUTES, max(5, round(n * 3.6)))
 
 
 def score_mock_responses(items: Iterable[Dict[str, Any]]) -> Dict[str, Any]:

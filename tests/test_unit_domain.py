@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.domain.mastery import compute_mastery, next_review_due
 from app.domain.handles import validate_handle
 from app.domain.readiness import compute_readiness_estimate, compute_recommended_daily, compute_heatmap_mode
-from app.domain.scoring import score_mock_responses
+from app.domain.scoring import score_mock_responses, compute_cbt_duration_minutes
 from app.domain.memory import compute_retrievability, update_memory_state, simulate_memory_vs_fixed
 from app.domain.diagnosis import diagnose_weak_cause, rank_needle_movers
 from app.domain.item_analysis import analyze_question_item
@@ -58,6 +58,14 @@ class TestDomainUnit(unittest.TestCase):
         r1 = compute_readiness_estimate(20, 16, 200)
         self.assertTrue(r1["sufficient_data"])
         self.assertTrue(5.0 <= r1["probability_pct"] <= 99.0)
+
+    def test_cbt_duration_proportional_and_capped(self):
+        self.assertEqual(compute_cbt_duration_minutes(50, "full_mock_50"), 180)
+        self.assertEqual(compute_cbt_duration_minutes(25, "custom_chapters"), 90)
+        self.assertEqual(compute_cbt_duration_minutes(10, "custom_chapters"), 36)
+        self.assertEqual(compute_cbt_duration_minutes(25, "quick_blitz"), 45)
+        self.assertEqual(compute_cbt_duration_minutes(100, "custom_chapters"), 180)
+        self.assertEqual(compute_cbt_duration_minutes(150, "full_mock_50"), 180)
         self.assertEqual(compute_recommended_daily(100, 20, 10), 12)
         self.assertEqual(compute_recommended_daily(100, 20, None, fallback_goal=25), 25)
 

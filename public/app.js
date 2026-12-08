@@ -2893,6 +2893,9 @@ const app = {
       }
 
       this.renderPracticeQuestion();
+      if (this.practiceState.sessionId) {
+        this._prefetchPracticeReveals(this.practiceState.sessionId);
+      }
     } catch (err) {
       console.error(err);
       this.showToast("Error loading practice questions", 'error');
@@ -3015,6 +3018,18 @@ const app = {
     if (window.plFeatures) window.plFeatures.syncMobilePracticeButton();
   },
 
+  async _prefetchPracticeReveals(sessionId) {
+    try {
+      const res = await this.apiFetch(`/api/practice/reveal?session_id=${encodeURIComponent(sessionId)}`);
+      const d = await res.json();
+      if (!d.success || !d.items || this.practiceState.sessionId !== sessionId) return;
+      (this.practiceState.questions || []).forEach(q => {
+        const rev = d.items[String(q.id)];
+        if (rev) q._reveal = rev;
+      });
+    } catch (e) {}
+  },
+
   async checkPracticeAnswer() {
     if (!this.practiceState.selectedOption) {
       this.showToast("Mandatory: Please select an option before checking", 'warning');
@@ -3050,7 +3065,42 @@ const app = {
     const optsMap = { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d };
 
     try {
-      if (this.practiceState.sessionId) {
+      if (q._reveal) {
+        const rev = q._reveal;
+        isCorrect = (selectedOptId === rev.correct_option_id);
+        q.explanation = rev.explanation || q.explanation || '';
+        q.section_ref = rev.section_ref || q.section_ref || '';
+        q.exam_tip = rev.exam_tip || q.exam_tip || '';
+        if (q.options && rev.correct_option_id) {
+          const cIdx = q.options.findIndex(o => o.id === rev.correct_option_id);
+          if (cIdx >= 0) correctKey = letters[cIdx];
+        }
+        if (q.options && rev.why_incorrect_by_id) {
+          q.options.forEach((opt, idx) => {
+            const l = letters[idx].toLowerCase();
+            q[`why_incorrect_${l}`] = rev.why_incorrect_by_id[opt.id] || '';
+          });
+        }
+        this.practiceState.isAnswerChecked = true;
+        q._lastIsCorrect = isCorrect;
+        this._homeDirty = true;
+        if (this.practiceState.sessionId) {
+          this.setSaveStatus('saving', 'Saving...');
+          this.apiFetch('/api/practice/check', {
+            method: 'POST',
+            body: {
+              session_id: this.practiceState.sessionId,
+              mcq_id: q.id,
+              selected_option_id: selectedOptId,
+              confidence: window._plConfidence || null,
+              client_event_id: this._genClientEventId(),
+            },
+          }).then(r => {
+            if (r.ok) this.setSaveStatus('saved', 'Saved ✓');
+            else this.setSaveStatus('retrying', 'Retry needed');
+          }).catch(() => this.setSaveStatus('retrying', 'Retry needed'));
+        }
+      } else if (this.practiceState.sessionId) {
         this.setSaveStatus('saving', 'Checking...');
         const chkRes = await this.apiFetch('/api/practice/check', {
           method: 'POST',

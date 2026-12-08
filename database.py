@@ -2075,13 +2075,15 @@ def record_question_progress(mcq_id, is_correct, user_id='default'):
         conn.close()
 
 
-def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text='', client_event_id=None, confidence=None, time_spent_sec=0):
+def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text='', client_event_id=None, confidence=None, time_spent_sec=0, conn=None, mcq_row=None):
     """Record a single practice drill attempt + mistake/mastery (3-streak auto-promote, 1/3/7/21d SR) + question_progress in 1 transaction."""
     user_id = (user_id or 'default').strip()
     evt_id = (client_event_id or '').strip() or None
     conf = confidence if confidence in ('Sure', 'Unsure', 'Guess') else None
     t_sec = max(0, int(time_spent_sec or 0))
-    conn = get_db_connection()
+    own_conn = conn is None
+    if own_conn:
+        conn = get_db_connection()
     try:
         cursor = conn.cursor()
         if evt_id:
@@ -2089,8 +2091,11 @@ def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text=''
             if cursor.fetchone():
                 return {"deduplicated": True}
 
-        cursor.execute("SELECT id, set_name, chapter_code, option_a, option_b, option_c, option_d FROM mcqs WHERE id = ?", (mcq_id,))
-        mcq = cursor.fetchone()
+        if mcq_row is not None:
+            mcq = mcq_row
+        else:
+            cursor.execute("SELECT id, set_name, chapter_code, option_a, option_b, option_c, option_d FROM mcqs WHERE id = ?", (mcq_id,))
+            mcq = cursor.fetchone()
         if not mcq:
             return {"missing": True}
 
@@ -2175,7 +2180,8 @@ def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text=''
         conn.rollback()
         raise
     finally:
-        conn.close()
+        if own_conn:
+            conn.close()
 
 
 def get_bank_coverage(set_name='A', user_id='default'):
@@ -5415,18 +5421,21 @@ def check_server_drill_answer(user_id, session_id, mcq_id, selected_option_id, c
         selected_text = m_dict.get(f"option_{orig_sel.lower()}", "")
         correct_text = m_dict.get(f"option_{correct_orig.lower()}", "")
         correct_oid = next((k for k, v in q_omap.items() if v == correct_orig), correct_orig)
+
+        rec = record_practice_attempt_atomic(
+            user_id=user_id,
+            mcq_id=int(mcq_id),
+            is_correct=is_correct,
+            selected_text=selected_text,
+            client_event_id=client_event_id,
+            confidence=confidence,
+            time_spent_sec=time_spent_sec,
+            conn=conn,
+            mcq_row=m_dict,
+        )
     finally:
         conn.close()
 
-    rec = record_practice_attempt_atomic(
-        user_id=user_id,
-        mcq_id=int(mcq_id),
-        is_correct=is_correct,
-        selected_text=selected_text,
-        client_event_id=client_event_id,
-        confidence=confidence,
-        time_spent_sec=time_spent_sec,
-    )
     why_by_oid = {
         oid: m_dict.get(f"why_incorrect_{orig_k.lower()}", "")
         for oid, orig_k in q_omap.items()
@@ -5444,6 +5453,48 @@ def check_server_drill_answer(user_id, session_id, mcq_id, selected_option_id, c
         "why_incorrect_by_id": why_by_oid,
         **rec,
     }, None
+
+
+def get_server_drill_reveals(user_id, session_id):
+    """Return answer keys and rationales for an active practice drill session (never CBT mocks)."""
+    user_id = (user_id or 'default').strip()
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT question_ids_json, option_map_json FROM practice_sessions WHERE id = ? AND user_id = ?", (int(session_id), user_id))
+        sess = cursor.fetchone()
+        if not sess:
+            return None, ("Practice session not found.", 404)
+        q_ids = [int(x) for x in json.loads(sess['question_ids_json'] or '[]')]
+        option_map = json.loads(sess['option_map_json'] or '{}')
+        if not q_ids:
+            return {}, None
+        placeholders = ",".join("?" for _ in q_ids)
+        cursor.execute(
+            f"SELECT id, correct_option, explanation, section_ref, exam_tip, why_incorrect_a, why_incorrect_b, why_incorrect_c, why_incorrect_d FROM mcqs WHERE id IN ({placeholders})",
+            tuple(q_ids),
+        )
+        items = {}
+        for r in cursor.fetchall():
+            m = dict(r)
+            qid = int(m['id'])
+            q_omap = option_map.get(str(qid), {})
+            correct_orig = (m.get('correct_option') or 'A').strip().upper()
+            correct_oid = next((k for k, v in q_omap.items() if v == correct_orig), correct_orig)
+            why_by_oid = {
+                oid: m.get(f"why_incorrect_{orig_k.lower()}", "")
+                for oid, orig_k in q_omap.items()
+            }
+            items[str(qid)] = {
+                "correct_option_id": correct_oid,
+                "explanation": m.get('explanation', ''),
+                "section_ref": m.get('section_ref', ''),
+                "exam_tip": m.get('exam_tip', ''),
+                "why_incorrect_by_id": why_by_oid,
+            }
+        return items, None
+    finally:
+        conn.close()
 
 
 # =============================================================================
