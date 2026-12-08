@@ -17,6 +17,8 @@ python server.py
 Open `http://localhost:8080`. Set `DATABASE_URL` in `.env` (see `.env.example`) for Neon Postgres.
 
 ## Tests & Operations
+- Build & Check (Node + Python): `npm run build && npm test && npm run check`
+- Unified Python Check: `python scripts/check.py`
 - Auth & Security: `python tests/test_auth_and_security.py`
 - Reliability & Cache: `python tests/test_reliability_and_cache.py`
 - Responsive & Adaptive UI (Playwright): `python tests/test_ui_adaptive.py`

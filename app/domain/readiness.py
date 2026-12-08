@@ -49,3 +49,43 @@ def compute_recommended_daily(
     d_left = max(1, int(days_left))
     remaining = max(0, int(unseen_count) + int(due_count))
     return max(5, min(150, (remaining + d_left - 1) // d_left))
+
+
+def compute_heatmap_mode(days_left: Optional[int]) -> Dict[str, Any]:
+    """Map server-computed days_left to heatmap/countdown display mode."""
+    if days_left is None:
+        return {
+            "mode": "onboarding",
+            "window_days": 0,
+            "label": "Set your exam date to track consistency",
+            "show_heatmap": False,
+        }
+    d = int(days_left)
+    if d < 0:
+        return {
+            "mode": "passed",
+            "window_days": 0,
+            "label": "Exam passed / set next attempt",
+            "show_heatmap": False,
+        }
+    if d <= 14:
+        return {
+            "mode": "countdown",
+            "window_days": 0,
+            "label": f"{d} days left",
+            "show_heatmap": False,
+        }
+    if d <= 45:
+        w = min(90, d)
+        return {
+            "mode": "windowed",
+            "window_days": w,
+            "label": f"Last {w} days",
+            "show_heatmap": True,
+        }
+    return {
+        "mode": "full",
+        "window_days": 90,
+        "label": "Last 90 days",
+        "show_heatmap": True,
+    }

@@ -512,7 +512,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 summary = cached[0]
             else:
                 summary = database.get_v1_dashboard(user_id, set_name=set_name)
-                _CACHE.set(ck, summary, ttl_sec=45)
+                _CACHE.set(ck, summary, ttl_sec=5)
             self.send_json({"success": True, "data": summary})
             return
 

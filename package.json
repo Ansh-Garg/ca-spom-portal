@@ -1,0 +1,14 @@
+{
+  "name": "prepledger",
+  "version": "3.2.0",
+  "private": true,
+  "description": "PrepLedger CA Final SPOM practice and mock-test portal",
+  "scripts": {
+    "build": "esbuild public/app.js public/features.js --bundle --minify --outdir=public/dist",
+    "test": "python tests/test_unit_domain.py && python tests/test_characterization.py",
+    "check": "python scripts/check.py"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.2"
+  }
+}

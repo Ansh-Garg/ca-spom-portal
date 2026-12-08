@@ -28,6 +28,7 @@ from app.domain.handles import validate_handle as _domain_validate_handle
 from app.domain.memory import update_memory_state as _domain_update_memory_state
 from app.domain.diagnosis import diagnose_weak_cause as _domain_diagnose_weak_cause, rank_needle_movers as _domain_rank_needle_movers
 from app.domain.item_analysis import analyze_question_item as _domain_analyze_question_item
+from app.domain.readiness import compute_heatmap_mode as _domain_compute_heatmap_mode
 
 DB_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spom_portal.db")
 BACKUP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backups")
@@ -4241,10 +4242,12 @@ def get_v1_dashboard(user_id, set_name='A'):
         recommended_daily = int(prefs.get("daily_goal") or 20)
         if exam_date:
             try:
-                days_left = max(1, (datetime.strptime(exam_date[:10], "%Y-%m-%d").date() - datetime.utcnow().date()).days)
-                recommended_daily = max(5, min(150, int((unseen + due_now + days_left - 1) // days_left)))
+                days_left = (datetime.strptime(exam_date[:10], "%Y-%m-%d").date() - datetime.utcnow().date()).days
+                eff_days = max(1, days_left)
+                recommended_daily = max(5, min(150, int((unseen + due_now + eff_days - 1) // eff_days)))
             except Exception:
                 pass
+        heatmap_view = _domain_compute_heatmap_mode(days_left)
 
         # Readiness / passing probability estimate (requires >= 10 attempts)
         cursor.execute("SELECT COUNT(*) AS c, SUM(CASE WHEN last_result = 'correct' THEN 1 ELSE 0 END) AS ok FROM question_state qs JOIN mcqs m ON qs.question_id = m.id WHERE qs.user_id = ? AND m.set_name = ?", (user_id, set_name))
@@ -4294,6 +4297,9 @@ def get_v1_dashboard(user_id, set_name='A'):
                 "remaining_work": unseen + due_now
             },
             "readiness_estimate": readiness,
+            "heatmap_view": heatmap_view,
+            "days_left": days_left,
+            "today_plan": get_today_plan(user_id, set_name=set_name),
             "notifications": notifs
         }
     finally:
@@ -4402,9 +4408,10 @@ def get_today_plan(user_id, set_name='A', exam_day_override=False):
         if exam_date:
             try:
                 d_exam = datetime.strptime(str(exam_date)[:10], "%Y-%m-%d").date()
-                days_left = max(0, (d_exam - datetime.utcnow().date()).days)
+                days_left = (d_exam - datetime.utcnow().date()).days
             except Exception:
                 days_left = None
+        heatmap_view = _domain_compute_heatmap_mode(days_left)
 
         cursor.execute("""
             SELECT ae.is_correct, ae.confidence, ae.time_taken_sec, COALESCE(m.chapter_code, 'General') AS chapter
@@ -4418,7 +4425,7 @@ def get_today_plan(user_id, set_name='A', exam_day_override=False):
         diagnosis = _domain_diagnose_weak_cause(recent_events, typical_time_sec=60.0)
         needle_movers = _domain_rank_needle_movers(ch_rows, limit=3)
 
-        exam_day_mode = bool(exam_day_override or (days_left is not None and days_left <= 7))
+        exam_day_mode = bool(exam_day_override or (days_left is not None and 0 <= days_left <= 7))
         target_today = max(5, min(60, daily_goal))
         due_block = min(due_now, max(5, target_today // 2))
         weak_block = min(max(0, target_today - due_block), 10)
@@ -4455,6 +4462,7 @@ def get_today_plan(user_id, set_name='A', exam_day_override=False):
             "unseen": unseen_q,
             "days_left": days_left,
             "exam_date": exam_date,
+            "heatmap_view": heatmap_view,
             "blocks": blocks,
             "diagnosis": diagnosis,
             "needle_movers": needle_movers,
