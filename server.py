@@ -1707,27 +1707,27 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                         token_info = json.loads(resp.read().decode('utf-8'))
 
                 if token_info.get('iss') not in ('accounts.google.com', 'https://accounts.google.com'):
-                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False, max_attempts=10, lock_minutes=5)
                     print(f"[auth/google] failed code=invalid_token ip={ip}")
                     self.send_json({"success": False, "code": "invalid_token", "error": "Invalid Google token issuer."}, status_code=401)
                     return
 
                 if GOOGLE_CLIENT_ID and token_info.get('aud') != GOOGLE_CLIENT_ID:
-                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False, max_attempts=10, lock_minutes=5)
                     print(f"[auth/google] failed code=audience_mismatch ip={ip}")
                     self.send_json({"success": False, "code": "audience_mismatch", "error": "Google token audience mismatch."}, status_code=401)
                     return
 
                 email_verified = str(token_info.get('email_verified', '')).lower() in ('true', '1')
                 if not email_verified:
-                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False, max_attempts=10, lock_minutes=5)
                     print(f"[auth/google] failed code=unverified_email ip={ip}")
                     self.send_json({"success": False, "code": "unverified_email", "error": "Google email must be verified."}, status_code=401)
                     return
 
                 google_sub = token_info.get('sub')
                 if not google_sub:
-                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False, max_attempts=10, lock_minutes=5)
                     print(f"[auth/google] failed code=invalid_token ip={ip}")
                     self.send_json({"success": False, "code": "invalid_token", "error": "Invalid Google ID token."}, status_code=401)
                     return
@@ -1746,6 +1746,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     merged = database.migrate_guest_progress(guest_user_id, target_uid)
 
                 raw_tok, csrf_tok, _ = database.create_session(target_uid, ip, ua, remember_me=remember_me)
+                database.record_auth_attempt(f"google_ip:{ip}", "google", success=True)
                 database.log_auth_event(target_uid, "google_login", ip, ua, {"merged_guest": merged})
                 host_hdr = self.headers.get('Host', '').split(':')[0].lower()
                 is_https = (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') or (config.IS_PRODUCTION and host_hdr not in ('localhost', '127.0.0.1'))

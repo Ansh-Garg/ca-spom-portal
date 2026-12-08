@@ -48,6 +48,9 @@ def req(opener, method, path, body=None, csrf=None):
 
 def run_e2e():
     database.init_db()
+    if database.get_landing_stats().get("total_mcqs", 0) < 300:
+        import seed_data
+        seed_data.seed_database()
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), server.SPOMRequestHandler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     users = []

@@ -1013,12 +1013,17 @@ const app = {
           'success'
         );
       } else {
+        console.error("[Google Sign-In] Backend rejected login:", {
+          status: res.status,
+          code: data.code || "unknown",
+          error: data.error || "Google Sign-In failed"
+        });
         this.showToast(data.error || "Google Sign-In failed. Please retry.", 'error');
         this.renderAuthGoogleButton();
         this.renderGoogleSignInButton();
       }
     } catch (err) {
-      console.error("Google Sign-In error:", err);
+      console.error("[Google Sign-In] Network/parse error:", err);
       this.showToast("Network error during Google Sign-In. Please retry.", 'error');
       this.renderAuthGoogleButton();
       this.renderGoogleSignInButton();

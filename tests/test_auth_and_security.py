@@ -42,6 +42,9 @@ def make_client(base_url):
 
 def run_tests():
     database.init_db()
+    if database.get_landing_stats().get("total_mcqs", 0) < 300:
+        import seed_data
+        seed_data.seed_database()
     httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.SPOMRequestHandler)
     port = httpd.server_address[1]
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
