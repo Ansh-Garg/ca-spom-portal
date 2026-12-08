@@ -1692,62 +1692,83 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
                 token_info = None
                 try:
-                    from google.oauth2 import id_token as google_id_token
-                    from google.auth.transport import requests as google_requests
-                    token_info = google_id_token.verify_oauth2_token(
-                        credential,
-                        google_requests.Request(),
-                        GOOGLE_CLIENT_ID or None,
-                        clock_skew_in_seconds=10,
-                    )
-                except ImportError:
-                    verify_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={urllib.parse.quote(credential)}"
-                    req = urllib.request.Request(verify_url, method='GET')
-                    with urllib.request.urlopen(req, timeout=8) as resp:
-                        token_info = json.loads(resp.read().decode('utf-8'))
+                    try:
+                        from google.oauth2 import id_token as google_id_token
+                        from google.auth.transport import requests as google_requests
+                        token_info = google_id_token.verify_oauth2_token(
+                            credential,
+                            google_requests.Request(),
+                            GOOGLE_CLIENT_ID or None,
+                            clock_skew_in_seconds=10,
+                        )
+                    except ImportError:
+                        verify_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={urllib.parse.quote(credential)}"
+                        req = urllib.request.Request(verify_url, method='GET')
+                        with urllib.request.urlopen(req, timeout=8) as resp:
+                            token_info = json.loads(resp.read().decode('utf-8'))
+                except urllib.error.HTTPError as e:
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    print(f"[auth/google] verify failed code=invalid_token stage=verify exc=HTTPError({e.code}) ip={ip}")
+                    self.send_json({"success": False, "code": "invalid_token", "stage": "verify", "reason": f"HTTPError({e.code})", "error": "Google token verification failed or expired."}, status_code=401)
+                    return
+                except Exception as e:
+                    traceback.print_exc()
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    msg_low = str(e).lower()
+                    err_code = "expired" if "expired" in msg_low else ("audience_mismatch" if "audience" in msg_low else "invalid_token")
+                    print(f"[auth/google] verify failed code={err_code} stage=verify exc={type(e).__name__}: {e} ip={ip}")
+                    self.send_json({"success": False, "code": err_code, "stage": "verify", "reason": type(e).__name__, "error": "Google sign-in could not be verified. Please retry."}, status_code=401)
+                    return
 
                 if token_info.get('iss') not in ('accounts.google.com', 'https://accounts.google.com'):
                     database.record_auth_attempt(f"google_ip:{ip}", "google", success=False, max_attempts=10, lock_minutes=5)
-                    print(f"[auth/google] failed code=invalid_token ip={ip}")
-                    self.send_json({"success": False, "code": "invalid_token", "error": "Invalid Google token issuer."}, status_code=401)
+                    print(f"[auth/google] failed code=invalid_token stage=claims_iss ip={ip}")
+                    self.send_json({"success": False, "code": "invalid_token", "stage": "claims_iss", "error": "Invalid Google token issuer."}, status_code=401)
                     return
 
                 if GOOGLE_CLIENT_ID and token_info.get('aud') != GOOGLE_CLIENT_ID:
                     database.record_auth_attempt(f"google_ip:{ip}", "google", success=False, max_attempts=10, lock_minutes=5)
-                    print(f"[auth/google] failed code=audience_mismatch ip={ip}")
-                    self.send_json({"success": False, "code": "audience_mismatch", "error": "Google token audience mismatch."}, status_code=401)
+                    print(f"[auth/google] failed code=audience_mismatch stage=claims_aud ip={ip}")
+                    self.send_json({"success": False, "code": "audience_mismatch", "stage": "claims_aud", "error": "Google token audience mismatch."}, status_code=401)
                     return
 
                 email_verified = str(token_info.get('email_verified', '')).lower() in ('true', '1')
                 if not email_verified:
                     database.record_auth_attempt(f"google_ip:{ip}", "google", success=False, max_attempts=10, lock_minutes=5)
-                    print(f"[auth/google] failed code=unverified_email ip={ip}")
-                    self.send_json({"success": False, "code": "unverified_email", "error": "Google email must be verified."}, status_code=401)
+                    print(f"[auth/google] failed code=unverified_email stage=claims_email ip={ip}")
+                    self.send_json({"success": False, "code": "unverified_email", "stage": "claims_email", "error": "Google email must be verified."}, status_code=401)
                     return
 
                 google_sub = token_info.get('sub')
                 if not google_sub:
                     database.record_auth_attempt(f"google_ip:{ip}", "google", success=False, max_attempts=10, lock_minutes=5)
-                    print(f"[auth/google] failed code=invalid_token ip={ip}")
-                    self.send_json({"success": False, "code": "invalid_token", "error": "Invalid Google ID token."}, status_code=401)
+                    print(f"[auth/google] failed code=invalid_token stage=claims_sub ip={ip}")
+                    self.send_json({"success": False, "code": "invalid_token", "stage": "claims_sub", "error": "Invalid Google ID token."}, status_code=401)
                     return
 
-                profile = database.upsert_google_user(
-                    google_sub=google_sub,
-                    email=token_info.get('email', ''),
-                    name=token_info.get('name') or token_info.get('email', 'Google User'),
-                    picture=token_info.get('picture', ''),
-                    email_verified=True
-                )
-                target_uid = profile['user_id']
+                try:
+                    profile = database.upsert_google_user(
+                        google_sub=google_sub,
+                        email=token_info.get('email', ''),
+                        name=token_info.get('name') or token_info.get('email', 'Google User'),
+                        picture=token_info.get('picture', ''),
+                        email_verified=True
+                    )
+                    target_uid = profile['user_id']
 
-                merged = False
-                if merge_guest and guest_user_id and guest_user_id != target_uid and not guest_user_id.startswith('g_'):
-                    merged = database.migrate_guest_progress(guest_user_id, target_uid)
+                    merged = False
+                    if merge_guest and guest_user_id and guest_user_id != target_uid and not guest_user_id.startswith('g_'):
+                        merged = database.migrate_guest_progress(guest_user_id, target_uid)
 
-                raw_tok, csrf_tok, _ = database.create_session(target_uid, ip, ua, remember_me=remember_me)
-                database.record_auth_attempt(f"google_ip:{ip}", "google", success=True)
-                database.log_auth_event(target_uid, "google_login", ip, ua, {"merged_guest": merged})
+                    raw_tok, csrf_tok, _ = database.create_session(target_uid, ip, ua, remember_me=remember_me)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=True)
+                    database.log_auth_event(target_uid, "google_login", ip, ua, {"merged_guest": merged})
+                except Exception as e:
+                    traceback.print_exc()
+                    print(f"[auth/google] db_session failed code=server_error stage=db_session exc={type(e).__name__}: {e} ip={ip}")
+                    self.send_json({"success": False, "code": "server_error", "stage": "db_session", "reason": type(e).__name__, "error": "Could not complete Google sign-in on server. Please retry."}, status_code=500)
+                    return
+
                 host_hdr = self.headers.get('Host', '').split(':')[0].lower()
                 is_https = (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') or (config.IS_PRODUCTION and host_hdr not in ('localhost', '127.0.0.1'))
                 sec = "; Secure" if is_https else ""
@@ -1765,17 +1786,10 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     "suggested_handle": profile.get("suggested_handle"),
                     "merged": merged
                 }, extra_cookies=cookies)
-            except urllib.error.HTTPError:
-                database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
-                print(f"[auth/google] failed code=invalid_token ip={ip}")
-                self.send_json({"success": False, "code": "invalid_token", "error": "Google token verification failed or expired."}, status_code=401)
             except Exception as e:
                 traceback.print_exc()
-                database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
-                msg_low = str(e).lower()
-                err_code = "expired" if "expired" in msg_low else ("audience_mismatch" if "audience" in msg_low else "invalid_token")
-                print(f"[auth/google] failed code={err_code} ip={ip}")
-                self.send_json({"success": False, "code": err_code, "error": "Google sign-in could not be verified. Please retry."}, status_code=401)
+                print(f"[auth/google] request parse failed code=server_error exc={type(e).__name__}: {e} ip={ip}")
+                self.send_json({"success": False, "code": "server_error", "stage": "parse", "reason": type(e).__name__, "error": "Invalid Google sign-in request."}, status_code=400)
             return
 
         # 12. Guest Sign-Up (random guest##### ID + strong PBKDF2 password + 8 recovery codes)

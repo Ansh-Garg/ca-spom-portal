@@ -1022,6 +1022,8 @@ const app = {
         console.error("[Google Sign-In] Backend rejected login:", {
           status: res.status,
           code: data.code || "unknown",
+          stage: data.stage || "unknown",
+          reason: data.reason || "",
           error: data.error || "Google Sign-In failed"
         });
         this.showToast(data.error || "Google Sign-In failed. Please retry.", 'error');
