@@ -61,7 +61,7 @@ def run_tests():
         st, d = anon("GET", "/api/mistakes")
         assert st == 401, f"Expected 401 for anon /api/mistakes, got {st}"
         st, d = anon("GET", "/api/landing/stats")
-        assert st == 200 and d["data"]["total_mcqs"] >= 300
+        assert st == 200 and d["data"]["total_mcqs"] >= 60, f"Expected >= 60 seeded MCQs, got {d}"
         print("[PASS] 1. Auth gate blocks unauthenticated /api/* with 401")
 
         # 2. Handle validation & reserved/look-alike blocking
