@@ -120,6 +120,9 @@
         ? ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light')
         : theme;
       document.documentElement.setAttribute('data-theme', resolved);
+      if (window.app && typeof window.app._syncThemeIcon === 'function') {
+        window.app._syncThemeIcon(resolved);
+      }
       if (window.app && typeof window.app.renderAuthGoogleButton === 'function') {
         window.app.renderAuthGoogleButton();
         window.app.renderGoogleSignInButton();
@@ -173,7 +176,9 @@
     async loadDashboardSummary() {
       const host = document.getElementById('pl-dashboard-enhanced');
       if (!host || !window.app?.isAuthenticated) return;
-      host.innerHTML = `<div class="pl-dash-grid">${'<div class="ui-card"><div class="ui-skeleton" style="height:90px"></div></div>'.repeat(4)}</div>`;
+      if (!host.children.length) {
+        host.innerHTML = `<div class="pl-dash-grid">${'<div class="ui-card"><div class="ui-skeleton" style="height:90px"></div></div>'.repeat(4)}</div>`;
+      }
       try {
         const set = window.app.currentSet || 'A';
         const res = await window.app.apiFetch(`/api/v1/dashboard?set=${set}`);
@@ -269,62 +274,64 @@
           </div>` : '';
 
         const todayHtml = tp ? `
-          <div class="ui-card pl-today-card" style="margin-bottom:14px">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <div class="ui-card pl-today-card" style="margin-bottom:16px">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
               <div>
-                <div style="font-size:12px;color:var(--ds-text-muted)">Today's Plan (Set ${set}) <span data-pl-tooltip="Built from your due spaced-repetition items, Mistakes Book, and highest-weight unseen chapters." style="cursor:help">ⓘ</span></div>
-                <div style="font-size:17px;font-weight:700">${fmtIN(tp.done_today)} / ${fmtIN(tp.daily_target)} questions completed today</div>
+                <div class="pl-kicker">Today's Focus &middot; Set ${set} <span data-pl-tooltip="Built from your due spaced-repetition items, Mistakes Book, and highest-weight unseen chapters." style="cursor:help">ⓘ</span></div>
+                <div style="font-size:20px;font-weight:800;letter-spacing:-0.01em;margin-top:2px;font-variant-numeric:tabular-nums">${fmtIN(tp.done_today)} / ${fmtIN(tp.daily_target)} questions completed</div>
               </div>
-              <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.startTodaySession()">Start Today's Session</button>
+              <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.startTodaySession()">Start Today's Session &rarr;</button>
             </div>
-            ${(tp.blocks || []).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${tp.blocks.map(b => `<span class="ui-badge">${b.label}: ${fmtIN(b.count)} (~${fmtIN(b.est_minutes)}m)</span>`).join('')}</div>` : ''}
-            ${tp.diagnosis && tp.diagnosis.sample_size > 0 ? `<div style="margin-top:10px;font-size:13px;color:var(--ds-text-muted)"><strong>Diagnosis:</strong> ${tp.diagnosis.label} — ${tp.diagnosis.evidence} <em>${tp.diagnosis.action}</em></div>` : ''}
-            ${(tp.needle_movers || []).length ? `<div style="margin-top:10px;font-size:13px"><strong>What moves the needle most:</strong> ${tp.needle_movers.map(m => `<span class="ui-badge">${m.chapter} (+~${m.expected_marks_gain}m / ${m.est_hours}h)</span>`).join(' ')}</div>` : ''}
-            ${tp.exam_day_mode && tp.exam_day_plan ? `<div style="margin-top:10px;padding:10px;border-radius:var(--rad-md);background:var(--ds-warning-bg);font-size:13px"><strong>Exam-Day Mode (${fmtIN(tp.exam_day_plan.days_left ?? 0)}d left):</strong> ${tp.exam_day_plan.focus}</div>` : ''}
+            ${(tp.blocks || []).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${tp.blocks.map(b => `<span class="ui-badge">${b.label}: ${fmtIN(b.count)} (~${fmtIN(b.est_minutes)}m)</span>`).join('')}</div>` : ''}
+            ${tp.diagnosis && tp.diagnosis.sample_size > 0 ? `<div style="margin-top:10px;font-size:13px;color:var(--ds-text-muted);line-height:1.5"><strong>Diagnosis:</strong> ${tp.diagnosis.label} — ${tp.diagnosis.evidence} <em>${tp.diagnosis.action}</em></div>` : ''}
+            ${(tp.needle_movers || []).length ? `<div style="margin-top:10px;font-size:13px;display:flex;gap:6px;flex-wrap:wrap;align-items:center"><strong>High-yield next:</strong> ${tp.needle_movers.map(m => `<span class="ui-badge">${m.chapter} (+~${m.expected_marks_gain}m / ${m.est_hours}h)</span>`).join('')}</div>` : ''}
+            ${tp.exam_day_mode && tp.exam_day_plan ? `<div style="margin-top:10px;padding:10px 12px;border-radius:var(--rad-md);background:var(--ds-warning-bg);font-size:13px"><strong>Exam-Day Mode (${fmtIN(tp.exam_day_plan.days_left ?? 0)}d left):</strong> ${tp.exam_day_plan.focus}</div>` : ''}
           </div>` : '';
 
         host.innerHTML = `
           ${todayHtml}
           <div class="pl-dash-grid">
-            <div class="ui-card">
-              <div style="font-size:12px;color:var(--ds-text-muted)">Study Plan &amp; Readiness <span data-pl-tooltip="${rd.method || 'Estimated from accuracy and coverage.'}" style="cursor:help">ⓘ</span></div>
-              <div style="font-size:18px;font-weight:700;margin:4px 0">${countdownText}</div>
-              <div style="font-size:13px;margin:4px 0">Readiness: <strong>${rd.label || 'Not enough data yet'}</strong></div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
-                <span class="ui-badge ui-badge--success">🔥 ${fmtIN(s.streak_days)}d streak${s.grace_used ? ' (grace)' : ''}</span>
-                <span class="ui-badge">Unseen: ${fmtIN(ch.unseen || 0)}</span>
-                <span class="ui-badge">Mastered: ${fmtIN(ch.mastered || 0)}</span>
-                <span class="ui-badge">Due: ${fmtIN(s.revision_due_count)}</span>
+            <div class="ui-card pl-dash-card">
+              <div class="pl-kicker">Study Plan &amp; Readiness <span data-pl-tooltip="${rd.method || 'Estimated from accuracy and coverage.'}" style="cursor:help">ⓘ</span></div>
+              <div style="font-size:19px;font-weight:800;margin:6px 0 4px;font-variant-numeric:tabular-nums">${countdownText}</div>
+              <div style="font-size:13px;color:var(--ds-text-muted);margin-bottom:10px">Readiness: <strong style="color:var(--ds-text)">${rd.label || 'Not enough data yet'}</strong></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:auto">
+                <span class="ui-badge ui-badge--success">${fmtIN(s.streak_days)}d streak${s.grace_used ? ' (grace)' : ''}</span>
+                <span class="ui-badge">Unseen ${fmtIN(ch.unseen || 0)}</span>
+                <span class="ui-badge">Mastered ${fmtIN(ch.mastered || 0)}</span>
+                <span class="ui-badge">Due ${fmtIN(s.revision_due_count)}</span>
               </div>
             </div>
-            <div class="ui-card">
-              <div style="display:flex;justify-content:space-between;align-items:center">
+            <div class="ui-card pl-dash-card">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
                 <div>
-                  <div style="font-size:12px;color:var(--ds-text-muted)">Daily Goal</div>
-                  <div style="font-size:22px;font-weight:700">${fmtIN(s.today_count)} / ${fmtIN(s.daily_goal)} Qs</div>
+                  <div class="pl-kicker">Daily Goal</div>
+                  <div style="font-size:22px;font-weight:800;margin-top:4px;font-variant-numeric:tabular-nums">${fmtIN(s.today_count)} / ${fmtIN(s.daily_goal)} Qs</div>
                 </div>
-                <span class="ui-badge">${goalPct}%</span>
+                <span class="ui-badge ${goalPct >= 100 ? 'ui-badge--success' : ''}">${goalPct}%</span>
               </div>
-              <div class="ui-progress" style="margin:10px 0"><div class="ui-progress__fill" style="width:${goalPct}%"></div></div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap">${resumeHtml}</div>
+              <div class="ui-progress" style="margin:12px 0"><div class="ui-progress__fill" style="width:${goalPct}%"></div></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto">${resumeHtml}</div>
             </div>
             ${heatmapCardHtml}
-            <div class="ui-card">
-              <div style="font-size:12px;color:var(--ds-text-muted);margin-bottom:6px">Weak Chapters (One-Click Drill)</div>
+            <div class="ui-card pl-dash-card">
+              <div class="pl-kicker" style="margin-bottom:6px">Weak Chapters &middot; One-Click Drill</div>
               ${weakHtml}
             </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 10)">Start 10 Qs</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 25)">Start 25 Qs</button>
-            <button type="button" class="ui-btn ui-btn--primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Full Mock</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.openReviewQueue()">Review Queue</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.openNotesDrawer()">My Notes</button>
-            <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openRevisionSheet()">Revision Sheet</button>
-            <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openMethodologyModal()">Methodology</button>
-            <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openCommandPalette()">Search (Ctrl+K)</button>
-            <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openSettingsModal()">Settings</button>
-            <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openShortcutsModal()">Shortcuts</button>
+          <div class="pl-quick-bar">
+            <div class="pl-quick-group">
+              <button type="button" class="ui-btn ui-btn--primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Full Mock (50M)</button>
+              <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 10)">10Q Drill</button>
+              <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 25)">25Q Drill</button>
+              <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.openReviewQueue()">Review Queue</button>
+            </div>
+            <div class="pl-quick-group">
+              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openNotesDrawer()">My Notes</button>
+              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openRevisionSheet()">Revision Sheet</button>
+              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openCommandPalette()">Search (Ctrl+K)</button>
+              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openSettingsModal()">Settings</button>
+            </div>
           </div>
           ${achHtml}
         `;

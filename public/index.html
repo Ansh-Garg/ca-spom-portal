@@ -36,9 +36,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261208">
-  <link rel="stylesheet" href="design-system.css?v=20261208">
-  <link rel="stylesheet" href="adaptive.css?v=20261208">
+  <link rel="stylesheet" href="styles.css?v=20261208c">
+  <link rel="stylesheet" href="design-system.css?v=20261208c">
+  <link rel="stylesheet" href="adaptive.css?v=20261208c">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -225,7 +225,7 @@
         <li><button class="nav-item-btn" id="nav-practice" onclick="app.showTab('practice')">Testing Centre</button></li>
         <li><button class="nav-item-btn" id="nav-mistakes" onclick="app.showTab('mistakes')">Mistakes <span class="nav-count-badge" id="nav-mistakes-count">0</span></button></li>
         <li><button class="nav-item-btn" id="nav-studio" style="display:none" onclick="app.showTab('studio')">Studio</button></li>
-        <li><button class="nav-item-btn" id="nav-admin-btn" style="display:none" onclick="plFeatures.loadAdminOverview(); plOverlayMgr.open(document.getElementById('pl-admin-modal'))">Admin</button></li>
+        <li><button class="nav-item-btn" id="nav-admin-btn" style="display:none" onclick="window.location.href='/admin'">Admin</button></li>
       </ul>
 
       <div class="nav-right-actions">
@@ -1003,7 +1003,7 @@
           <!-- Sticky Bottom Bar on Phones (Single Primary Forward Action) -->
           <div class="practice-sticky-bar" id="practice-sticky-bar">
             <button type="button" class="ui-btn ui-btn--secondary" style="flex:0 0 48px" onclick="app.prevPracticeQuestion()" aria-label="Previous question">←</button>
-            <button type="button" class="ui-btn ui-btn--secondary" style="flex:1" onclick="app.nextPracticeQuestion()">Skip</button>
+            <button type="button" class="ui-btn ui-btn--secondary" style="flex:1" onclick="app.skipPracticeQuestion()">Skip</button>
             <button type="button" class="ui-btn ui-btn--primary" style="flex:2" id="btn-practice-primary-mobile" onclick="plFeatures.handleMobilePracticePrimary()">Check Answer</button>
           </div>
 
@@ -1907,8 +1907,8 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="app.js?v=20261208b"></script>
-  <script src="features.js?v=20261208b"></script>
+  <script src="app.js?v=20261208c"></script>
+  <script src="features.js?v=20261208c"></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

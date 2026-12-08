@@ -1315,13 +1315,25 @@ const app = {
   },
 
   // Theme Management (Default: Light luxury brand aesthetic)
-  initTheme() {
-    const savedTheme = localStorage.getItem('spom_theme') || 'light';
-    document.documentElement.setAttribute('data-theme', savedTheme);
+  _resolveTheme(theme) {
+    if (theme === 'system') {
+      return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    }
+    return theme || 'light';
+  },
+
+  _syncThemeIcon(resolved) {
     const icon = document.getElementById('theme-icon');
     if (icon) {
-      icon.textContent = savedTheme === 'dark' ? '🌙' : '☀️';
+      icon.textContent = resolved === 'dark' ? '🌙' : '☀️';
     }
+  },
+
+  initTheme() {
+    const savedTheme = localStorage.getItem('spom_theme') || 'system';
+    const resolved = this._resolveTheme(savedTheme);
+    document.documentElement.setAttribute('data-theme', resolved);
+    this._syncThemeIcon(resolved);
   },
 
   toggleTheme() {
@@ -1329,9 +1341,9 @@ const app = {
     const next = current === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('spom_theme', next);
-    const icon = document.getElementById('theme-icon');
-    if (icon) {
-      icon.textContent = next === 'dark' ? '🌙' : '☀️';
+    this._syncThemeIcon(next);
+    if (this.isAuthenticated) {
+      this.apiFetch('/api/user/preferences', { method: 'POST', body: { theme: next } }).catch(() => {});
     }
     this.renderAuthGoogleButton();
     this.renderGoogleSignInButton();
@@ -1482,11 +1494,17 @@ const app = {
     const activePane = document.getElementById(`tab-${tabName}`);
     if (activePane) activePane.classList.add('active');
 
-    // Tab-Specific Data Refresh
+    // Tab-Specific Data Refresh (throttled to avoid sluggish duplicate bursts)
     if (tabName === 'home') {
-      this.fetchStats();
-      this.fetchIntelligenceDashboard();
-      this.fetchReadiness();
+      const now = Date.now();
+      if (this._homeDirty || !this._lastHomeSync || (now - this._lastHomeSync > 15000)) {
+        this._homeDirty = false;
+        this._lastHomeSync = now;
+        this.fetchStats();
+        this.fetchIntelligenceDashboard();
+        this.fetchReadiness();
+        if (window.plFeatures) window.plFeatures.loadDashboardSummary();
+      }
     } else if (tabName === 'handbook') {
       this.loadHandbookContent();
     } else if (tabName === 'mistakes') {
@@ -1497,8 +1515,6 @@ const app = {
       this.fetchQuestionBankCoverage();
       this.renderChapterSelectionGrid();
     }
-
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   },
 
   // =========================================================================
@@ -1863,7 +1879,7 @@ const app = {
     }
 
     const chapterSelect = document.getElementById('handbook-chapter-select');
-    const chapterCode = chapterSelect ? chapterSelect.value : (this.currentHandbookChapter || (this.chapters[0] ? this.chapters[0].code : 'A_DIR'));
+    const chapterCode = (chapterSelect && chapterSelect.value) || this.currentHandbookChapter || (this.chapters[0] ? this.chapters[0].code : 'A_DIR');
 
     if (this.currentHandbookCategory === 'flashcards') {
       await this.loadFlashcards(chapterCode);
@@ -1874,15 +1890,16 @@ const app = {
     if (!container) return;
 
     try {
-      const res = await this.apiFetch(`/api/handbook?set=${this.currentSet}&chapter=${chapterCode}`);
+      const res = await this.apiFetch(`/api/handbook?set=${this.currentSet}&chapter=${encodeURIComponent(chapterCode)}`);
       const data = await res.json();
 
-      if (!data.success || !data.data) {
+      const item = Array.isArray(data?.data) ? data.data[0] : data?.data;
+      const c = item?.content || ((item && (item.cheat_sheet || item.core_provisions || item.revision_notes)) ? item : null);
+      if (!data.success || !c) {
         container.innerHTML = `<div class="card" style="text-align: center; color: var(--text-muted); padding: 3rem;">No handbook notes available for this chapter yet.</div>`;
         return;
       }
 
-      const c = data.data.content;
       let renderedHtml = '';
 
       if (this.currentHandbookCategory === 'summary') {
@@ -3007,9 +3024,16 @@ const app = {
     if (this.practiceState.isAnswerChecked) {
       return true; // Already tested
     }
+    if (this._practiceCheckInFlight) {
+      return false;
+    }
+    this._practiceCheckInFlight = true;
 
     const q = this.practiceState.questions[this.practiceState.currentIndex];
-    this.practiceState.isAnswerChecked = true;
+    const checkBtnEl = document.getElementById('btn-practice-check');
+    const mobCheckBtn = document.getElementById('btn-practice-primary-mobile');
+    if (checkBtnEl) { checkBtnEl.disabled = true; checkBtnEl.textContent = "Checking..."; }
+    if (mobCheckBtn) { mobCheckBtn.disabled = true; mobCheckBtn.textContent = "Checking..."; }
 
     const letters = ['A', 'B', 'C', 'D'];
     const selIdx = letters.indexOf(this.practiceState.selectedOption);
@@ -3019,8 +3043,8 @@ const app = {
     let isCorrect = false;
     const optsMap = { A: q.option_a, B: q.option_b, C: q.option_c, D: q.option_d };
 
-    if (this.practiceState.sessionId) {
-      try {
+    try {
+      if (this.practiceState.sessionId) {
         this.setSaveStatus('saving', 'Checking...');
         const chkRes = await this.apiFetch('/api/practice/check', {
           method: 'POST',
@@ -3033,32 +3057,43 @@ const app = {
           },
         });
         const chkData = await chkRes.json();
-        if (chkData.success && chkData.data) {
-          const d = chkData.data;
-          isCorrect = !!d.is_correct;
-          q.explanation = d.explanation || q.explanation || '';
-          q.section_ref = d.section_ref || q.section_ref || '';
-          q.exam_tip = d.exam_tip || q.exam_tip || '';
-          if (q.options && d.correct_option_id) {
-            const cIdx = q.options.findIndex(o => o.id === d.correct_option_id);
-            if (cIdx >= 0) correctKey = letters[cIdx];
-          }
-          if (q.options && d.why_incorrect_by_id) {
-            q.options.forEach((opt, idx) => {
-              const l = letters[idx].toLowerCase();
-              q[`why_incorrect_${l}`] = d.why_incorrect_by_id[opt.id] || '';
-            });
-          } else if (!isCorrect && d.why_incorrect) {
-            q[`why_incorrect_${this.practiceState.selectedOption.toLowerCase()}`] = d.why_incorrect;
-          }
-          this.setSaveStatus('saved', 'Saved ✓');
-          this.fetchQuestionBankCoverage();
-          this.fetchStats();
-          if (window.plFeatures) window.plFeatures.loadDashboardSummary();
+        if (!chkRes.ok || !chkData.success || !chkData.data) {
+          this.setSaveStatus('retrying', 'Retry needed');
+          this.showToast(chkData.error || 'Could not verify answer. Please retry.', 'error');
+          if (checkBtnEl) { checkBtnEl.disabled = false; checkBtnEl.textContent = "Check Answer"; }
+          if (mobCheckBtn) { mobCheckBtn.disabled = false; mobCheckBtn.textContent = "Check Answer"; }
+          return false;
         }
-      } catch (e) {
-        this.setSaveStatus('retrying', 'Retry needed');
+        const d = chkData.data;
+        isCorrect = !!d.is_correct;
+        q.explanation = d.explanation || q.explanation || '';
+        q.section_ref = d.section_ref || q.section_ref || '';
+        q.exam_tip = d.exam_tip || q.exam_tip || '';
+        if (q.options && d.correct_option_id) {
+          const cIdx = q.options.findIndex(o => o.id === d.correct_option_id);
+          if (cIdx >= 0) correctKey = letters[cIdx];
+        }
+        if (q.options && d.why_incorrect_by_id) {
+          q.options.forEach((opt, idx) => {
+            const l = letters[idx].toLowerCase();
+            q[`why_incorrect_${l}`] = d.why_incorrect_by_id[opt.id] || '';
+          });
+        } else if (!isCorrect && d.why_incorrect) {
+          q[`why_incorrect_${this.practiceState.selectedOption.toLowerCase()}`] = d.why_incorrect;
+        }
+        this.setSaveStatus('saved', 'Saved ✓');
+        this._homeDirty = true;
       }
+      this.practiceState.isAnswerChecked = true;
+      q._lastIsCorrect = isCorrect;
+    } catch (e) {
+      this.setSaveStatus('retrying', 'Retry needed');
+      this.showToast('Network error checking answer. Please retry.', 'error');
+      if (checkBtnEl) { checkBtnEl.disabled = false; checkBtnEl.textContent = "Check Answer"; }
+      if (mobCheckBtn) { mobCheckBtn.disabled = false; mobCheckBtn.textContent = "Check Answer"; }
+      return false;
+    } finally {
+      this._practiceCheckInFlight = false;
     }
 
     if (isCorrect) {
@@ -3184,8 +3219,10 @@ const app = {
 
     // 2. MANDATORY CHECK: Candidate's answer MUST be tested before moving to next question
     if (!this.practiceState.isAnswerChecked) {
-      await this.checkPracticeAnswer();
-      const isCorrect = (this.practiceState.selectedOption === (this.practiceState.questions[this.practiceState.currentIndex].shuffled_correct_key || this.practiceState.questions[this.practiceState.currentIndex].correct_option));
+      const ok = await this.checkPracticeAnswer();
+      if (!ok) return;
+      const q = this.practiceState.questions[this.practiceState.currentIndex];
+      const isCorrect = Boolean(q && q._lastIsCorrect);
       this.showToast(isCorrect ? "Correct (+2M)! Review rationale, then click Continue." : "Incorrect. Review statutory rationale below, then click Continue.", isCorrect ? 'success' : 'error');
       // Candidate must see evaluated rationale on this question before moving forward
       return;
@@ -3196,6 +3233,16 @@ const app = {
       this.practiceState.currentIndex++;
       this.renderPracticeQuestion();
       document.getElementById('practice-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      this.finishPracticeSession();
+    }
+  },
+
+  skipPracticeQuestion() {
+    if (!this.practiceState.questions || !this.practiceState.questions.length) return;
+    if (this.practiceState.currentIndex < this.practiceState.questions.length - 1) {
+      this.practiceState.currentIndex++;
+      this.renderPracticeQuestion();
     } else {
       this.finishPracticeSession();
     }

@@ -296,9 +296,45 @@ body[data-font="xl"] { font-size: 19px; }
   --ds-focus: #ffd60a;
 }
 
-/* Flagship Today Plan & Command Palette */
+/* Flagship Today Plan, Bento Dashboard & Command Palette */
 .pl-today-card {
   border-left: 4px solid var(--ds-primary);
+  background: linear-gradient(135deg, var(--ds-surface) 0%, var(--ds-surface-2) 100%);
+}
+.pl-dash-card {
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.pl-dash-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--sh-md);
+}
+.pl-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ds-text-muted);
+}
+.pl-quick-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  border-radius: var(--rad-lg);
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  box-shadow: var(--sh-sm);
+}
+.pl-quick-group {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 .pl-cmdk-item {
   width: 100%;
