@@ -27,8 +27,10 @@ import signal
 from datetime import datetime
 
 _ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-if _ROOT_DIR not in sys.path:
-    sys.path.insert(0, _ROOT_DIR)
+_SEEDS_DIR = os.path.join(_ROOT_DIR, "scripts", "seeds")
+for _p in (_ROOT_DIR, _SEEDS_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import database
 import config
@@ -1589,9 +1591,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         elif path == "/api/auth/google":
             ip = self.get_client_ip()
             ua = self.headers.get('User-Agent', '')
-            allowed, retry_sec = database.check_rate_limit(f"google_ip:{ip}", max_attempts=15)
+            allowed, retry_sec = database.check_rate_limit(f"google_ip:{ip}", max_attempts=10)
             if not allowed:
-                self.send_json({"success": False, "error": f"Too many attempts. Try again in {retry_sec}s."}, status_code=429)
+                self.send_json({"success": False, "code": "rate_limited", "error": f"Too many attempts. Try again in {retry_sec}s."}, status_code=429)
                 return
             try:
                 data = json.loads(body_bytes.decode('utf-8'))
@@ -1601,7 +1603,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 merge_guest = bool(data.get('merge_guest', True))
 
                 if not credential:
-                    self.send_json({"success": False, "error": "Missing Google credential token."}, status_code=400)
+                    self.send_json({"success": False, "code": "invalid_token", "error": "Missing Google credential token."}, status_code=400)
                     return
 
                 token_info = None
@@ -1621,21 +1623,25 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                         token_info = json.loads(resp.read().decode('utf-8'))
 
                 if token_info.get('iss') not in ('accounts.google.com', 'https://accounts.google.com'):
-                    self.send_json({"success": False, "error": "Invalid Google token issuer."}, status_code=401)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    self.send_json({"success": False, "code": "invalid_token", "error": "Invalid Google token issuer."}, status_code=401)
                     return
 
                 if GOOGLE_CLIENT_ID and token_info.get('aud') != GOOGLE_CLIENT_ID:
-                    self.send_json({"success": False, "error": "Google token audience mismatch."}, status_code=403)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    self.send_json({"success": False, "code": "audience_mismatch", "error": "Google token audience mismatch."}, status_code=403)
                     return
 
                 email_verified = str(token_info.get('email_verified', '')).lower() in ('true', '1')
                 if not email_verified:
-                    self.send_json({"success": False, "error": "Google email must be verified."}, status_code=403)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    self.send_json({"success": False, "code": "unverified_email", "error": "Google email must be verified."}, status_code=403)
                     return
 
                 google_sub = token_info.get('sub')
                 if not google_sub:
-                    self.send_json({"success": False, "error": "Invalid Google ID token."}, status_code=401)
+                    database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    self.send_json({"success": False, "code": "invalid_token", "error": "Invalid Google ID token."}, status_code=401)
                     return
 
                 profile = database.upsert_google_user(
@@ -1670,10 +1676,13 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 }, extra_cookies=cookies)
             except urllib.error.HTTPError:
                 database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
-                self.send_json({"success": False, "error": "Google token verification failed or expired."}, status_code=401)
+                self.send_json({"success": False, "code": "invalid_token", "error": "Google token verification failed or expired."}, status_code=401)
             except Exception as e:
                 traceback.print_exc()
-                self.send_json({"success": False, "error": f"Google verification error: {str(e)}"}, status_code=401)
+                database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                msg_low = str(e).lower()
+                err_code = "expired" if "expired" in msg_low else ("audience_mismatch" if "audience" in msg_low else "invalid_token")
+                self.send_json({"success": False, "code": err_code, "error": "Google sign-in could not be verified. Please retry."}, status_code=401)
             return
 
         # 12. Guest Sign-Up (random guest##### ID + strong PBKDF2 password + 8 recovery codes)
