@@ -503,10 +503,13 @@ const app = {
           fbBox.style.display = 'none';
           btnBox.style.display = 'flex';
           btnBox.innerHTML = '';
-          window.google.accounts.id.initialize({
-            client_id: cfg.google_client_id,
-            callback: (resp) => this.handleGoogleCredentialResponse(resp)
-          });
+          if (!this._gisInitialized) {
+            window.google.accounts.id.initialize({
+              client_id: cfg.google_client_id,
+              callback: (resp) => this.handleGoogleCredentialResponse(resp)
+            });
+            this._gisInitialized = true;
+          }
           window.google.accounts.id.renderButton(btnBox, {
             theme: this._gisButtonTheme(),
             size: 'large',
@@ -930,10 +933,13 @@ const app = {
           fallbackBox.style.display = 'none';
           container.style.display = 'flex';
           container.innerHTML = '';
-          window.google.accounts.id.initialize({
-            client_id: cfg.google_client_id,
-            callback: (resp) => this.handleGoogleCredentialResponse(resp)
-          });
+          if (!this._gisInitialized) {
+            window.google.accounts.id.initialize({
+              client_id: cfg.google_client_id,
+              callback: (resp) => this.handleGoogleCredentialResponse(resp)
+            });
+            this._gisInitialized = true;
+          }
           window.google.accounts.id.renderButton(container, {
             theme: this._gisButtonTheme(),
             size: 'large',
