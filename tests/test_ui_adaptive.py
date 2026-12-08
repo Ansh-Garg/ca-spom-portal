@@ -103,6 +103,10 @@ def run_ui_tests():
             page.click("#practice-options-container .option-item >> nth=0")
             page.click("#btn-practice-primary-mobile")
             page.wait_for_selector("#practice-feedback-panel", state="visible", timeout=10000)
+            assert page.is_visible("#practice-feedback-why"), "Explanation box not visible after checking answer!"
+            assert not page.evaluate("document.body.classList.contains('modal-open')"), "Body scroll stuck with modal-open!"
+            print("[PASS] Practice feedback & explanation visible and page scrollable")
+            page.wait_for_selector("#practice-feedback-panel", state="visible", timeout=10000)
 
             for label, w, h in VIEWPORTS:
                 page.set_viewport_size({"width": w, "height": h})

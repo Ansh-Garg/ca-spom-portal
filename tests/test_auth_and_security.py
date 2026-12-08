@@ -151,6 +151,11 @@ def run_tests():
         assert st == 429, f"Expected 429 rate limit, got {st}"
         print("[PASS] 7. Rate limiting locks after 5 failed login attempts")
 
+        # 7b. Google Sign-In corrupted token -> 401 with machine-readable code
+        st_gbad, gbad = rl_client("POST", "/api/auth/google", {"credential": "corrupted.jwt.token"})
+        assert st_gbad == 401 and gbad.get("code") in ("invalid_token", "expired", "audience_mismatch"), f"Unexpected: {st_gbad} {gbad}"
+        print("[PASS] 7b. Google Sign-In rejects corrupted credential with machine-readable code")
+
         # 8. Role & Admin Creation Rules (no first-user admin, no ADMIN_HANDLE, unlisted Google = user, last-owner protection)
         assert su_a.get("user", {}).get("role", "user") == "user", "Signup must never grant admin!"
         unlisted = database.upsert_google_user("sub_unlisted_999", email="nobody@example.com", name="Nobody", email_verified=True)

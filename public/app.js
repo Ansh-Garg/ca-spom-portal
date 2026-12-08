@@ -450,6 +450,13 @@ const app = {
     }
   },
 
+  _gisButtonTheme() {
+    const t = document.documentElement.getAttribute('data-theme') || 'light';
+    return (t === 'dark' || t === 'high-contrast' || (t === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches))
+      ? 'filled_black'
+      : 'outline';
+  },
+
   renderAuthGoogleButton(retries = 0) {
     const btnBox = document.getElementById('auth-google-btn');
     const fbBox = document.getElementById('auth-google-fallback');
@@ -457,22 +464,25 @@ const app = {
     const cfg = this.authConfig;
     if (cfg && cfg.google_enabled && cfg.google_client_id) {
       if (window.google?.accounts?.id) {
-        fbBox.style.display = 'none';
-        btnBox.style.display = 'flex';
-        btnBox.innerHTML = '';
-        window.google.accounts.id.initialize({
-          client_id: cfg.google_client_id,
-          callback: (resp) => this.handleGoogleCredentialResponse(resp)
-        });
-        window.google.accounts.id.renderButton(btnBox, {
-          theme: 'outline',
-          size: 'large',
-          width: 300,
-          text: 'continue_with'
-        });
-        return;
-      }
-      if (retries < 24) {
+        try {
+          fbBox.style.display = 'none';
+          btnBox.style.display = 'flex';
+          btnBox.innerHTML = '';
+          window.google.accounts.id.initialize({
+            client_id: cfg.google_client_id,
+            callback: (resp) => this.handleGoogleCredentialResponse(resp)
+          });
+          window.google.accounts.id.renderButton(btnBox, {
+            theme: this._gisButtonTheme(),
+            size: 'large',
+            width: 300,
+            text: 'continue_with'
+          });
+          return;
+        } catch (err) {
+          console.warn('GIS renderAuthGoogleButton fallback:', err);
+        }
+      } else if (retries < 24) {
         setTimeout(() => this.renderAuthGoogleButton(retries + 1), 250);
         return;
       }
@@ -886,23 +896,26 @@ const app = {
     const cfg = this.authConfig;
     if (cfg && cfg.google_enabled && cfg.google_client_id) {
       if (window.google?.accounts?.id) {
-        fallbackBox.style.display = 'none';
-        container.style.display = 'flex';
-        container.innerHTML = '';
-        window.google.accounts.id.initialize({
-          client_id: cfg.google_client_id,
-          callback: (resp) => this.handleGoogleCredentialResponse(resp)
-        });
-        window.google.accounts.id.renderButton(container, {
-          theme: 'outline',
-          size: 'large',
-          width: 280,
-          text: 'signin_with',
-          shape: 'rectangular'
-        });
-        return;
-      }
-      if (retries < 24) {
+        try {
+          fallbackBox.style.display = 'none';
+          container.style.display = 'flex';
+          container.innerHTML = '';
+          window.google.accounts.id.initialize({
+            client_id: cfg.google_client_id,
+            callback: (resp) => this.handleGoogleCredentialResponse(resp)
+          });
+          window.google.accounts.id.renderButton(container, {
+            theme: this._gisButtonTheme(),
+            size: 'large',
+            width: 280,
+            text: 'signin_with',
+            shape: 'rectangular'
+          });
+          return;
+        } catch (err) {
+          console.warn('GIS renderGoogleSignInButton fallback:', err);
+        }
+      } else if (retries < 24) {
         setTimeout(() => this.renderGoogleSignInButton(retries + 1), 250);
         return;
       }
@@ -954,6 +967,7 @@ const app = {
         }
 
         this.closeAuthScreen();
+        await this.initAuth();
         this.showLandingOrApp(true);
         await this.bootstrapAuthenticatedApp();
         this.showToast(
@@ -963,11 +977,15 @@ const app = {
           'success'
         );
       } else {
-        this.showToast(data.error || "Google Sign-In failed", 'error');
+        this.showToast(data.error || "Google Sign-In failed. Please retry.", 'error');
+        this.renderAuthGoogleButton();
+        this.renderGoogleSignInButton();
       }
     } catch (err) {
       console.error("Google Sign-In error:", err);
-      this.showToast("Network error during Google Sign-In", 'error');
+      this.showToast("Network error during Google Sign-In. Please retry.", 'error');
+      this.renderAuthGoogleButton();
+      this.renderGoogleSignInButton();
     }
   },
 
@@ -1263,6 +1281,8 @@ const app = {
     if (icon) {
       icon.textContent = next === 'dark' ? '🌙' : '☀️';
     }
+    this.renderAuthGoogleButton();
+    this.renderGoogleSignInButton();
   },
 
   // Switch Active Module: Set A vs Set B
