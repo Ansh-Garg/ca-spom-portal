@@ -377,6 +377,88 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "db": "error", "error": str(e)}, status_code=503)
             return
 
+        # 0a2. OAuth Redirect Fallback for Google Sign-In (Layer 3.5: ad-blockers / Safari ITP)
+        if path == "/auth/google/start":
+            if not GOOGLE_CLIENT_ID:
+                self.send_json({"success": False, "code": "missing_config", "error": "Google Sign-In is not configured."}, status_code=503)
+                return
+            state = secrets.token_urlsafe(24)
+            host = self.headers.get("Host", "localhost:8080")
+            proto = "https" if (self.headers.get("X-Forwarded-Proto", "").lower() == "https" or (config.IS_PRODUCTION and not host.startswith(("localhost", "127.0.0.1")))) else "http"
+            redirect_uri = f"{proto}://{host}/auth/google/callback"
+            auth_url = (
+                "https://accounts.google.com/o/oauth2/v2/auth?"
+                + urllib.parse.urlencode({
+                    "client_id": GOOGLE_CLIENT_ID,
+                    "redirect_uri": redirect_uri,
+                    "response_type": "code",
+                    "scope": "openid email profile",
+                    "state": state,
+                    "prompt": "select_account",
+                })
+            )
+            sec = "; Secure" if proto == "https" else ""
+            self.send_response(302)
+            self.send_header("Location", auth_url)
+            self.send_header("Set-Cookie", f"pl_oauth_state={state}; Path=/; Max-Age=600; HttpOnly; SameSite=Lax{sec}")
+            self.end_headers()
+            return
+
+        if path == "/auth/google/callback":
+            code_param = query.get("code", [""])[0]
+            state_param = query.get("state", [""])[0]
+            state_cookie = self.get_cookie("pl_oauth_state") or ""
+            if not code_param or not state_param or not secrets.compare_digest(state_param, state_cookie):
+                self.send_response(302)
+                self.send_header("Location", "/login?auth_error=invalid_state")
+                self.end_headers()
+                return
+            host = self.headers.get("Host", "localhost:8080")
+            proto = "https" if (self.headers.get("X-Forwarded-Proto", "").lower() == "https" or (config.IS_PRODUCTION and not host.startswith(("localhost", "127.0.0.1")))) else "http"
+            redirect_uri = f"{proto}://{host}/auth/google/callback"
+            try:
+                tok_req = urllib.request.Request(
+                    "https://oauth2.googleapis.com/token",
+                    data=urllib.parse.urlencode({
+                        "code": code_param,
+                        "client_id": GOOGLE_CLIENT_ID,
+                        "client_secret": config.GOOGLE_CLIENT_SECRET,
+                        "redirect_uri": redirect_uri,
+                        "grant_type": "authorization_code",
+                    }).encode("utf-8"),
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(tok_req, timeout=10) as resp:
+                    tok_data = json.loads(resp.read().decode("utf-8"))
+                id_tok = tok_data.get("id_token", "")
+                from google.oauth2 import id_token as google_id_token
+                from google.auth.transport import requests as google_requests
+                token_info = google_id_token.verify_oauth2_token(id_tok, google_requests.Request(), GOOGLE_CLIENT_ID, clock_skew_in_seconds=10)
+                if not token_info.get("email_verified") or not token_info.get("sub"):
+                    raise ValueError("Unverified Google account")
+                prof = database.upsert_google_user(
+                    google_sub=token_info["sub"],
+                    email=token_info.get("email", ""),
+                    name=token_info.get("name") or token_info.get("email", "Google User"),
+                    picture=token_info.get("picture", ""),
+                    email_verified=True,
+                )
+                raw_tok, csrf_tok, _ = database.create_session(prof["user_id"], self.get_client_ip(), self.headers.get("User-Agent", ""), remember_me=True)
+                sec = "; Secure" if proto == "https" else ""
+                self.send_response(302)
+                self.send_header("Location", "/choose-id" if prof.get("needs_handle") else "/")
+                self.send_header("Set-Cookie", f"{config.SESSION_COOKIE_NAME}={raw_tok}; Path=/; Max-Age={30*86400}; HttpOnly; SameSite=Lax{sec}")
+                self.send_header("Set-Cookie", f"{config.CSRF_COOKIE_NAME}={csrf_tok}; Path=/; Max-Age={30*86400}; SameSite=Lax{sec}")
+                self.send_header("Set-Cookie", "pl_oauth_state=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+                self.end_headers()
+            except Exception as e:
+                print(f"[auth/google/callback] failed code=oauth_callback_error err={e}")
+                self.send_response(302)
+                self.send_header("Location", "/login?auth_error=google_failed")
+                self.end_headers()
+            return
+
         # 0b. Static files & SPA routes (ZERO DB hits unless /admin*)
         if path == "/admin" or path.startswith("/admin/") or path in ("/admin.html", "/admin.js", "/admin.css"):
             sess_adm, prof_adm = self.get_authenticated_session()
@@ -1593,6 +1675,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             ua = self.headers.get('User-Agent', '')
             allowed, retry_sec = database.check_rate_limit(f"google_ip:{ip}", max_attempts=10)
             if not allowed:
+                print(f"[auth/google] failed code=rate_limited ip={ip}")
                 self.send_json({"success": False, "code": "rate_limited", "error": f"Too many attempts. Try again in {retry_sec}s."}, status_code=429)
                 return
             try:
@@ -1603,7 +1686,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 merge_guest = bool(data.get('merge_guest', True))
 
                 if not credential:
-                    self.send_json({"success": False, "code": "invalid_token", "error": "Missing Google credential token."}, status_code=400)
+                    print(f"[auth/google] failed code=missing_credential ip={ip}")
+                    self.send_json({"success": False, "code": "missing_credential", "error": "Missing Google credential token."}, status_code=400)
                     return
 
                 token_info = None
@@ -1624,23 +1708,27 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
                 if token_info.get('iss') not in ('accounts.google.com', 'https://accounts.google.com'):
                     database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    print(f"[auth/google] failed code=invalid_token ip={ip}")
                     self.send_json({"success": False, "code": "invalid_token", "error": "Invalid Google token issuer."}, status_code=401)
                     return
 
                 if GOOGLE_CLIENT_ID and token_info.get('aud') != GOOGLE_CLIENT_ID:
                     database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
-                    self.send_json({"success": False, "code": "audience_mismatch", "error": "Google token audience mismatch."}, status_code=403)
+                    print(f"[auth/google] failed code=audience_mismatch ip={ip}")
+                    self.send_json({"success": False, "code": "audience_mismatch", "error": "Google token audience mismatch."}, status_code=401)
                     return
 
                 email_verified = str(token_info.get('email_verified', '')).lower() in ('true', '1')
                 if not email_verified:
                     database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
-                    self.send_json({"success": False, "code": "unverified_email", "error": "Google email must be verified."}, status_code=403)
+                    print(f"[auth/google] failed code=unverified_email ip={ip}")
+                    self.send_json({"success": False, "code": "unverified_email", "error": "Google email must be verified."}, status_code=401)
                     return
 
                 google_sub = token_info.get('sub')
                 if not google_sub:
                     database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                    print(f"[auth/google] failed code=invalid_token ip={ip}")
                     self.send_json({"success": False, "code": "invalid_token", "error": "Invalid Google ID token."}, status_code=401)
                     return
 
@@ -1659,7 +1747,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
                 raw_tok, csrf_tok, _ = database.create_session(target_uid, ip, ua, remember_me=remember_me)
                 database.log_auth_event(target_uid, "google_login", ip, ua, {"merged_guest": merged})
-                sec = "; Secure" if (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') else ""
+                host_hdr = self.headers.get('Host', '').split(':')[0].lower()
+                is_https = (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') or (config.IS_PRODUCTION and host_hdr not in ('localhost', '127.0.0.1'))
+                sec = "; Secure" if is_https else ""
                 max_age = 30 * 86400 if remember_me else 7 * 86400
                 cookies = [
                     f"{config.SESSION_COOKIE_NAME}={raw_tok}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax{sec}",
@@ -1676,12 +1766,14 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 }, extra_cookies=cookies)
             except urllib.error.HTTPError:
                 database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
+                print(f"[auth/google] failed code=invalid_token ip={ip}")
                 self.send_json({"success": False, "code": "invalid_token", "error": "Google token verification failed or expired."}, status_code=401)
             except Exception as e:
                 traceback.print_exc()
                 database.record_auth_attempt(f"google_ip:{ip}", "google", success=False)
                 msg_low = str(e).lower()
                 err_code = "expired" if "expired" in msg_low else ("audience_mismatch" if "audience" in msg_low else "invalid_token")
+                print(f"[auth/google] failed code={err_code} ip={ip}")
                 self.send_json({"success": False, "code": err_code, "error": "Google sign-in could not be verified. Please retry."}, status_code=401)
             return
 
@@ -2308,6 +2400,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
 def run_server(port=PORT):
     import threading
+    if os.environ.get("RENDER", "").lower() == "true" and not GOOGLE_CLIENT_ID:
+        raise RuntimeError("GOOGLE_CLIENT_ID must be set in production (RENDER=true)")
 
     database.init_db()
 
@@ -2359,7 +2453,6 @@ def run_server(port=PORT):
     print(f" Set A: Part I Corporate Laws (70M) + Part II Economic Laws (30M)")
     print(f" Set B: Part I Strategic Cost (50M) + Part II Performance (50M)")
     print(f" Dynamic Shuffling & Provenance Tracking Active")
-    database.log_startup_admin_counts()
     print(f"============================================================")
     try:
         httpd.serve_forever()

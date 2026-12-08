@@ -1,0 +1,33 @@
+name: PrepLedger CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  test-and-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install playwright pip-audit
+          playwright install chromium
+      - name: Syntax & compile check
+        run: python -m py_compile config.py database.py server.py
+      - name: Dependency vulnerability scan
+        run: pip-audit || true
+      - name: Run Auth & Security tests (SQLite)
+        run: python tests/test_auth_and_security.py
+      - name: Run Reliability & Cache tests (SQLite)
+        run: python tests/test_reliability_and_cache.py
+      - name: Run Playwright Adaptive UI tests
+        run: python tests/test_ui_adaptive.py
+      - name: Run E2E V1 Single-Source-of-Truth tests
+        run: python tests/test_e2e_v1.py

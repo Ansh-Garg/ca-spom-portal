@@ -1,7 +1,0 @@
-User-agent: *
-Disallow: /api/
-Disallow: /settings
-Disallow: /profile/
-Allow: /
-Allow: /privacy
-Allow: /terms

@@ -955,6 +955,10 @@ const app = {
   },
 
   showGoogleSetupInfo() {
+    if (this.authConfig?.google_enabled) {
+      window.location.href = '/auth/google/start';
+      return;
+    }
     const hint = document.getElementById('google-setup-hint');
     if (hint) {
       hint.style.display = hint.style.display === 'none' ? 'block' : 'none';
@@ -964,6 +968,8 @@ const app = {
 
   async handleGoogleCredentialResponse(response) {
     if (!response || !response.credential) return;
+    if (this._googleAuthInFlight) return;
+    this._googleAuthInFlight = true;
     const currentGuestId = this.getUserId();
     const mergeEl = document.getElementById('merge-guest-checkbox');
     const mergeGuest = mergeEl ? mergeEl.checked : true;
@@ -1016,6 +1022,8 @@ const app = {
       this.showToast("Network error during Google Sign-In. Please retry.", 'error');
       this.renderAuthGoogleButton();
       this.renderGoogleSignInButton();
+    } finally {
+      this._googleAuthInFlight = false;
     }
   },
 
