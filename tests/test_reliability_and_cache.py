@@ -50,6 +50,9 @@ def req(opener, method, path, body=None, csrf=None, headers=None):
 
 def run_tests():
     database.init_db()
+    if database.get_landing_stats().get("total_mcqs", 0) < 60:
+        import seed_data
+        seed_data.seed_database()
     httpd = ThreadingHTTPServer(("127.0.0.1", PORT), server.SPOMRequestHandler)
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
@@ -95,26 +98,20 @@ def run_tests():
         print("[PASS] 1. Save, re-attempt (ON CONFLICT), idempotent retry & reload")
 
         # 2. Atomic mock submit + idempotent retry
+        st_mt, _, mt = req(op_a, "GET", "/api/mock-test?set=A&mode=quick_blitz", csrf=csrf_a)
+        assert st_mt == 200 and mt.get("session_id") and mt.get("questions"), f"Mock start failed: {st_mt} {mt}"
+        mq0 = mt["questions"][0]
         mock_evt = f"rel_mock_{int(time.time()*1000)}"
         mock_payload = {
-            "set_name": "A",
-            "mode": "quick_blitz",
+            "session_id": mt["session_id"],
             "time_taken_seconds": 45,
             "client_event_id": mock_evt,
-            "questions": [{
-                "id": q1["id"],
-                "selected_option": q1["correct_option"],
-                "correct_option": q1["correct_option"],
-                "marks": 2,
-                "chapter_code": q1["chapter_code"],
-                "section_group": q1["section_group"],
-                "topic": q1["topic"]
-            }]
+            "responses": {str(mq0["id"]): mq0["options"][0]["id"]},
         }
         st, _, s1 = req(op_a, "POST", "/api/submit-test", mock_payload, csrf=csrf_a)
         assert st == 200 and s1.get("success"), f"Mock submit failed: {s1}"
         st, _, s2 = req(op_a, "POST", "/api/submit-test", mock_payload, csrf=csrf_a)
-        assert st == 200 and s2.get("attempt_id") == s1.get("attempt_id"), f"Mock idempotency failed: {s1} vs {s2}"
+        assert st == 400 and not s2.get("success"), f"Duplicate mock session submit should be rejected: {st} {s2}"
         st, _, atts = req(op_a, "GET", "/api/attempts?limit=10", csrf=csrf_a)
         assert st == 200 and len(atts["data"]) == 1, f"Expected 1 attempt, got {len(atts['data'])}"
         print("[PASS] 2. Atomic mock submit & idempotent retry")
@@ -136,16 +133,17 @@ def run_tests():
         conc_errors = []
         def conc_save(i):
             try:
+                st_m, _, m_t = req(op_b, "GET", "/api/mock-test?set=A&mode=quick_blitz", csrf=csrf_b)
+                if st_m != 200 or not m_t.get("session_id"):
+                    conc_errors.append((st_m, m_t))
+                    return
+                m_q0 = m_t["questions"][0]
                 e_id = f"conc_{uid_b}_{i}_{int(time.time()*1000)}"
                 s_code, _, r_c = req(op_b, "POST", "/api/submit-test", {
-                    "set_name": "A", "mode": "quick_blitz", "time_taken_seconds": 10 + i,
+                    "session_id": m_t["session_id"],
+                    "time_taken_seconds": 10 + i,
                     "client_event_id": e_id,
-                    "questions": [{
-                        "id": q1["id"], "selected_option": q1["correct_option"],
-                        "correct_option": q1["correct_option"], "marks": 2,
-                        "chapter_code": q1["chapter_code"], "section_group": q1["section_group"],
-                        "topic": q1["topic"]
-                    }]
+                    "responses": {str(m_q0["id"]): m_q0["options"][0]["id"]},
                 }, csrf=csrf_b)
                 if s_code != 200 or not r_c.get("success"):
                     conc_errors.append((s_code, r_c))
