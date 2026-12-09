@@ -1647,7 +1647,7 @@
             Use your unique handle to log in or reference your profile across devices (3–24 chars: a-z, 0-9, _ or .).
           </p>
           <div class="sync-input-row">
-            <input type="text" id="custom-username-input" class="form-input" placeholder="e.g. ansh_ca" style="font-family: monospace; font-size: 0.82rem; padding: 0.4rem 0.6rem;">
+            <input type="text" id="custom-username-input" class="form-input" placeholder="e.g. future_ca" style="font-family: monospace; font-size: 0.82rem; padding: 0.4rem 0.6rem;">
             <button type="button" class="btn btn-primary btn-sm" onclick="app.updateCustomUsername()">Save @Handle</button>
           </div>
         </div>
@@ -1793,7 +1793,7 @@
         <form onsubmit="app.submitLoginForm(event)">
           <div class="form-group">
             <label for="auth-login-id">Guest ID or @handle</label>
-            <input type="text" id="auth-login-id" class="form-control" autocomplete="username" placeholder="e.g. guest48291 or @ansh_ca" required>
+            <input type="text" id="auth-login-id" class="form-control" autocomplete="username" placeholder="e.g. guest48291 or @ future_ca" required>
           </div>
           <div class="form-group">
             <label for="auth-login-pw">Password</label>
@@ -1865,7 +1865,7 @@
         <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">Pick a permanent handle (3–24 chars: letters, digits, <code>.</code>, <code>_</code>, <code>-</code>). Required to finish setup.</p>
         <div class="form-group">
           <label for="choose-id-input">Handle</label>
-          <input type="text" id="choose-id-input" class="form-control" placeholder="e.g. ansh_ca" oninput="app.debouncedHandleCheck(this.value)">
+          <input type="text" id="choose-id-input" class="form-control" placeholder="e.g.  future_ca" oninput="app.debouncedHandleCheck(this.value)">
           <div id="choose-id-status" aria-live="polite" style="font-size: 0.78rem; margin-top: 0.35rem;"></div>
           <div id="choose-id-suggestions" style="display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.4rem;"></div>
         </div>
