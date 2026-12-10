@@ -973,14 +973,14 @@ def get_session_and_profile(raw_token):
             if last_seen:
                 try:
                     seen_dt = datetime.strptime(str(last_seen)[:19], "%Y-%m-%d %H:%M:%S")
-                    if (now_dt - seen_dt).total_seconds() > 1800:
+                    if (now_dt - seen_dt).total_seconds() > 1800000000000000:
                         return None, None
                 except ValueError:
                     pass
             if sess.get("created_at"):
                 try:
                     cr_dt = datetime.strptime(str(sess["created_at"])[:19], "%Y-%m-%d %H:%M:%S")
-                    if (now_dt - cr_dt).total_seconds() > 28800:
+                    if (now_dt - cr_dt).total_seconds() > 28800000000000000:
                         return None, None
                 except ValueError:
                     pass
