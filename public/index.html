@@ -36,9 +36,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261215e">
-  <link rel="stylesheet" href="design-system.css?v=20261215e">
-  <link rel="stylesheet" href="adaptive.css?v=20261215e">
+  <link rel="stylesheet" href="styles.css?v=20261215f">
+  <link rel="stylesheet" href="design-system.css?v=20261215f">
+  <link rel="stylesheet" href="adaptive.css?v=20261215f">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -65,7 +65,7 @@
           </div>
           <div class="brand-text-group">
             <span class="brand-title" data-brand-name>PrepLedger</span>
-            <span class="brand-subline" data-brand-descriptor>CA Final SPOM practice and mocks</span>
+            <span class="brand-subline" data-brand-descriptor>CA Final &amp; SPOM practice and mocks</span>
           </div>
         </a>
         <nav class="landing-nav-links">
@@ -80,9 +80,9 @@
     <main class="landing-main">
       <!-- Hero -->
       <section class="landing-hero">
-        <span class="landing-kicker" data-brand-descriptor>CA Final SPOM practice and mocks</span>
-        <h1 class="landing-h1">Clear CA Final SPOM faster: practice the questions that actually matter.</h1>
-        <p class="landing-sub">Focused practice, full 100-mark CBT mocks, and a personal Mistakes Book built for Set A and Set B.</p>
+        <span class="landing-kicker" data-brand-descriptor>CA Final &amp; SPOM practice and mocks</span>
+        <h1 class="landing-h1">Master CA Final &amp; SPOM: stage-wise practice for every paper.</h1>
+        <p class="landing-sub">Structured around the ICAI New Scheme — qualify SPOM Sets A &amp; B first, then systematically prepare Group I and Group II.</p>
         <div class="landing-cta-row">
           <button type="button" class="btn btn-primary" onclick="app.openAuthScreen('login', 'google')">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
@@ -92,20 +92,56 @@
             Start as guest
           </button>
         </div>
-        <p class="landing-micro">Free. Your progress is saved to your account.</p>
+        <p class="landing-micro">Free. Your progress is saved across devices in your account.</p>
       </section>
 
-      <!-- Live Set A / Set B Cards -->
-      <section class="landing-sets">
-        <div class="landing-set-card">
-          <div class="landing-set-tag">Set A · 70M + 30M</div>
-          <h3>Corporate &amp; Economic Laws</h3>
-          <p><strong id="landing-set-a-mcqs">206</strong> verified MCQs across <strong id="landing-set-a-ch">12</strong> chapters</p>
+      <!-- ICAI 3-Stage Curriculum Architecture -->
+      <section class="landing-stages" aria-label="ICAI CA Final Syllabus Architecture">
+        <div class="landing-stage-block">
+          <div class="landing-stage-head">
+            <span class="badge badge-success">Stage 1 · Live Now</span>
+            <h2>Self-Paced Online Modules (SPOM)</h2>
+            <p>Mandatory pre-exam qualification (50% pass in 100-mark CBT, no negative marking).</p>
+          </div>
+          <div class="landing-sets">
+            <div class="landing-set-card">
+              <div class="landing-set-tag">Set A · 70M + 30M</div>
+              <h3>Corporate &amp; Economic Laws</h3>
+              <p><strong id="landing-set-a-mcqs">206</strong> verified MCQs across <strong id="landing-set-a-ch">12</strong> chapters</p>
+            </div>
+            <div class="landing-set-card">
+              <div class="landing-set-tag">Set B · 50M + 50M</div>
+              <h3>Strategic Cost &amp; Performance Mgmt</h3>
+              <p><strong id="landing-set-b-mcqs">142</strong> verified MCQs across <strong id="landing-set-b-ch">8</strong> chapters</p>
+            </div>
+          </div>
         </div>
-        <div class="landing-set-card">
-          <div class="landing-set-tag">Set B · 50M + 50M</div>
-          <h3>Strategic Cost &amp; Performance Mgmt</h3>
-          <p><strong id="landing-set-b-mcqs">142</strong> verified MCQs across <strong id="landing-set-b-ch">8</strong> chapters</p>
+
+        <div class="landing-groups-row">
+          <div class="landing-stage-block landing-stage-block--muted">
+            <div class="landing-stage-head">
+              <span class="badge badge-neutral">Stage 2 · Coming Soon</span>
+              <h3>CA Final · Group I</h3>
+              <p>Core financial reporting, valuation, and assurance papers.</p>
+            </div>
+            <ul class="landing-paper-list">
+              <li><strong>Paper 1 (FR):</strong> Financial Reporting</li>
+              <li><strong>Paper 2 (AFM):</strong> Advanced Financial Management</li>
+              <li><strong>Paper 3 (AUDIT):</strong> Advanced Auditing, Assurance &amp; Ethics</li>
+            </ul>
+          </div>
+          <div class="landing-stage-block landing-stage-block--muted">
+            <div class="landing-stage-head">
+              <span class="badge badge-neutral">Stage 3 · Coming Soon</span>
+              <h3>CA Final · Group II</h3>
+              <p>Direct/indirect taxation and integrated multidisciplinary cases.</p>
+            </div>
+            <ul class="landing-paper-list">
+              <li><strong>Paper 4 (DT):</strong> Direct Tax Laws &amp; International Taxation</li>
+              <li><strong>Paper 5 (IDT):</strong> Indirect Tax Laws</li>
+              <li><strong>Paper 6 (IBS):</strong> Integrated Business Solutions (Case Studies)</li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -158,7 +194,7 @@
         <h2>Frequently asked questions</h2>
         <div class="landing-faq-list">
           <details><summary>Is it free?</summary><p>Yes. Practice drills, 100-mark CBT mocks, and the Mistakes Book are free.</p></details>
-          <details><summary>Is it official ICAI?</summary><p>No. This is an independent study tool built for CA Final SPOM preparation.</p></details>
+          <details><summary>Is it official ICAI?</summary><p>No. This is an independent study platform built around the ICAI CA Final New Scheme (SPOM + Groups I &amp; II).</p></details>
           <details><summary>Where do sources come from?</summary><p>Questions are curated from ICAI study material, case booklets, faculty discussions, and student exam recalls.</p></details>
           <details><summary>What if I lose my guest password?</summary><p>Guest accounts have no email, so use one of the 8 one-time recovery codes shown during sign-up.</p></details>
           <details><summary>Does it work on mobile?</summary><p>Yes. Every screen, mock palette, and handbook is built for smartphone browsers.</p></details>
@@ -207,9 +243,13 @@
         </div>
       </div>
 
-      <!-- Subject Switcher -->
+      <!-- Syllabus Hub Switcher -->
       <div class="set-switcher" role="group" aria-label="Subject Module Selection">
-        <select id="subject-switcher" class="ds-select subject-switcher-select" aria-label="Active Subject" onchange="app.switchSubject(this.value)" style="display:none;min-height:40px;max-width:250px;font-weight:600;"></select>
+        <button type="button" id="subject-switcher-btn" class="subject-pill-btn" onclick="window.plSubjectCtx && window.plSubjectCtx.openSyllabusModal()" aria-haspopup="dialog" style="display:none">
+          <span class="badge badge-info" id="subject-pill-stage">SPOM</span>
+          <span class="subject-pill-name" id="subject-pill-name">Corporate &amp; Economic Laws</span>
+          <span aria-hidden="true">▾</span>
+        </button>
         <div id="legacy-set-pills" style="display:flex;gap:4px;">
           <button id="set-a-btn" class="set-pill active" onclick="app.switchSet('A')">
             <span class="set-pill-short">Set A</span>
@@ -1850,7 +1890,7 @@
         <form onsubmit="app.submitLoginForm(event)">
           <div class="form-group">
             <label for="auth-login-id">Guest ID or @handle</label>
-            <input type="text" id="auth-login-id" class="form-control" autocomplete="username" placeholder="guest48291 or @ansh_ca" required>
+            <input type="text" id="auth-login-id" class="form-control" autocomplete="username" placeholder="e.g. guest48291 or @candidate_01" required>
           </div>
           <div class="form-group">
             <label for="auth-login-pw">Password</label>
@@ -1877,7 +1917,7 @@
             <input type="text" id="signup-hp" tabindex="-1" autocomplete="off" style="position: absolute; left: -9999px; opacity: 0;">
             <div class="form-group">
               <label for="signup-name">Full name</label>
-              <input type="text" id="signup-name" class="form-control" autocomplete="name" maxlength="50" minlength="2" placeholder="e.g. Ansh Garg" oninput="const e=document.getElementById('auth-signup-error');if(e)e.style.display='none';" required>
+              <input type="text" id="signup-name" class="form-control" autocomplete="name" maxlength="50" minlength="2" placeholder="e.g. Aarav Sharma" oninput="const e=document.getElementById('auth-signup-error');if(e)e.style.display='none';" required>
             </div>
             <div class="form-group">
               <label for="signup-guest-id">Guest ID</label>
@@ -1925,7 +1965,7 @@
         <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">Letters, numbers, <code>.</code>, <code>_</code> or <code>-</code> (3–24 chars).</p>
         <div class="form-group">
           <label for="choose-id-input">Handle</label>
-          <input type="text" id="choose-id-input" class="form-control" placeholder="e.g. ansh_ca" oninput="app.debouncedHandleCheck(this.value)">
+          <input type="text" id="choose-id-input" class="form-control" placeholder="e.g. candidate_01" oninput="app.debouncedHandleCheck(this.value)">
           <div id="choose-id-status" aria-live="polite" style="font-size: 0.78rem; margin-top: 0.35rem;"></div>
           <div id="choose-id-suggestions" style="display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.4rem;"></div>
         </div>
@@ -1975,8 +2015,8 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="app.js?v=20261215e"></script>
-  <script src="features.js?v=20261215e"></script>
+  <script src="app.js?v=20261215f"></script>
+  <script src="features.js?v=20261215f"></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

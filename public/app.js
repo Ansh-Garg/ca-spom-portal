@@ -54,27 +54,108 @@ window.plSubjectCtx = (() => {
     });
   }
 
+  function _stageLabel(subj) {
+    const p = Number(subj?.paper_number || 0);
+    if (p >= 100) return 'SPOM';
+    if (p >= 1 && p <= 3) return 'Group I';
+    if (p >= 4 && p <= 6) return 'Group II';
+    return 'CA Final';
+  }
+
   function renderSwitcher() {
-    const sel = document.getElementById('subject-switcher');
+    const btn = document.getElementById('subject-switcher-btn');
     const pills = document.getElementById('legacy-set-pills');
-    const useDropdown = _enabled && _subjects.length > 0;
-    if (sel) sel.style.display = useDropdown ? 'inline-block' : 'none';
-    if (pills) pills.style.display = useDropdown ? 'none' : 'flex';
-    if (!sel || !_subjects.length) return;
-    const enrolledPub = _subjects.filter(s => s.is_published && s.is_enrolled);
-    const otherPub = _subjects.filter(s => s.is_published && !s.is_enrolled);
-    const comingSoon = _subjects.filter(s => !s.is_published);
-    const opts = [];
-    enrolledPub.forEach(s => opts.push(`<option value="${s.id}">${s.name}</option>`));
-    otherPub.forEach(s => opts.push(`<option value="${s.id}">${s.name}</option>`));
-    comingSoon.forEach(s => opts.push(`<option value="${s.id}" disabled>Paper ${s.paper_number}: ${s.name} (Coming soon)</option>`));
-    sel.innerHTML = opts.join('');
-    sel.value = String(getSubjectId());
+    const useHub = _enabled && _subjects.length > 0;
+    if (btn) btn.style.display = useHub ? 'inline-flex' : 'none';
+    if (pills) pills.style.display = useHub ? 'none' : 'flex';
+    const active = getSubject();
+    const stageEl = document.getElementById('subject-pill-stage');
+    const nameEl = document.getElementById('subject-pill-name');
+    if (stageEl) stageEl.textContent = _stageLabel(active);
+    if (nameEl) nameEl.textContent = active.name || active.code;
 
     const prefSet = document.getElementById('pref-set');
-    if (prefSet) {
+    if (prefSet && _subjects.length) {
       prefSet.innerHTML = _subjects.filter(s => s.is_published).map(s => `<option value="${s.id}">${s.name}</option>`).join('');
       prefSet.value = String(getSubjectId());
+    }
+  }
+
+  async function toggleNotifySubject(sid) {
+    try {
+      const subj = _findSubject(sid);
+      const next = !(subj && subj.notify_on_launch);
+      const res = await window.app.apiFetch(`/api/v1/subjects/${sid}/enroll`, {
+        method: 'POST',
+        body: { notify_on_launch: next }
+      });
+      const d = await res.json();
+      if (d && d.success && Array.isArray(d.data)) {
+        _subjects = d.data;
+        openSyllabusModal();
+        if (window.app?.showToast) {
+          window.app.showToast(next ? `We'll notify you when ${subj?.name || 'this paper'} launches.` : 'Launch notification removed.', 'info');
+        }
+      }
+    } catch (e) {}
+  }
+
+  function openSyllabusModal() {
+    const groups = [
+      {
+        title: 'Stage 1 · Self-Paced Online Modules (SPOM)',
+        subtitle: 'Mandatory pre-exam qualification (50% pass in 100M CBT, zero negative marking)',
+        items: _subjects.filter(s => Number(s.paper_number || 0) >= 100),
+      },
+      {
+        title: 'Stage 2 · CA Final Group I',
+        subtitle: 'Core Financial Reporting, Valuation & Assurance (Papers 1–3)',
+        items: _subjects.filter(s => Number(s.paper_number || 0) >= 1 && Number(s.paper_number || 0) <= 3),
+      },
+      {
+        title: 'Stage 3 · CA Final Group II',
+        subtitle: 'Taxation & Multidisciplinary Case Studies (Papers 4–6)',
+        items: _subjects.filter(s => Number(s.paper_number || 0) >= 4 && Number(s.paper_number || 0) <= 6),
+      },
+    ];
+    const activeId = getSubjectId();
+    const html = groups.map(g => `
+      <div class="syllabus-stage-group">
+        <div class="syllabus-stage-head">
+          <h4>${g.title}</h4>
+          <p>${g.subtitle}</p>
+        </div>
+        <div class="syllabus-paper-grid">
+          ${g.items.map(s => {
+            const isActive = Number(s.id) === Number(activeId);
+            const paperTag = Number(s.paper_number) >= 100
+              ? (s.code === 'LAW_SPOM' ? 'Set A' : 'Set B')
+              : `Paper ${s.paper_number}`;
+            if (s.is_published) {
+              return `<div class="syllabus-paper-card ${isActive ? 'is-active' : ''}">
+                <div class="syllabus-paper-top">
+                  <span class="badge badge-info">${paperTag}</span>
+                  <span class="badge badge-success">${isActive ? 'Active' : 'Live'}</span>
+                </div>
+                <strong>${s.name}</strong>
+                <span class="syllabus-paper-meta">${s.chapter_count || 0} chapters &middot; ${s.mcq_count || 0} MCQs</span>
+                <button type="button" class="btn ${isActive ? 'btn-secondary' : 'btn-primary'} btn-sm" onclick="app.switchSubject(${s.id}); window.plOverlayMgr && window.plOverlayMgr.closeTop();">${isActive ? 'Selected' : 'Switch to Paper'}</button>
+              </div>`;
+            }
+            return `<div class="syllabus-paper-card is-upcoming">
+              <div class="syllabus-paper-top">
+                <span class="badge badge-neutral">${paperTag}</span>
+                <span class="badge badge-neutral">Coming Soon</span>
+              </div>
+              <strong>${s.name}</strong>
+              <span class="syllabus-paper-meta">ICAI New Scheme syllabus</span>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.plSubjectCtx.toggleNotifySubject(${s.id})">${s.notify_on_launch ? '✓ Notifying on Launch' : 'Notify Me'}</button>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`).join('');
+    if (window.plFeatures && window.plFeatures._ensureModal) {
+      window.plFeatures._ensureModal('pl-syllabus-modal', 'CA Final & SPOM Syllabus Hub', html);
     }
   }
 
@@ -133,6 +214,8 @@ window.plSubjectCtx = (() => {
     loadSubjects,
     renderSwitcher,
     setSubject,
+    openSyllabusModal,
+    toggleNotifySubject,
   };
 })();
 

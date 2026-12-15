@@ -290,7 +290,23 @@
             ${tp.exam_day_mode && tp.exam_day_plan ? `<div style="margin-top:10px;padding:10px 12px;border-radius:var(--rad-md);background:var(--ds-warning-bg);font-size:13px"><strong>Exam-Day Mode (${fmtIN(tp.exam_day_plan.days_left ?? 0)}d left):</strong> ${tp.exam_day_plan.focus}</div>` : ''}
           </div>` : '';
 
+        const subjObj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : { id: 1, name: subjName, paper_number: 101 };
+        const stageTag = Number(subjObj.paper_number || 101) >= 100
+          ? 'Stage 1 · SPOM Qualification'
+          : (Number(subjObj.paper_number) <= 3 ? 'Stage 2 · CA Final Group I' : 'Stage 3 · CA Final Group II');
+        const stageStripHtml = `
+          <div class="card syllabus-track-bar" style="margin-bottom:var(--ds-space-4)">
+            <div class="card-body" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+              <div>
+                <span class="badge badge-info">${stageTag}</span>
+                <strong style="margin-left:8px;font-size:15px">${subjName}</strong>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="window.plSubjectCtx && window.plSubjectCtx.openSyllabusModal()">Browse All 8 Papers</button>
+            </div>
+          </div>`;
+
         host.innerHTML = `
+          ${stageStripHtml}
           ${todayHtml}
           <div class="pl-quick-bar">
             <div class="pl-quick-group">

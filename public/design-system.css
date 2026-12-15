@@ -679,3 +679,122 @@ body[data-font="xl"] { font-size: 19px; }
     animation-iteration-count: 1 !important;
   }
 }
+
+/* =========================================================================
+   SYLLABUS HUB PILL, MODAL & LANDING 3-STAGE ARCHITECTURE
+   ========================================================================= */
+.subject-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-height: 44px;
+  max-width: 280px;
+  padding: 0 var(--ds-space-3);
+  border-radius: var(--rad-pill);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font-size: var(--ds-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.subject-pill-btn:hover {
+  border-color: var(--ds-primary);
+  background: var(--ds-surface-2);
+}
+.subject-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.syllabus-stage-group {
+  margin-bottom: var(--ds-space-5);
+}
+.syllabus-stage-head h4 {
+  margin: 0 0 var(--ds-space-1) 0;
+  font-size: var(--ds-text-base);
+  color: var(--ds-text);
+}
+.syllabus-stage-head p {
+  margin: 0 0 var(--ds-space-3) 0;
+  font-size: var(--ds-text-xs);
+  color: var(--ds-text-muted);
+}
+.syllabus-paper-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: var(--ds-space-3);
+}
+.syllabus-paper-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  padding: var(--ds-space-3);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--rad-md);
+  background: var(--ds-surface);
+}
+.syllabus-paper-card.is-active {
+  border-color: var(--ds-primary);
+  box-shadow: var(--sh-sm);
+}
+.syllabus-paper-card.is-upcoming {
+  background: var(--ds-surface-2);
+}
+.syllabus-paper-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+.syllabus-paper-meta {
+  font-size: var(--ds-text-xs);
+  color: var(--ds-text-muted);
+  margin-bottom: auto;
+}
+
+.landing-stages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-5);
+  margin: var(--ds-space-5) 0;
+}
+.landing-stage-block {
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--rad-lg);
+  padding: var(--ds-space-5);
+}
+.landing-stage-block--muted {
+  background: var(--ds-surface-2);
+}
+.landing-stage-head h2,
+.landing-stage-head h3 {
+  margin: var(--ds-space-2) 0 var(--ds-space-1) 0;
+}
+.landing-stage-head p {
+  margin: 0 0 var(--ds-space-4) 0;
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-sm);
+}
+.landing-groups-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--ds-space-4);
+}
+.landing-paper-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  font-size: var(--ds-text-sm);
+  color: var(--ds-text);
+}
+@media (max-width: 520px) {
+  .subject-pill-btn { max-width: 170px; }
+  .landing-stage-block { padding: var(--ds-space-4); }
+}
