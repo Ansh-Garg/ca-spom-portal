@@ -45,4 +45,5 @@ ADMIN_BOOTSTRAP_TOKEN = os.environ.get("ADMIN_BOOTSTRAP_TOKEN", "").strip()
 SESSION_COOKIE_NAME = "pl_session"
 CSRF_COOKIE_NAME = "pl_csrf"
 LEGAL_DRAFT = os.environ.get("LEGAL_DRAFT", "true").strip().lower() in ("1", "true", "yes")
+ENABLE_SUBJECT_MODEL = os.environ.get("ENABLE_SUBJECT_MODEL", "true").strip().lower() in ("1", "true", "yes")
 IS_PRODUCTION = os.environ.get("RENDER", "").lower() == "true" or SITE_URL.startswith("https://")

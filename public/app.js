@@ -7,9 +7,138 @@
  * 100% Option Shuffling Preservation from Test to Evaluation Sheet
  */
 
+/**
+ * Global Subject Context (Single Source of Truth for active CA Final / SPOM subject)
+ */
+window.plSubjectCtx = (() => {
+  let _subjects = [];
+  let _currentSubjectId = 1;
+  let _enabled = false;
+  const _listeners = new Set();
+
+  function _findSubject(idOrCode) {
+    if (!idOrCode) return null;
+    const raw = String(idOrCode).trim();
+    return _subjects.find(s => String(s.id) === raw || String(s.code).toUpperCase() === raw.toUpperCase() || String(s.legacy_set || '').toUpperCase() === raw.toUpperCase()) || null;
+  }
+
+  function getSubjects() {
+    return _subjects.slice();
+  }
+
+  function getSubject() {
+    return _subjects.find(s => Number(s.id) === Number(_currentSubjectId)) || _subjects[0] || {
+      id: 1, code: 'LAW_SPOM', name: 'Corporate & Economic Laws (SPOM Set A)', paper_number: 101, is_published: true, legacy_set: 'A'
+    };
+  }
+
+  function getSubjectId() {
+    return Number(getSubject().id || 1);
+  }
+
+  function getLegacySet() {
+    const s = getSubject();
+    if (s.legacy_set) return s.legacy_set;
+    return String(s.code).toUpperCase() === 'SCPM_SPOM' ? 'B' : 'A';
+  }
+
+  function subscribe(fn) {
+    if (typeof fn === 'function') _listeners.add(fn);
+    return () => _listeners.delete(fn);
+  }
+
+  function _notify() {
+    const subj = getSubject();
+    _listeners.forEach(fn => {
+      try { fn(subj); } catch (e) { console.warn('plSubjectCtx listener error:', e); }
+    });
+  }
+
+  function renderSwitcher() {
+    const sel = document.getElementById('subject-switcher');
+    const pills = document.getElementById('legacy-set-pills');
+    const useDropdown = _enabled && _subjects.length > 0;
+    if (sel) sel.style.display = useDropdown ? 'inline-block' : 'none';
+    if (pills) pills.style.display = useDropdown ? 'none' : 'flex';
+    if (!sel || !_subjects.length) return;
+    const enrolledPub = _subjects.filter(s => s.is_published && s.is_enrolled);
+    const otherPub = _subjects.filter(s => s.is_published && !s.is_enrolled);
+    const comingSoon = _subjects.filter(s => !s.is_published);
+    const opts = [];
+    enrolledPub.forEach(s => opts.push(`<option value="${s.id}">${s.name}</option>`));
+    otherPub.forEach(s => opts.push(`<option value="${s.id}">${s.name}</option>`));
+    comingSoon.forEach(s => opts.push(`<option value="${s.id}" disabled>Paper ${s.paper_number}: ${s.name} (Coming soon)</option>`));
+    sel.innerHTML = opts.join('');
+    sel.value = String(getSubjectId());
+
+    const prefSet = document.getElementById('pref-set');
+    if (prefSet) {
+      prefSet.innerHTML = _subjects.filter(s => s.is_published).map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+      prefSet.value = String(getSubjectId());
+    }
+  }
+
+  async function loadSubjects(preferredSubjectId = null) {
+    try {
+      const res = await window.app.apiFetch('/api/v1/subjects');
+      const d = await res.json();
+      if (d && d.success && Array.isArray(d.data)) {
+        _subjects = d.data;
+        _enabled = Boolean(d.enable_subject_model);
+        const target = _findSubject(preferredSubjectId)
+          || _subjects.find(s => s.is_published && s.is_enrolled)
+          || _subjects.find(s => s.is_published)
+          || _subjects[0];
+        if (target) {
+          _currentSubjectId = Number(target.id);
+        }
+        renderSwitcher();
+      }
+    } catch (e) {
+      console.warn('loadSubjects failed:', e);
+    }
+    return getSubject();
+  }
+
+  async function setSubject(idOrCode, { persist = true, silent = false } = {}) {
+    const target = _findSubject(idOrCode);
+    if (!target) return getSubject();
+    if (!target.is_published) {
+      if (window.app?.showToast) window.app.showToast(`${target.name} syllabus is coming soon.`, 'info');
+      renderSwitcher();
+      return getSubject();
+    }
+    _currentSubjectId = Number(target.id);
+    if (window.app) {
+      window.app.currentSet = getLegacySet();
+    }
+    renderSwitcher();
+    if (persist && window.app?.userProfile) {
+      window.app.apiFetch('/api/user/preferences', {
+        method: 'POST',
+        body: { preferred_subject_id: _currentSubjectId, preferred_set: getLegacySet() }
+      }).catch(() => {});
+    }
+    if (!silent) _notify();
+    return target;
+  }
+
+  return {
+    getSubjects,
+    getSubject,
+    getSubjectId,
+    getLegacySet,
+    isEnabled: () => _enabled,
+    subscribe,
+    loadSubjects,
+    renderSwitcher,
+    setSubject,
+  };
+})();
+
 const app = {
   // Global State
-  currentSet: 'A', // 'A' (Corporate & Economic Laws) or 'B' (SCPM)
+  currentSet: 'A', // Legacy alias synced from plSubjectCtx
   activeTab: 'home',
   currentMockMode: 'full_mock_50', // 'full_mock_50', 'full_mock_70', 'quick_blitz'
   currentHandbookCategory: 'summary', // 'summary', 'limits', 'confused', 'traps', 'intelligence'
@@ -870,7 +999,22 @@ const app = {
     this.clearGuestIdentity();
     this.updateWorkspaceUI();
     try {
-      await this.switchSet(this.currentSet || 'A', false, true);
+      let prefSubId = null;
+      try {
+        const pr = await this.apiFetch('/api/user/preferences');
+        const pd = await pr.json();
+        if (pd && pd.success && pd.data) {
+          prefSubId = pd.data.preferred_subject_id || pd.data.preferred_set || null;
+          if (window.plFeatures) window.plFeatures.prefs = pd.data;
+        }
+      } catch (e) {}
+      if (window.plSubjectCtx) {
+        const activeSubj = await window.plSubjectCtx.loadSubjects(prefSubId);
+        this.currentSet = window.plSubjectCtx.getLegacySet();
+        await this.switchSubject(activeSubj.id, { showToastMessage: false, skipDashboardFetches: true, persist: false });
+      } else {
+        await this.switchSet(this.currentSet || 'A', false, true);
+      }
     } catch (e) {
       console.warn("switchSet error:", e);
     }
@@ -1476,16 +1620,41 @@ const app = {
     }
   },
 
+  subjectQueryParam() {
+    const sid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : (this.currentSet === 'B' ? 2 : 1);
+    return `subject_id=${encodeURIComponent(sid)}`;
+  },
+
+  async switchSubject(subjectIdOrCode, opts = {}) {
+    const { showToastMessage = true, skipDashboardFetches = false, persist = true } = opts;
+    if (this.isTestActive()) {
+      this.showToast("Finish or exit this test to change subject", 'warning');
+      if (window.plSubjectCtx) window.plSubjectCtx.renderSwitcher();
+      return;
+    }
+    const subj = window.plSubjectCtx
+      ? await window.plSubjectCtx.setSubject(subjectIdOrCode, { persist, silent: false })
+      : { id: 1, name: `Set ${this.currentSet}`, legacy_set: this.currentSet };
+    this.currentSet = window.plSubjectCtx ? window.plSubjectCtx.getLegacySet() : (this.currentSet || 'A');
+    return this._applySubjectUIUpdate(subj, showToastMessage, skipDashboardFetches);
+  },
+
   async switchSet(setName, showToastMessage = true, skipDashboardFetches = false) {
     if (this.isTestActive()) {
       this.showToast("Finish or exit this test to change set", 'warning');
       return;
     }
-    this.currentSet = setName.toUpperCase();
+    const codeOrSet = String(setName || 'A').toUpperCase();
+    const subj = window.plSubjectCtx && window.plSubjectCtx.getSubjects().length
+      ? await window.plSubjectCtx.setSubject(codeOrSet, { persist: true, silent: false })
+      : { id: codeOrSet === 'B' ? 2 : 1, name: codeOrSet === 'A' ? 'Corporate & Economic Laws (SPOM Set A)' : 'Strategic Cost & Performance Management (SPOM Set B)', legacy_set: codeOrSet };
+    this.currentSet = codeOrSet;
+    return this._applySubjectUIUpdate(subj, showToastMessage, skipDashboardFetches);
+  },
 
+  async _applySubjectUIUpdate(subj, showToastMessage = true, skipDashboardFetches = false) {
     const btnA = document.getElementById('set-a-btn');
     const btnB = document.getElementById('set-b-btn');
-
     if (btnA && btnB) {
       btnA.classList.toggle('active', this.currentSet === 'A');
       btnB.classList.toggle('active', this.currentSet === 'B');
@@ -1493,9 +1662,9 @@ const app = {
 
     const heroTitle = document.getElementById('hero-set-title');
     if (heroTitle) {
-      heroTitle.textContent = this.currentSet === 'A'
-        ? "Set A · Corporate and Economic Laws"
-        : "Set B · Strategic Cost & Performance Mgmt";
+      heroTitle.textContent = subj?.name || (this.currentSet === 'A'
+        ? "Corporate and Economic Laws"
+        : "Strategic Cost & Performance Mgmt");
     }
 
     const weightageBadge = document.getElementById('stat-weightage-badge');
@@ -1513,7 +1682,7 @@ const app = {
     }
 
     if (showToastMessage) {
-      this.showToast(`Switched to Set ${this.currentSet}`, 'info');
+      this.showToast(`Switched to ${subj?.name || ('Set ' + this.currentSet)}`, 'info');
     }
 
     this.selectedChapters = [];
@@ -1534,6 +1703,13 @@ const app = {
       this.loadQBQuestions();
     } else if (this.activeTab === 'practice') {
       this.renderCoverageHub();
+    } else if (this.activeTab === 'progress') {
+      this.loadProgressTab();
+    } else if (this.activeTab === 'plan') {
+      this.loadPlanTab();
+    } else if (this.activeTab === 'mocks') {
+      const mt = document.getElementById('mocks-subject-title');
+      if (mt) mt.textContent = `Mock Exams · ${subj?.name || ''}`;
     }
   },
 
@@ -1551,7 +1727,7 @@ const app = {
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
 
     // Update Top & Mobile Bottom Navigation Buttons
-    const navItems = ['home', 'handbook', 'practice', 'mistakes', 'studio'];
+    const navItems = ['home', 'handbook', 'practice', 'mocks', 'mistakes', 'progress', 'plan', 'studio'];
     navItems.forEach(item => {
       const btn = document.getElementById(`nav-${item}`);
       if (btn) btn.classList.toggle('active', item === tabName);
@@ -1592,6 +1768,70 @@ const app = {
     } else if (tabName === 'practice') {
       this.fetchQuestionBankCoverage();
       this.renderChapterSelectionGrid();
+    } else if (tabName === 'mocks') {
+      const mt = document.getElementById('mocks-subject-title');
+      const subj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : null;
+      if (mt && subj) mt.textContent = `Mock Exams · ${subj.name}`;
+    } else if (tabName === 'progress') {
+      this.loadProgressTab();
+    } else if (tabName === 'plan') {
+      this.loadPlanTab();
+    }
+  },
+
+  async loadProgressTab() {
+    const body = document.getElementById('progress-pane-body');
+    if (!body) return;
+    const subj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : { id: 1, name: 'Active Subject' };
+    const titleEl = document.getElementById('progress-subject-title');
+    if (titleEl) titleEl.textContent = `Progress & Mastery · ${subj.name}`;
+    body.innerHTML = '<div class="skeleton" style="height:140px"></div>';
+    try {
+      const res = await this.apiFetch(`/api/v1/subjects/${subj.id}/chapters`);
+      const d = await res.json();
+      const rows = (d && d.data) || [];
+      if (!rows.length) {
+        body.innerHTML = `<div class="empty-state"><p>No chapters published yet for ${subj.name}.</p><button type="button" class="btn btn-secondary" onclick="app.showTab('practice')">Go to Practice</button></div>`;
+        return;
+      }
+      body.innerHTML = `<div class="table-card">${rows.map(c => {
+        const total = Number(c.total_mcqs || 0);
+        const att = Number(c.attempted_mcqs || 0);
+        const mast = Number(c.mastered_mcqs || 0);
+        const pct = total ? Math.round((mast / total) * 100) : 0;
+        return `<div class="card"><div class="card-body" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+          <div style="flex:1;min-width:220px">
+            <strong>${c.name}</strong> <span class="badge badge-neutral">${c.weightage || 0}% weight</span>
+            <div style="font-size:13px;color:var(--ds-text-muted);margin-top:4px">${mast} / ${total} mastered &middot; ${att} attempted</div>
+            <div class="ui-progress" style="margin-top:8px"><div class="ui-progress__fill" style="width:${pct}%"></div></div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 10, '${c.code}')">Drill 10 Qs</button>
+        </div></div>`;
+      }).join('')}</div>`;
+    } catch (e) {
+      body.innerHTML = `<div class="empty-state"><p>Could not load chapter progress.</p><button type="button" class="btn btn-primary" onclick="app.loadProgressTab()">Retry</button></div>`;
+    }
+  },
+
+  async loadPlanTab() {
+    const body = document.getElementById('plan-pane-body');
+    if (!body) return;
+    const subj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : { id: 1, name: 'Active Subject' };
+    const titleEl = document.getElementById('plan-subject-title');
+    if (titleEl) titleEl.textContent = `Study Plan · ${subj.name}`;
+    body.innerHTML = '<div class="skeleton" style="height:140px"></div>';
+    try {
+      const res = await this.apiFetch(`/api/v1/today?${this.subjectQueryParam()}`);
+      const d = await res.json();
+      const tp = (d && d.data) || {};
+      const blocks = tp.blocks || [];
+      body.innerHTML = `
+        <div class="pl-dash-grid">
+          <div class="card"><div class="card-body"><h3>Daily Target</h3><p style="font-size:20px;font-weight:800;margin:4px 0">${tp.done_today || 0} / ${tp.daily_target || 20} Qs today</p><p style="font-size:13px;color:var(--ds-text-muted)">Due reviews: ${tp.due_now || 0} &middot; Unseen: ${tp.unseen || 0}</p></div></div>
+          ${blocks.map(b => `<div class="card"><div class="card-body"><h3>${b.label}</h3><p>${b.count} items (~${b.est_minutes} min)</p></div></div>`).join('')}
+        </div>`;
+    } catch (e) {
+      body.innerHTML = `<div class="empty-state"><p>Could not load study plan.</p><button type="button" class="btn btn-primary" onclick="app.loadPlanTab()">Retry</button></div>`;
     }
   },
 
@@ -1639,7 +1879,7 @@ const app = {
       this.chapters = cached;
     }
     try {
-      const res = await this.apiFetch(`/api/chapters?set=${setName}`);
+      const res = await this.apiFetch(`/api/chapters?${this.subjectQueryParam()}`);
       const data = await res.json();
       if (data.success) {
         this.chapters = data.data;
@@ -1673,7 +1913,7 @@ const app = {
 
   async fetchIntelligenceDashboard() {
     try {
-      const res = await this.apiFetch(`/api/intelligence/dashboard?set=${this.currentSet}`);
+      const res = await this.apiFetch(`/api/intelligence/dashboard?${this.subjectQueryParam()}`);
       const data = await res.json();
       if (data.success) {
         // Syllabus Metadata Banner
@@ -1804,7 +2044,7 @@ const app = {
 
   async fetchReadiness() {
     try {
-      const res = await this.apiFetch(`/api/readiness?set=${this.currentSet}`);
+      const res = await this.apiFetch(`/api/readiness?${this.subjectQueryParam()}`);
       const data = await res.json();
       if (!data.success || !data.data) return;
 
@@ -1854,7 +2094,7 @@ const app = {
 
     this.liveSearchTimer = setTimeout(async () => {
       try {
-        const res = await this.apiFetch(`/api/handbook/search?set=${this.currentSet}&q=${encodeURIComponent(q)}`);
+        const res = await this.apiFetch(`/api/handbook/search?${this.subjectQueryParam()}&q=${encodeURIComponent(q)}`);
         const data = await res.json();
         const results = (data.success && data.data) ? data.data : [];
 
@@ -1968,7 +2208,7 @@ const app = {
     if (!container) return;
 
     try {
-      const res = await this.apiFetch(`/api/handbook?set=${this.currentSet}&chapter=${encodeURIComponent(chapterCode)}`);
+      const res = await this.apiFetch(`/api/handbook?${this.subjectQueryParam()}&chapter=${encodeURIComponent(chapterCode)}`);
       const data = await res.json();
 
       const item = Array.isArray(data?.data) ? data.data[0] : data?.data;
@@ -2102,7 +2342,7 @@ const app = {
     container.innerHTML = `<div style="text-align: center; padding: 3rem; color: var(--text-muted);">Loading interactive flashcards...</div>`;
 
     try {
-      const res = await this.apiFetch(`/api/flashcards?set=${this.currentSet}&chapter=${chapterCode || ''}`);
+      const res = await this.apiFetch(`/api/flashcards?${this.subjectQueryParam()}&chapter=${chapterCode || ''}`);
       const data = await res.json();
 
       if (!data.success || !data.data || data.data.length === 0) {
@@ -2274,7 +2514,7 @@ const app = {
     const chapterCode = chapterSelect ? chapterSelect.value : (this.currentHandbookChapter || 'A_DIR');
 
     try {
-      const res = await this.apiFetch(`/api/handbook?set=${this.currentSet}&chapter=${chapterCode}`);
+      const res = await this.apiFetch(`/api/handbook?${this.subjectQueryParam()}&chapter=${chapterCode}`);
       const data = await res.json();
       if (!data.success || !data.data) {
         this.showToast("No notes available to print for this chapter.", 'error');
@@ -2396,7 +2636,7 @@ const app = {
     if (!container) return;
 
     try {
-      const res = await this.apiFetch(`/api/intelligence/topics?set=${this.currentSet}`);
+      const res = await this.apiFetch(`/api/intelligence/topics?${this.subjectQueryParam()}`);
       const data = await res.json();
 
       if (!data.success || data.data.length === 0) {
@@ -2615,7 +2855,7 @@ const app = {
       this.renderCoverageHub();
     }
     try {
-      const res = await this.apiFetch(`/api/question-bank-coverage?set=${this.currentSet}`);
+      const res = await this.apiFetch(`/api/question-bank-coverage?${this.subjectQueryParam()}`);
       const data = await res.json();
       if (data.success && data.data) {
         this.coverageState.data = data.data;
@@ -2927,7 +3167,7 @@ const app = {
       this.practiceState.incorrectCount = 0;
       this.showToast(`Loading practice questions...`, 'info');
 
-      let url = `/api/practice/questions?set=${this.currentSet}&mode=${mode}&count=${count}&shuffle_options=true`;
+      let url = `/api/practice/questions?${this.subjectQueryParam()}&mode=${mode}&count=${count}&shuffle_options=true`;
       if (chapterCode && chapterCode !== 'all') url += `&chapters=${encodeURIComponent(chapterCode)}`;
       if (cohort) url += `&cohort=${encodeURIComponent(cohort)}`;
 
@@ -3509,7 +3749,7 @@ const app = {
 
   async loadMistakesFromBackend() {
     try {
-      let url = `/api/mistakes?set=${this.currentSet}`;
+      let url = `/api/mistakes?${this.subjectQueryParam()}`;
       if (this.currentMistakeFilter !== 'all') {
         // capitalize filter for backend: unrevised -> Unrevised
         const capStatus = this.currentMistakeFilter.charAt(0).toUpperCase() + this.currentMistakeFilter.slice(1);
@@ -3616,7 +3856,7 @@ const app = {
       this.currentMockMode = mode;
       this.showToast(`Assembling exam for Set ${setName}...`, 'info');
 
-      let url = `/api/mock-test?set=${setName}&mode=${mode}&shuffle_options=true`;
+      let url = `/api/mock-test?${this.subjectQueryParam()}&mode=${mode}&shuffle_options=true`;
       if (chapters && chapters !== 'all') url += `&chapters=${encodeURIComponent(chapters)}&count=${count}`;
       if (cohort) url += `&cohort=${encodeURIComponent(cohort)}&count=${count}`;
 
@@ -4345,7 +4585,7 @@ const app = {
     if (!container) return;
 
     try {
-      const res = await this.apiFetch(`/api/research/logs?set=${this.currentSet}`);
+      const res = await this.apiFetch(`/api/research/logs?${this.subjectQueryParam()}`);
       const data = await res.json();
       if (data.success && data.data.length > 0) {
         container.innerHTML = data.data.map(r => `
@@ -4451,7 +4691,7 @@ const app = {
     if (!tableBody) return;
 
     try {
-      const res = await this.apiFetch(`/api/mcqs?set=${this.currentSet}&limit=50`);
+      const res = await this.apiFetch(`/api/mcqs?${this.subjectQueryParam()}&limit=50`);
       const data = await res.json();
       if (data.success) {
         this.qbQuestions = data.data;

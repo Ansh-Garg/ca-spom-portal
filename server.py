@@ -333,6 +333,16 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
+    def _resolve_subject_from_query(self, query, path, default_set='A', allow_none=False):
+        """Resolve (subject_id, legacy_set, subject_dict) from ?subject_id= or deprecated ?set=."""
+        subject_id = (query.get('subject_id', [None])[0] or '').strip() or None
+        set_param = (query.get('set', [None])[0] or '').strip() or None
+        if set_param and not subject_id:
+            print(f"[DEPRECATED_SET_PARAM] path={path} set={set_param}")
+        if allow_none and not subject_id and not set_param:
+            return None, None, None
+        return database.resolve_subject_context(subject_id=subject_id, set_param=set_param or default_set)
+
     def do_OPTIONS(self):
         self.send_response(200)
         self.send_header('Access-Control-Allow-Origin', '*')
@@ -499,7 +509,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 "legal_draft": config.LEGAL_DRAFT,
                 "site_url": config.SITE_URL,
                 "google_enabled": bool(GOOGLE_CLIENT_ID),
-                "google_client_id": GOOGLE_CLIENT_ID
+                "google_client_id": GOOGLE_CLIENT_ID,
+                "enable_subject_model": config.ENABLE_SUBJECT_MODEL
             }, cache_control="public, max-age=300")
             return
 
@@ -587,16 +598,32 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "data": database.get_user_preferences(user_id)})
             return
 
+        if path == "/api/subjects":
+            self.send_json({
+                "success": True,
+                "enable_subject_model": config.ENABLE_SUBJECT_MODEL,
+                "data": database.get_subjects(user_id=user_id),
+            })
+            return
+
+        if path.startswith("/api/subjects/") and path.endswith("/chapters"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "subjects" and parts[3] == "chapters":
+                sid, _, subj = database.resolve_subject_context(subject_id=parts[2])
+                chapters = database.get_subject_chapters_with_mastery(sid, user_id=user_id or "default")
+                self.send_json({"success": True, "subject_id": sid, "subject": subj, "data": chapters})
+                return
+
         if path in ("/api/dashboard/summary", "/api/v1/dashboard"):
-            set_name = query.get('set', ['A'])[0].upper()
-            ck = f"user:{user_id}:dash_v1:{set_name}"
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
+            ck = f"user:{user_id}:dash_v1:{sid}:{set_name}"
             cached = _CACHE.get(ck)
             if cached:
                 summary = cached[0]
             else:
                 summary = database.get_v1_dashboard(user_id, set_name=set_name)
                 _CACHE.set(ck, summary, ttl_sec=5)
-            self.send_json({"success": True, "data": summary})
+            self.send_json({"success": True, "subject_id": sid, "data": summary})
             return
 
         if path == "/api/practice/session":
@@ -650,8 +677,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/admin/item-analysis":
             if not self._require_permission("analytics.view", sess, profile):
                 return
-            set_name = query.get('set', ['A'])[0].upper()
-            self.send_json({"success": True, "data": database.get_admin_item_analysis(set_name=set_name)})
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
+            self.send_json({"success": True, "subject_id": sid, "data": database.get_admin_item_analysis(set_name=set_name)})
             return
 
         if path == "/api/admin/audit":
@@ -705,10 +732,10 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         if path == "/api/admin/mcqs":
             if not self._require_permission("content.review", sess, profile):
                 return
-            s_flt = query.get('set', [''])[0]
+            _, s_flt, _ = self._resolve_subject_from_query(query, path, allow_none=True)
             q_str = query.get('q', [''])[0]
             limit = int(query.get('limit', [40])[0] or 40)
-            self.send_json({"success": True, "data": database.admin_search_mcqs(set_name=s_flt, search=q_str, limit=limit)})
+            self.send_json({"success": True, "data": database.admin_search_mcqs(set_name=s_flt or '', search=q_str, limit=limit)})
             return
 
         if path == "/api/admin/analytics/funnel":
@@ -724,16 +751,16 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/today":
-            set_name = query.get('set', ['A'])[0].upper()
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
             exam_day = query.get('exam_day', ['0'])[0] == '1'
-            self.send_json({"success": True, "data": database.get_today_plan(user_id, set_name=set_name, exam_day_override=exam_day)})
+            self.send_json({"success": True, "subject_id": sid, "data": database.get_today_plan(user_id, set_name=set_name, exam_day_override=exam_day)})
             return
 
         if path == "/api/session/next":
-            set_name = query.get('set', ['A'])[0].upper()
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
             limit = int(query.get('limit', [15])[0] or 15)
             mode = query.get('mode', ['mixed'])[0]
-            self.send_json({"success": True, "data": database.get_next_session_queue(user_id, set_name=set_name, limit=limit, mode=mode)})
+            self.send_json({"success": True, "subject_id": sid, "data": database.get_next_session_queue(user_id, set_name=set_name, limit=limit, mode=mode)})
             return
 
         if path.startswith("/api/mock/analytics/"):
@@ -750,9 +777,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/review/queue":
-            set_name = query.get('set', ['A'])[0].upper()
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
             limit = int(query.get('limit', [30])[0] or 30)
-            self.send_json({"success": True, "data": database.get_unified_review_queue(user_id, set_name=set_name, limit=limit)})
+            self.send_json({"success": True, "subject_id": sid, "data": database.get_unified_review_queue(user_id, set_name=set_name, limit=limit)})
             return
 
         if path == "/api/notes":
@@ -799,14 +826,14 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 2. Chapters Metadata (global 5-min TTL cache + ETag)
         elif path == "/api/chapters":
-            set_name = query.get('set', [None])[0]
-            ck = f"global:chapters:{set_name or 'all'}"
+            sid, set_name, _ = self._resolve_subject_from_query(query, path, allow_none=True)
+            ck = f"global:chapters:{sid or set_name or 'all'}"
             cached = _CACHE.get(ck)
             if cached:
                 payload, etag = cached
             else:
                 chapters = database.get_chapters(set_name)
-                payload = {"success": True, "data": chapters}
+                payload = {"success": True, "subject_id": sid, "data": chapters}
                 etag = '"' + hashlib.md5(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"'
                 _CACHE.set(ck, payload, ttl_sec=300, etag=etag)
             self.send_json(payload, cache_control="private, max-age=60", etag=etag)
@@ -814,7 +841,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 3. Question Bank with Rich Filters
         elif path == "/api/mcqs":
-            set_name = query.get('set', [None])[0]
+            sid, set_name, _ = self._resolve_subject_from_query(query, path, allow_none=True)
             chapter_code = query.get('chapter', [None])[0]
             source_tag = query.get('source', [None])[0]
             section_group = query.get('section', [None])[0]
@@ -847,20 +874,20 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 4b. Question Bank Coverage & Cohort Metrics (per-user 45s TTL cache)
         elif path == "/api/question-bank-coverage":
-            set_name = query.get('set', ['A'])[0].upper()
-            ck = f"user:{user_id}:coverage:{set_name}"
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
+            ck = f"user:{user_id}:coverage:{sid}:{set_name}"
             cached = _CACHE.get(ck)
             if cached:
                 cov = cached[0]
             else:
                 cov = database.get_bank_coverage(set_name, user_id=user_id)
                 _CACHE.set(ck, cov, ttl_sec=45)
-            self.send_json({"success": True, "data": cov, "user_id": user_id})
+            self.send_json({"success": True, "subject_id": sid, "data": cov, "user_id": user_id})
             return
 
         # 5. Authentic 100 Marks Mock Generation (Section Weightage + Shuffling)
         elif path == "/api/mock-test":
-            set_name = query.get('set', ['A'])[0].upper()
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
             mode = query.get('mode', ['full_mock_50'])[0] # 'full_mock_50', 'full_mock_70', 'quick_blitz', 'custom_chapters', 'cohort'
             shuffle_options = query.get('shuffle_options', ['true'])[0].lower() == 'true'
             chapters_arg = query.get('chapters', [None])[0] or query.get('chapter', [None])[0]
@@ -1142,12 +1169,13 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 9. Exam Intelligence Dashboard & Recommendations
         elif path == "/api/intelligence/dashboard":
-            set_name = query.get('set', ['A'])[0].upper()
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
             stats = database.get_topic_stats(set_name)
             study_today = database.get_study_today_recommendations(set_name, limit=5, user_id=user_id)
             syllabus = database.get_syllabus_versions(set_name)
             self.send_json({
                 "success": True,
+                "subject_id": sid,
                 "set_name": set_name,
                 "stats": stats,
                 "study_today": study_today,
@@ -1157,26 +1185,26 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 10. Exam Intelligence Topics (with explainable 0-100 priority scores)
         elif path == "/api/intelligence/topics":
-            set_name = query.get('set', [None])[0]
+            sid, set_name, _ = self._resolve_subject_from_query(query, path, allow_none=True)
             chapter_code = query.get('chapter', [None])[0]
             priority_level = query.get('priority', [None])[0]
             search = query.get('search', [None])[0]
             topics = database.get_topics(set_name, chapter_code, priority_level, search)
-            self.send_json({"success": True, "count": len(topics), "data": topics})
+            self.send_json({"success": True, "subject_id": sid, "count": len(topics), "data": topics})
             return
 
         # 11. Important Topics & Revision Handbook Content (global 5-min TTL cache + ETag)
         elif path == "/api/handbook":
-            set_name = query.get('set', ['A'])[0].upper()
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
             chapter_code = query.get('chapter', [None])[0]
             category = query.get('category', [None])[0]
-            ck = f"global:handbook:{set_name}:{chapter_code or 'all'}:{category or 'all'}"
+            ck = f"global:handbook:{sid}:{set_name}:{chapter_code or 'all'}:{category or 'all'}"
             cached = _CACHE.get(ck)
             if cached:
                 payload, etag = cached
             else:
                 content = database.get_handbook_content(set_name, chapter_code, category)
-                payload = {"success": True, "count": len(content), "data": content}
+                payload = {"success": True, "subject_id": sid, "count": len(content), "data": content}
                 etag = '"' + hashlib.md5(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"'
                 _CACHE.set(ck, payload, ttl_sec=300, etag=etag)
             self.send_json(payload, cache_control="private, max-age=60", etag=etag)
@@ -1184,46 +1212,46 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 11b. Interactive Flashcards Deck (with student mastery state)
         elif path == "/api/flashcards":
-            set_name = query.get('set', [None])[0]
+            sid, set_name, _ = self._resolve_subject_from_query(query, path, allow_none=True)
             chapter_code = query.get('chapter', [None])[0]
             cards = database.get_flashcards(set_name, chapter_code, user_id=user_id)
-            self.send_json({"success": True, "count": len(cards), "data": cards, "user_id": user_id})
+            self.send_json({"success": True, "subject_id": sid, "count": len(cards), "data": cards, "user_id": user_id})
             return
 
         # 11c. Instant Limits, Thresholds & Formulas Search
         elif path == "/api/handbook/search":
-            set_name = query.get('set', [None])[0]
+            sid, set_name, _ = self._resolve_subject_from_query(query, path, allow_none=True)
             q_text = query.get('q', [''])[0].strip()
             results = database.search_handbook_limits(set_name, q_text)
-            self.send_json({"success": True, "count": len(results), "data": results})
+            self.send_json({"success": True, "subject_id": sid, "count": len(results), "data": results})
             return
 
         # 11d. Exam Readiness Index & Passing Predictor (per-user 45s TTL cache)
         elif path == "/api/readiness":
-            set_name = query.get('set', ['A'])[0].upper()
-            ck = f"user:{user_id}:readiness:{set_name}"
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
+            ck = f"user:{user_id}:readiness:{sid}:{set_name}"
             cached = _CACHE.get(ck)
             if cached:
                 readiness = cached[0]
             else:
                 readiness = database.get_exam_readiness(user_id=user_id, set_name=set_name)
                 _CACHE.set(ck, readiness, ttl_sec=45)
-            self.send_json({"success": True, "data": readiness, "user_id": user_id})
+            self.send_json({"success": True, "subject_id": sid, "data": readiness, "user_id": user_id})
             return
 
         # 12. My Mistakes Book (supports optional pagination)
         elif path == "/api/mistakes":
-            set_name = query.get('set', [None])[0]
+            sid, set_name, _ = self._resolve_subject_from_query(query, path, allow_none=True)
             status = query.get('status', [None])[0]
             limit = query.get('limit', [None])[0]
             offset = int(query.get('offset', [0])[0] or 0)
             mistakes = database.get_mistakes_book(set_name, status, user_id=user_id, limit=limit, offset=offset)
-            self.send_json({"success": True, "count": len(mistakes), "data": mistakes, "user_id": user_id})
+            self.send_json({"success": True, "subject_id": sid, "count": len(mistakes), "data": mistakes, "user_id": user_id})
             return
 
         # 13. Intelligent Practice Engine (10 Modes + Immediate Feedback)
         elif path == "/api/practice/questions":
-            set_name = query.get('set', ['A'])[0].upper()
+            sid, set_name, _ = self._resolve_subject_from_query(query, path)
             mode = query.get('mode', ['mixed'])[0]
             chapter_code = query.get('chapter', [None])[0] or query.get('chapters', [None])[0]
             count = int(query.get('count', [10])[0])
@@ -1241,6 +1269,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({
                 "success": True,
                 "session_id": drill_sid,
+                "subject_id": sid,
                 "set_name": set_name,
                 "mode": mode,
                 "count": len(final_qs),
@@ -1263,17 +1292,17 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 14. Research Records & Audit Log
         elif path == "/api/research/logs":
-            set_name = query.get('set', [None])[0]
+            sid, set_name, _ = self._resolve_subject_from_query(query, path, allow_none=True)
             source_type = query.get('source_type', [None])[0]
             records = database.get_research_records(set_name, source_type)
-            self.send_json({"success": True, "count": len(records), "data": records})
+            self.send_json({"success": True, "subject_id": sid, "count": len(records), "data": records})
             return
 
         # 15. Syllabus & Amendment Status
         elif path == "/api/syllabus/status":
-            set_name = query.get('set', [None])[0]
+            sid, set_name, _ = self._resolve_subject_from_query(query, path, allow_none=True)
             versions = database.get_syllabus_versions(set_name)
-            self.send_json({"success": True, "data": versions})
+            self.send_json({"success": True, "subject_id": sid, "data": versions})
             return
 
         # Serve SPA routes cleanly via public/index.html, or static files
@@ -2339,6 +2368,21 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             _invalidate_user_cache(user_id)
             self.send_json({"success": True, "data": prefs})
             return
+
+        elif path.startswith("/api/subjects/") and (path.endswith("/enroll") or path.endswith("/unsubscribe")):
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "subjects":
+                data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+                enroll_flag = parts[3] == "enroll"
+                notify_flag = bool(data.get("notify_on_launch", False))
+                ok, msg = database.enroll_user_subject(user_id, parts[2], enroll=enroll_flag, notify_on_launch=notify_flag)
+                _invalidate_user_cache(user_id)
+                self.send_json({
+                    "success": ok,
+                    "message": msg,
+                    "data": database.get_subjects(user_id=user_id),
+                }, status_code=200 if ok else 400)
+                return
 
         elif path == "/api/practice/report":
             data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}

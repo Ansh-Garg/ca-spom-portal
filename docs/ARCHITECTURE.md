@@ -2,7 +2,7 @@
 
 ## 1. System Overview & Request Lifecycle
 
-PrepLedger is a full-stack CA Final SPOM study portal (Set A: Corporate & Economic Laws; Set B: Strategic Cost & Performance Management) deployed on Render (Python `ThreadingHTTPServer`) with Neon Serverless PostgreSQL in production and SQLite fallback for zero-config local development.
+PrepLedger is a full-stack CA Final & SPOM study portal (SPOM Set A `LAW_SPOM`, SPOM Set B `SCPM_SPOM`, and the 6 CA Final syllabus subjects `FR`, `AFM`, `AUDIT`, `DT`, `IDT`, `IBS`) deployed on Render (Python `ThreadingHTTPServer`) with Neon Serverless PostgreSQL in production and SQLite fallback for zero-config local development.
 
 ```
 Browser (Landing / App Shell)
@@ -50,7 +50,7 @@ erDiagram
 ca-spom-portal/
 ├── config.py                  # 12-factor env config
 ├── server.py                  # HTTP router, caching, compression, security headers
-├── database.py                # Dual SQLite/Postgres adapter, migrations 001-004, queries
+├── database.py                # Dual SQLite/Postgres adapter, migrations 001-007, queries
 ├── app/                       # Layered domain & observability modules (Section 2)
 │   ├── domain/                # Pure typed business logic (mastery, handles, readiness, scoring)
 │   └── observability/         # Request timing, query counting, slow-query log, 24h/7d metrics

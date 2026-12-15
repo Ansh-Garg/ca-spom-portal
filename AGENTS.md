@@ -1,12 +1,12 @@
 # AGENTS.md — Standing Instructions for PrepLedger Coding Agents
 
 ## 1. Project Purpose
-PrepLedger (`https://ca-spom-portal.onrender.com/`) is a CA Final SPOM practice & mock-test portal for Set A (Corporate & Economic Laws) and Set B (Strategic Cost & Performance Management).
+PrepLedger (`https://ca-spom-portal.onrender.com/`) is a CA Final & SPOM practice & mock-test portal covering SPOM Set A (`LAW_SPOM`), SPOM Set B (`SCPM_SPOM`), and the 6 CA Final syllabus papers (`FR`, `AFM`, `AUDIT`, `DT`, `IDT`, `IBS`).
 
 ## 2. Architecture & Folder Map
 - `config.py`: 12-factor environment configuration.
 - `server.py`: HTTP server, `/api/v1/*` + legacy `/api/*` router, gzip/ETag caching, CSRF & security headers, `Server-Timing`.
-- `database.py`: Dual SQLite/Neon Postgres adapter, versioned migrations (`001`–`004`), repositories.
+- `database.py`: Dual SQLite/Neon Postgres adapter, versioned migrations (`001`–`007`), repositories.
 - `app/domain/`: Pure, strictly typed domain logic (`mastery.py`, `handles.py`, `readiness.py`, `scoring.py`).
 - `app/observability/`: `metrics.py` (`Server-Timing`, query counts, slow-query log >100ms, 24h/7d System Health).
 - `public/`: Static landing & app shell (`design-system.css`, `adaptive.css`, `app.js`, `features.js`, `strings.json`, `sw.js`).

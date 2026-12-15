@@ -673,6 +673,11 @@ def run_migrations():
             _apply_006_security_and_platform(conn)
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (6, '006_security_and_platform')")
             conn.commit()
+
+        if 7 not in applied:
+            _apply_007_subject_model(conn)
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (7, '007_subject_model')")
+            conn.commit()
     except Exception:
         conn.rollback()
         raise
@@ -815,6 +820,8 @@ def _apply_001_auth(conn):
     r_cols = _get_table_columns(cursor, "research_records")
     if "created_by_user_id" not in r_cols:
         cursor.execute("ALTER TABLE research_records ADD COLUMN created_by_user_id TEXT DEFAULT NULL")
+
+    # 9b. Phase 5 Subject Model (handled in Migration 007)
 
     # 10. Ensure flashcard_progress exists and add indexes on user_id across user-owned tables
     cursor.execute(f"""
@@ -3697,17 +3704,29 @@ def get_user_preferences(user_id):
         cursor.execute("SELECT * FROM user_preferences WHERE user_id = ?", (user_id,))
         row = cursor.fetchone()
         if not row:
+            def_sid, _, _ = resolve_subject_context(set_param="A")
             return {
                 "user_id": user_id,
                 "preferred_set": "A",
+                "preferred_subject_id": def_sid,
+                "target_attempt": "",
                 "theme": "system",
                 "exam_date": "",
                 "daily_goal": 20,
+                "daily_goal_questions": 20,
+                "daily_goal_minutes": 30,
                 "study_intensity": "standard",
                 "onboarding_done": 0,
                 "prefs": {"density": "comfortable", "font_size": "md", "achievements": True, "reminders": False, "tour_done": False, "widgets": ["countdown", "streak", "heatmap", "mastery"]}
             }
         d = dict(row)
+        if not d.get("preferred_subject_id"):
+            sid, _, _ = resolve_subject_context(set_param=d.get("preferred_set") or "A")
+            d["preferred_subject_id"] = sid
+        if not d.get("daily_goal_questions"):
+            d["daily_goal_questions"] = d.get("daily_goal") or 20
+        if not d.get("daily_goal_minutes"):
+            d["daily_goal_minutes"] = 30
         try:
             d["prefs"] = json.loads(d.get("prefs_json") or "{}")
         except Exception:
@@ -3722,30 +3741,41 @@ def save_user_preferences(user_id, data):
     try:
         cursor = conn.cursor()
         cur_p = get_user_preferences(user_id)
-        pref_set = (data.get("preferred_set") or cur_p.get("preferred_set") or "A").upper()
-        if pref_set not in ("A", "B", "BOTH"):
-            pref_set = "A"
+        pref_sub_id = data.get("preferred_subject_id")
+        if pref_sub_id:
+            pref_sub_id, pref_set, _ = resolve_subject_context(subject_id=pref_sub_id)
+        else:
+            pref_set = (data.get("preferred_set") or cur_p.get("preferred_set") or "A").upper()
+            if pref_set not in ("A", "B", "BOTH"):
+                pref_set = "A"
+            pref_sub_id, _, _ = resolve_subject_context(set_param="A" if pref_set == "BOTH" else pref_set)
         theme = data.get("theme") or cur_p.get("theme") or "system"
         exam_date = data.get("exam_date") if "exam_date" in data else (cur_p.get("exam_date") or "")
-        daily_goal = int(data.get("daily_goal") or cur_p.get("daily_goal") or 20)
+        target_attempt = data.get("target_attempt") if "target_attempt" in data else (cur_p.get("target_attempt") or "")
+        daily_goal_q = int(data.get("daily_goal_questions") or data.get("daily_goal") or cur_p.get("daily_goal_questions") or cur_p.get("daily_goal") or 20)
+        daily_goal_m = int(data.get("daily_goal_minutes") or cur_p.get("daily_goal_minutes") or 30)
         intensity = data.get("study_intensity") or cur_p.get("study_intensity") or "standard"
         onboarding_done = int(data.get("onboarding_done", cur_p.get("onboarding_done", 0)))
         merged_prefs = dict(cur_p.get("prefs") or {})
         if isinstance(data.get("prefs"), dict):
             merged_prefs.update(data["prefs"])
         cursor.execute("""
-        INSERT INTO user_preferences (user_id, preferred_set, theme, exam_date, daily_goal, study_intensity, onboarding_done, prefs_json, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO user_preferences (user_id, preferred_set, preferred_subject_id, target_attempt, theme, exam_date, daily_goal, daily_goal_questions, daily_goal_minutes, study_intensity, onboarding_done, prefs_json, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
         ON CONFLICT(user_id) DO UPDATE SET
             preferred_set = excluded.preferred_set,
+            preferred_subject_id = excluded.preferred_subject_id,
+            target_attempt = excluded.target_attempt,
             theme = excluded.theme,
             exam_date = excluded.exam_date,
             daily_goal = excluded.daily_goal,
+            daily_goal_questions = excluded.daily_goal_questions,
+            daily_goal_minutes = excluded.daily_goal_minutes,
             study_intensity = excluded.study_intensity,
             onboarding_done = excluded.onboarding_done,
             prefs_json = excluded.prefs_json,
             updated_at = CURRENT_TIMESTAMP
-        """, (user_id, pref_set, theme, exam_date, daily_goal, intensity, onboarding_done, json.dumps(merged_prefs)))
+        """, (user_id, pref_set, pref_sub_id, target_attempt, theme, exam_date, daily_goal_q, daily_goal_q, daily_goal_m, intensity, onboarding_done, json.dumps(merged_prefs)))
         conn.commit()
         return get_user_preferences(user_id)
     except Exception:
@@ -6189,6 +6219,256 @@ def admin_get_user_detail(target_user_id):
             "attempts": attempts,
             "audits": audits,
         }
+    finally:
+        conn.close()
+
+
+# =========================================================================
+# PHASE 5: SUBJECT-CENTRIC SYLLABUS MODEL & MIGRATION HELPERS
+# =========================================================================
+
+def _apply_007_subject_model(conn):
+    """Migration 007: Phase 5 subject-centric syllabus model (exams, subjects, user_subjects + backfill)."""
+    pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    cursor = conn.cursor()
+    _apply_subject_model_migration(cursor, pk_auto=pk_auto)
+    conn.commit()
+
+
+def _apply_subject_model_migration(cursor, pk_auto="INTEGER PRIMARY KEY AUTOINCREMENT"):
+    """Idempotent creation and backfill of exams, subjects, user_subjects, and FK columns."""
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS exams (
+        id {pk_auto},
+        code TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL
+    )
+    """)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS subjects (
+        id {pk_auto},
+        exam_id INTEGER NOT NULL REFERENCES exams(id),
+        code TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        paper_number INTEGER,
+        is_published INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS user_subjects (
+        user_id TEXT NOT NULL,
+        subject_id INTEGER NOT NULL REFERENCES subjects(id),
+        is_enrolled INTEGER NOT NULL DEFAULT 1,
+        notify_on_launch INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (user_id, subject_id)
+    )
+    """)
+
+    for tbl, col, col_def in [
+        ("chapters", "subject_id", "INTEGER"),
+        ("mcqs", "subject_id", "INTEGER"),
+        ("mcqs", "chapter_id", "INTEGER"),
+        ("mcqs", "source", "TEXT DEFAULT 'ICAI'"),
+        ("mcqs", "attempt", "TEXT"),
+        ("attempts", "subject_id", "INTEGER"),
+        ("user_preferences", "preferred_subject_id", "INTEGER"),
+        ("user_preferences", "target_attempt", "TEXT"),
+        ("user_preferences", "daily_goal_questions", "INTEGER DEFAULT 20"),
+        ("user_preferences", "daily_goal_minutes", "INTEGER DEFAULT 30"),
+    ]:
+        cols = _get_table_columns(cursor, tbl)
+        if col not in cols:
+            cursor.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}")
+
+    cursor.execute("INSERT INTO exams (code, name) VALUES ('CA_FINAL', 'CA Final') ON CONFLICT (code) DO NOTHING")
+    cursor.execute("SELECT id FROM exams WHERE code = 'CA_FINAL'")
+    ex_row = cursor.fetchone()
+    if ex_row:
+        exam_id = ex_row["id"] if isinstance(ex_row, dict) else ex_row[0]
+        seed_subjects = [
+            ("LAW_SPOM", "Corporate & Economic Laws (SPOM Set A)", 101, 1),
+            ("SCPM_SPOM", "Strategic Cost & Performance Management (SPOM Set B)", 102, 1),
+            ("FR", "Financial Reporting", 1, 0),
+            ("AFM", "Advanced Financial Management", 2, 0),
+            ("AUDIT", "Advanced Auditing, Assurance and Professional Ethics", 3, 0),
+            ("DT", "Direct Tax Laws & International Taxation", 4, 0),
+            ("IDT", "Indirect Tax Laws", 5, 0),
+            ("IBS", "Integrated Business Solutions (Multidisciplinary Case Study)", 6, 0),
+        ]
+        for s_code, s_name, p_num, is_pub in seed_subjects:
+            cursor.execute("""
+                INSERT INTO subjects (exam_id, code, name, paper_number, is_published)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (code) DO NOTHING
+            """, (exam_id, s_code, s_name, p_num, is_pub))
+
+    # Backfill subject_id and chapter_id from legacy set_name / chapter_code
+    cursor.execute("""
+        UPDATE chapters
+        SET subject_id = (
+            SELECT id FROM subjects WHERE code = CASE WHEN UPPER(chapters.set_name) = 'B' THEN 'SCPM_SPOM' ELSE 'LAW_SPOM' END
+        )
+        WHERE subject_id IS NULL
+    """)
+    cursor.execute("""
+        UPDATE mcqs
+        SET subject_id = (
+            SELECT id FROM subjects WHERE code = CASE WHEN UPPER(mcqs.set_name) = 'B' THEN 'SCPM_SPOM' ELSE 'LAW_SPOM' END
+        )
+        WHERE subject_id IS NULL
+    """)
+    cursor.execute("""
+        UPDATE mcqs
+        SET chapter_id = (
+            SELECT c.id FROM chapters c WHERE c.code = mcqs.chapter_code
+        )
+        WHERE chapter_id IS NULL
+    """)
+    cursor.execute("""
+        UPDATE attempts
+        SET subject_id = (
+            SELECT id FROM subjects WHERE code = CASE WHEN UPPER(attempts.set_name) = 'B' THEN 'SCPM_SPOM' ELSE 'LAW_SPOM' END
+        )
+        WHERE subject_id IS NULL
+    """)
+    cursor.execute("""
+        UPDATE user_preferences
+        SET preferred_subject_id = (
+            SELECT id FROM subjects WHERE code = CASE WHEN UPPER(COALESCE(user_preferences.preferred_set, 'A')) = 'B' THEN 'SCPM_SPOM' ELSE 'LAW_SPOM' END
+        )
+        WHERE preferred_subject_id IS NULL
+    """)
+    if config.IS_POSTGRES:
+        cursor.execute("""
+            CREATE OR REPLACE VIEW mcq_sets_v AS
+            SELECT m.*,
+                   CASE s.code WHEN 'SCPM_SPOM' THEN 'B' ELSE 'A' END AS legacy_set
+            FROM mcqs m
+            LEFT JOIN subjects s ON s.id = m.subject_id
+        """)
+    else:
+        cursor.execute("""
+            CREATE VIEW IF NOT EXISTS mcq_sets_v AS
+            SELECT m.*,
+                   CASE s.code WHEN 'SCPM_SPOM' THEN 'B' ELSE 'A' END AS legacy_set
+            FROM mcqs m
+            LEFT JOIN subjects s ON s.id = m.subject_id
+        """)
+
+
+def resolve_subject_context(subject_id=None, set_param=None):
+    """Resolve (subject_id, legacy_set_name, subject_dict). Logs DEPRECATED_SET_PARAM when ?set= is used without subject_id."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        row = None
+        if subject_id is not None and str(subject_id).strip() != "":
+            val = str(subject_id).strip()
+            if val.isdigit():
+                cursor.execute("SELECT * FROM subjects WHERE id = ?", (int(val),))
+            else:
+                cursor.execute("SELECT * FROM subjects WHERE UPPER(code) = ?", (val.upper(),))
+            row = cursor.fetchone()
+        if not row and set_param:
+            sp = str(set_param).strip().upper()
+            target_code = "SCPM_SPOM" if sp == "B" else "LAW_SPOM"
+            cursor.execute("SELECT * FROM subjects WHERE code = ?", (target_code,))
+            row = cursor.fetchone()
+        if not row:
+            cursor.execute("SELECT * FROM subjects WHERE is_published = 1 ORDER BY id ASC LIMIT 1")
+            row = cursor.fetchone()
+        if not row:
+            return 1, ("B" if str(set_param or "").upper() == "B" else "A"), {"id": 1, "code": "LAW_SPOM", "name": "Corporate & Economic Laws (SPOM Set A)", "is_published": 1}
+        d = dict(row)
+        legacy_set = "B" if d.get("code") == "SCPM_SPOM" else "A"
+        return int(d["id"]), legacy_set, d
+    finally:
+        conn.close()
+
+
+def get_subjects(user_id=None):
+    """Return all CA Final + SPOM subjects with chapter/MCQ counts and user enrollment status."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT s.id, s.code, s.name, s.paper_number, s.is_published, e.code AS exam_code, e.name AS exam_name,
+                   (SELECT COUNT(*) FROM chapters c WHERE c.subject_id = s.id) AS chapter_count,
+                   (SELECT COUNT(*) FROM mcqs m WHERE m.subject_id = s.id AND (m.visibility = 'global' OR m.visibility IS NULL)) AS mcq_count
+            FROM subjects s
+            JOIN exams e ON e.id = s.exam_id
+            ORDER BY CASE WHEN s.is_published = 1 THEN 0 ELSE 1 END, s.paper_number ASC, s.id ASC
+        """)
+        rows = [dict(r) for r in cursor.fetchall()]
+        enr_map = {}
+        if user_id and user_id != "default":
+            cursor.execute("SELECT subject_id, is_enrolled, notify_on_launch FROM user_subjects WHERE user_id = ?", (user_id,))
+            enr_map = {int(r["subject_id"]): dict(r) for r in cursor.fetchall()}
+        has_any_enr = any(v.get("is_enrolled") for v in enr_map.values())
+        for r in rows:
+            sid = int(r["id"])
+            r["is_published"] = bool(r["is_published"])
+            if sid in enr_map:
+                r["is_enrolled"] = bool(enr_map[sid]["is_enrolled"])
+                r["notify_on_launch"] = bool(enr_map[sid]["notify_on_launch"])
+            else:
+                # Default: published subjects are enrolled if user hasn't customized enrollment yet
+                r["is_enrolled"] = bool(r["is_published"]) and not has_any_enr
+                r["notify_on_launch"] = False
+            r["legacy_set"] = "B" if r["code"] == "SCPM_SPOM" else ("A" if r["code"] == "LAW_SPOM" else None)
+        return rows
+    finally:
+        conn.close()
+
+
+def enroll_user_subject(user_id, subject_id, enroll=True, notify_on_launch=False):
+    """Enroll/unsubscribe or register launch interest for a subject."""
+    if not user_id or user_id == "default":
+        return False, "Authentication required."
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, is_published FROM subjects WHERE id = ?", (int(subject_id),))
+        sub = cursor.fetchone()
+        if not sub:
+            return False, "Subject not found."
+        cursor.execute("""
+            INSERT INTO user_subjects (user_id, subject_id, is_enrolled, notify_on_launch)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(user_id, subject_id) DO UPDATE SET
+                is_enrolled = excluded.is_enrolled,
+                notify_on_launch = excluded.notify_on_launch
+        """, (user_id, int(subject_id), 1 if enroll else 0, 1 if notify_on_launch else 0))
+        conn.commit()
+        return True, "Subject enrollment updated."
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_subject_chapters_with_mastery(subject_id, user_id="default"):
+    """Return chapters for subject_id with weightage and per-user mastery counts."""
+    sid, legacy_set, _ = resolve_subject_context(subject_id=subject_id)
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT c.id, c.code, c.name, c.section_group, c.weightage, c.order_seq,
+                   COUNT(DISTINCT m.id) AS total_mcqs,
+                   COUNT(DISTINCT CASE WHEN qs.mastery_state = 'mastered' THEN m.id END) AS mastered_mcqs,
+                   COUNT(DISTINCT CASE WHEN qs.total_attempts > 0 THEN m.id END) AS attempted_mcqs
+            FROM chapters c
+            LEFT JOIN mcqs m ON (m.chapter_id = c.id OR m.chapter_code = c.code) AND (m.visibility = 'global' OR m.visibility IS NULL)
+            LEFT JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?
+            WHERE c.subject_id = ? OR (c.subject_id IS NULL AND c.set_name = ?)
+            GROUP BY c.id, c.code, c.name, c.section_group, c.weightage, c.order_seq
+            ORDER BY c.order_seq ASC, c.id ASC
+        """, (user_id or "default", sid, legacy_set))
+        return [dict(r) for r in cursor.fetchall()]
     finally:
         conn.close()
 

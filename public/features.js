@@ -180,8 +180,10 @@
         host.innerHTML = `<div class="pl-dash-grid">${'<div class="ui-card"><div class="ui-skeleton" style="height:90px"></div></div>'.repeat(4)}</div>`;
       }
       try {
+        const sid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : (window.app.currentSet === 'B' ? 2 : 1);
+        const subjName = window.plSubjectCtx ? window.plSubjectCtx.getSubject().name : `Set ${window.app.currentSet || 'A'}`;
         const set = window.app.currentSet || 'A';
-        const res = await window.app.apiFetch(`/api/v1/dashboard?set=${set}`);
+        const res = await window.app.apiFetch(`/api/v1/dashboard?subject_id=${encodeURIComponent(sid)}`);
         const d = await res.json();
         if (!d.success || !d.data) return;
         const s = d.data;
@@ -251,12 +253,12 @@
         }
 
         const weakHtml = (s.weak_chapters || []).length
-          ? s.weak_chapters.map(w => `
+          ? s.weak_chapters.slice(0, 3).map(w => `
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--ds-border)">
                 <span style="font-size:13px">${w.name} (${w.accuracy}%)</span>
-                <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px;padding:0 10px" onclick="app.showTab('practice'); app.startPracticeSession('chapter', 10, '${w.code}')">Drill</button>
+                <button type="button" class="ui-btn ui-btn--secondary" style="min-height:44px;padding:0 12px" onclick="app.showTab('practice'); app.startPracticeSession('chapter', 10, '${w.code}')">Drill these 10</button>
               </div>`).join('')
-          : '<div class="ui-empty" style="padding:12px">No weak chapters yet — keep practicing!</div>';
+          : '<div class="empty-state" style="padding:12px">No weak chapters yet — keep practicing!</div>';
 
         const resumeHtml = s.resume_practice
           ? `<button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.resumePracticeSession()">Resume Practice (Q${(s.resume_practice.current_index||0)+1})</button>`
@@ -277,7 +279,7 @@
           <div class="ui-card pl-today-card" style="margin-bottom:16px">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
               <div>
-                <div class="pl-kicker">Today's Focus &middot; Set ${set} <span data-pl-tooltip="Built from your due spaced-repetition items, Mistakes Book, and highest-weight unseen chapters." style="cursor:help">ⓘ</span></div>
+                <div class="pl-kicker">Today's Focus &middot; ${subjName} <span data-pl-tooltip="Built from your due spaced-repetition items, Mistakes Book, and highest-weight unseen chapters." style="cursor:help">ⓘ</span></div>
                 <div style="font-size:20px;font-weight:800;letter-spacing:-0.01em;margin-top:2px;font-variant-numeric:tabular-nums">${fmtIN(tp.done_today)} / ${fmtIN(tp.daily_target)} questions completed</div>
               </div>
               <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.startTodaySession()">Start Today's Session &rarr;</button>
@@ -372,11 +374,15 @@
       // Preferences
       const p = this.prefs || {};
       const prefSet = document.getElementById('pref-set');
-      if (prefSet) prefSet.value = p.preferred_set || 'A';
+      if (prefSet) prefSet.value = String(p.preferred_subject_id || (window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1));
+      const prefAttempt = document.getElementById('pref-attempt');
+      if (prefAttempt) prefAttempt.value = p.target_attempt || 'May 2027';
       const prefTheme = document.getElementById('pref-theme');
       if (prefTheme) prefTheme.value = p.theme || 'system';
       const prefGoal = document.getElementById('pref-goal');
-      if (prefGoal) prefGoal.value = p.daily_goal || 20;
+      if (prefGoal) prefGoal.value = p.daily_goal_questions || p.daily_goal || 20;
+      const prefGoalMin = document.getElementById('pref-goal-minutes');
+      if (prefGoalMin) prefGoalMin.value = p.daily_goal_minutes || 30;
       const prefExam = document.getElementById('pref-exam-date');
       if (prefExam) prefExam.value = p.exam_date || '';
       const prefDensity = document.getElementById('pref-density');
@@ -401,10 +407,16 @@
 
     async savePreferencesForm(e) {
       e.preventDefault();
+      const selSubId = Number(document.getElementById('pref-set')?.value || (window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1));
+      const dailyQs = Number(document.getElementById('pref-goal')?.value || 20);
+      const dailyMins = Number(document.getElementById('pref-goal-minutes')?.value || 30);
       const body = {
-        preferred_set: document.getElementById('pref-set')?.value || 'A',
+        preferred_subject_id: selSubId,
+        target_attempt: document.getElementById('pref-attempt')?.value || 'May 2027',
         theme: document.getElementById('pref-theme')?.value || 'system',
-        daily_goal: Number(document.getElementById('pref-goal')?.value || 20),
+        daily_goal: dailyQs,
+        daily_goal_questions: dailyQs,
+        daily_goal_minutes: dailyMins,
         exam_date: document.getElementById('pref-exam-date')?.value || '',
         onboarding_done: 1,
         prefs: {
@@ -418,6 +430,9 @@
       if (d.success) {
         this.prefs = d.data;
         this.applyPreferences(d.data);
+        if (window.app?.switchSubject) {
+          await window.app.switchSubject(selSubId, { showToastMessage: false, persist: false });
+        }
         window.app.showToast('Preferences saved!', 'success');
         this.loadDashboardSummary();
       }
@@ -449,22 +464,104 @@
       }
     },
 
-    // C. Onboarding Wizard
+    // C. 3-Step Skippable Onboarding Wizard (Sub-phase 5.3)
+    _onbStep: 1,
     openOnboardingWizard() {
+      this._onbStep = 1;
+      const list = document.getElementById('onb-subjects-list');
+      if (list) {
+        const subjects = (window.plSubjectCtx && window.plSubjectCtx.getSubjects().length)
+          ? window.plSubjectCtx.getSubjects()
+          : [
+              { id: 1, code: 'LAW_SPOM', name: 'Corporate & Economic Laws (SPOM Set A)', paper_number: 101, is_published: true, is_enrolled: true },
+              { id: 2, code: 'SCPM_SPOM', name: 'Strategic Cost & Performance Management (SPOM Set B)', paper_number: 102, is_published: true, is_enrolled: true }
+            ];
+        list.innerHTML = subjects.map(s => {
+          if (s.is_published) {
+            return `<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--ds-border);border-radius:var(--rad-md);cursor:pointer">
+              <span style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="onb-subj-chk" value="${s.id}" ${s.is_enrolled ? 'checked' : ''}> <strong>${s.name}</strong></span>
+              <span class="badge badge-success">Live</span>
+            </label>`;
+          }
+          return `<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--ds-border);border-radius:var(--rad-md);opacity:0.75">
+            <span>Paper ${s.paper_number}: ${s.name}</span>
+            <span style="display:flex;align-items:center;gap:6px"><input type="checkbox" class="onb-notify-chk" value="${s.id}" ${s.notify_on_launch ? 'checked' : ''}><span class="badge badge-neutral">Coming soon · Notify</span></span>
+          </label>`;
+        }).join('');
+      }
+      this._renderOnboardingStep();
       const m = document.getElementById('pl-onboarding-modal');
       if (m) OverlayMgr.open(m);
     },
 
+    _renderOnboardingStep() {
+      const step = this._onbStep || 1;
+      [1, 2, 3].forEach(n => {
+        const el = document.getElementById(`onb-step-${n}`);
+        if (el) el.style.display = n === step ? 'block' : 'none';
+      });
+      const badge = document.getElementById('onb-step-badge');
+      if (badge) badge.textContent = `Step ${step} of 3`;
+      const backBtn = document.getElementById('onb-back-btn');
+      const nextBtn = document.getElementById('onb-next-btn');
+      const saveBtn = document.getElementById('onb-save-btn');
+      if (backBtn) backBtn.style.display = step > 1 ? 'inline-flex' : 'none';
+      if (nextBtn) nextBtn.style.display = step < 3 ? 'inline-flex' : 'none';
+      if (saveBtn) saveBtn.style.display = step === 3 ? 'inline-flex' : 'none';
+    },
+
+    onboardingStep(delta) {
+      this._onbStep = Math.max(1, Math.min(3, (this._onbStep || 1) + delta));
+      this._renderOnboardingStep();
+    },
+
     async finishOnboarding(skip = false) {
-      const body = skip ? { onboarding_done: 1 } : {
-        preferred_set: document.getElementById('onb-set')?.value || 'A',
+      let preferredSubjectId = 1;
+      const subjects = window.plSubjectCtx ? window.plSubjectCtx.getSubjects() : [];
+      if (!skip) {
+        const checkedPub = Array.from(document.querySelectorAll('.onb-subj-chk:checked')).map(el => Number(el.value));
+        const allPub = Array.from(document.querySelectorAll('.onb-subj-chk')).map(el => Number(el.value));
+        const notifyIds = Array.from(document.querySelectorAll('.onb-notify-chk:checked')).map(el => Number(el.value));
+        if (checkedPub.length) preferredSubjectId = checkedPub[0];
+        else if (subjects.length) preferredSubjectId = Number((subjects.find(s => s.is_published) || subjects[0]).id);
+
+        for (const sid of allPub) {
+          const enrolled = checkedPub.length ? checkedPub.includes(sid) : sid === preferredSubjectId;
+          await window.app.apiFetch(`/api/v1/subjects/${sid}/${enrolled ? 'enroll' : 'unsubscribe'}`, { method: 'POST', body: {} }).catch(() => {});
+        }
+        for (const sid of notifyIds) {
+          await window.app.apiFetch(`/api/v1/subjects/${sid}/enroll`, { method: 'POST', body: { notify_on_launch: true } }).catch(() => {});
+        }
+      } else if (subjects.length) {
+        preferredSubjectId = Number((subjects.find(s => s.is_published) || subjects[0]).id);
+      }
+
+      const dailyQs = skip ? 20 : Number(document.getElementById('onb-goal')?.value || 20);
+      const dailyMins = skip ? 30 : Number(document.getElementById('onb-goal-minutes')?.value || 30);
+      const body = skip ? {
+        preferred_subject_id: preferredSubjectId,
+        daily_goal: 20,
+        daily_goal_questions: 20,
+        daily_goal_minutes: 30,
+        onboarding_done: 1
+      } : {
+        preferred_subject_id: preferredSubjectId,
+        target_attempt: document.getElementById('onb-attempt')?.value || 'May 2027',
         exam_date: document.getElementById('onb-exam')?.value || '',
-        daily_goal: Number(document.getElementById('onb-goal')?.value || 20),
+        daily_goal: dailyQs,
+        daily_goal_questions: dailyQs,
+        daily_goal_minutes: dailyMins,
         theme: document.getElementById('onb-theme')?.value || 'system',
         onboarding_done: 1
       };
       await window.app.apiFetch('/api/user/preferences', { method: 'POST', body }).catch(() => {});
       this.applyPreferences(body);
+      if (window.plSubjectCtx) {
+        await window.plSubjectCtx.loadSubjects(preferredSubjectId);
+      }
+      if (window.app?.switchSubject) {
+        await window.app.switchSubject(preferredSubjectId, { showToastMessage: false, persist: false });
+      }
       OverlayMgr.closeTop();
       this.loadDashboardSummary();
     },
@@ -619,8 +716,9 @@
     async loadItemAnalysis() {
       const box = document.getElementById('pl-admin-health-box');
       if (!box) return;
+      const sid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1;
       const set = window.app?.currentSet || 'A';
-      const res = await window.app.apiFetch(`/api/v1/admin/item-analysis?set=${set}`);
+      const res = await window.app.apiFetch(`/api/v1/admin/item-analysis?subject_id=${encodeURIComponent(sid)}`);
       const d = await res.json();
       if (!d.success) return;
       const items = d.data || [];
@@ -658,10 +756,10 @@
     },
 
     async openReviewQueue() {
-      const set = window.app?.currentSet || 'A';
+      const sid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1;
       const modal = this._ensureModal('pl-review-queue-modal', 'Unified Review Queue', '<div class="ui-skeleton" style="height:100px"></div>');
       try {
-        const res = await window.app.apiFetch(`/api/v1/review/queue?set=${set}&limit=25`);
+        const res = await window.app.apiFetch(`/api/v1/review/queue?subject_id=${encodeURIComponent(sid)}&limit=25`);
         const d = await res.json();
         const items = d.data || [];
         modal.querySelector('.pl-dyn-body').innerHTML = items.length
@@ -759,15 +857,16 @@
     },
 
     async openRevisionSheet() {
-      const set = window.app?.currentSet || 'A';
-      const modal = this._ensureModal('pl-revision-sheet-modal', `One-Page Revision Sheet (Set ${set})`, '<div class="ui-skeleton" style="height:100px"></div>');
+      const sid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1;
+      const subjName = window.plSubjectCtx ? window.plSubjectCtx.getSubject().name : 'Active Subject';
+      const modal = this._ensureModal('pl-revision-sheet-modal', `One-Page Revision Sheet · ${subjName}`, '<div class="ui-skeleton" style="height:100px"></div>');
       try {
-        const res = await window.app.apiFetch(`/api/v1/today?set=${set}`);
+        const res = await window.app.apiFetch(`/api/v1/today?subject_id=${encodeURIComponent(sid)}`);
         const d = await res.json();
         const tp = d.data || {};
         modal.querySelector('.pl-dyn-body').innerHTML = `
           <div class="pl-print-sheet" style="font-size:13px;line-height:1.5">
-            <p><strong>Set ${set} Focus Summary</strong> · Due reviews: ${fmtIN(tp.due_now || 0)} · Unseen: ${fmtIN(tp.unseen || 0)}</p>
+            <p><strong>${subjName} Focus Summary</strong> · Due reviews: ${fmtIN(tp.due_now || 0)} · Unseen: ${fmtIN(tp.unseen || 0)}</p>
             <h4>Priority Chapters</h4>
             <ul>${(tp.needle_movers || []).map(m => `<li><strong>${m.chapter}</strong>: ${m.explanation}</li>`).join('') || '<li>Complete a 10-question diagnostic first.</li>'}</ul>
             <h4>Primary Diagnosis</h4>
@@ -970,25 +1069,28 @@
         body.innerHTML = `
           <h3>Study Preferences</h3>
           <form id="sp-prefs-form">
-            <div class="ui-field"><label for="sp-set">Default Paper</label><select id="sp-set"><option value="A">Set A</option><option value="B">Set B</option></select></div>
+            <div class="ui-field"><label for="sp-set">Default Subject</label><select id="sp-set">${(window.plSubjectCtx ? window.plSubjectCtx.getSubjects().filter(s => s.is_published) : [{ id: 1, name: 'Corporate & Economic Laws (SPOM Set A)' }, { id: 2, name: 'Strategic Cost & Performance Management (SPOM Set B)' }]).map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</select></div>
             <div class="ui-field"><label for="sp-theme">Theme</label><select id="sp-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="high-contrast">High Contrast (AAA)</option></select></div>
             <div class="ui-field"><label for="sp-exam">Target Exam Date</label><input id="sp-exam" type="date" value="${prefs.exam_date || ''}"></div>
-            <div class="ui-field"><label for="sp-goal">Daily Question Target</label><input id="sp-goal" type="number" min="5" max="200" value="${prefs.daily_goal || 20}"></div>
+            <div class="ui-field"><label for="sp-goal">Daily Question Target</label><input id="sp-goal" type="number" min="5" max="200" value="${prefs.daily_goal_questions || prefs.daily_goal || 20}"></div>
             <button type="submit" class="ui-btn ui-btn--primary">Save Preferences</button>
           </form>`;
-        body.querySelector('#sp-set').value = prefs.preferred_set || 'A';
+        body.querySelector('#sp-set').value = String(prefs.preferred_subject_id || (window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1));
         body.querySelector('#sp-theme').value = prefs.theme || 'system';
         body.querySelector('#sp-prefs-form').onsubmit = async (e) => {
           e.preventDefault();
           setStatus('Saving...');
+          const sid = Number(document.getElementById('sp-set').value || 1);
           const b = {
-            preferred_set: document.getElementById('sp-set').value,
+            preferred_subject_id: sid,
             theme: document.getElementById('sp-theme').value,
             exam_date: document.getElementById('sp-exam').value,
             daily_goal: Number(document.getElementById('sp-goal').value || 20),
+            daily_goal_questions: Number(document.getElementById('sp-goal').value || 20),
           };
           const r = await window.app.apiFetch('/api/user/preferences', { method: 'POST', body: b });
           this.applyPreferences(b);
+          if (window.app?.switchSubject) await window.app.switchSubject(sid, { showToastMessage: false, persist: false });
           setStatus(r.ok ? 'Saved' : 'Failed');
         };
       } else if (section === 'data') {

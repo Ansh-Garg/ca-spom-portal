@@ -21,3 +21,4 @@ Every shipped feature maps to a real backend input, a visible user benefit, and 
 | **Linked Identities & Account Merge** | `identities`, `account_merges`, `/api/auth/identities/*` | Full-page Settings -> Sign-in Methods | `database.py` |
 | **Full-Page Settings Redesign** | `/settings` SPA route | `plFeatures.openSettingsPage()` | `tests/test_ui_adaptive.py` |
 | **Subscription Plans & Entitlements** | `plans`, `entitlements`, `can_user_access_feature()` | Settings -> Plan & Billing (`Free Plan`) | `docs/PAYWALL_PLAN.md` |
+| **CA Final Subject Model & Switcher** | `exams`, `subjects`, `user_subjects`, `/api/v1/subjects/*`, `ENABLE_SUBJECT_MODEL` | Header Subject Switcher + 3-Step Onboarding + Progress/Plan Tabs | `scripts/migrations/apply_005_subject_model.py`, `scripts/check.py` |

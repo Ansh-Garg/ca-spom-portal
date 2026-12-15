@@ -36,9 +36,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261215d">
-  <link rel="stylesheet" href="design-system.css?v=20261215d">
-  <link rel="stylesheet" href="adaptive.css?v=20261215d">
+  <link rel="stylesheet" href="styles.css?v=20261215e">
+  <link rel="stylesheet" href="design-system.css?v=20261215e">
+  <link rel="stylesheet" href="adaptive.css?v=20261215e">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -207,24 +207,30 @@
         </div>
       </div>
 
-      <!-- Set Switcher -->
+      <!-- Subject Switcher -->
       <div class="set-switcher" role="group" aria-label="Subject Module Selection">
-        <button id="set-a-btn" class="set-pill active" onclick="app.switchSet('A')">
-          <span class="set-pill-short">Set A</span>
-          <span class="set-pill-long">Law (70/30M)</span>
-        </button>
-        <button id="set-b-btn" class="set-pill" onclick="app.switchSet('B')">
-          <span class="set-pill-short">Set B</span>
-          <span class="set-pill-long">SCPM (50/50M)</span>
-        </button>
+        <select id="subject-switcher" class="ds-select subject-switcher-select" aria-label="Active Subject" onchange="app.switchSubject(this.value)" style="display:none;min-height:40px;max-width:250px;font-weight:600;"></select>
+        <div id="legacy-set-pills" style="display:flex;gap:4px;">
+          <button id="set-a-btn" class="set-pill active" onclick="app.switchSet('A')">
+            <span class="set-pill-short">Set A</span>
+            <span class="set-pill-long">Law (70/30M)</span>
+          </button>
+          <button id="set-b-btn" class="set-pill" onclick="app.switchSet('B')">
+            <span class="set-pill-short">Set B</span>
+            <span class="set-pill-long">SCPM (50/50M)</span>
+          </button>
+        </div>
       </div>
 
-      <!-- Desktop Nav Links -->
+      <!-- Desktop Nav Links (6 Subject-Aware Destinations) -->
       <ul class="nav-links">
         <li><button class="nav-item-btn active" id="nav-home" onclick="app.showTab('home')">Dashboard</button></li>
-        <li><button class="nav-item-btn" id="nav-handbook" onclick="app.showTab('handbook')">Handbook</button></li>
-        <li><button class="nav-item-btn" id="nav-practice" onclick="app.showTab('practice')">Testing Centre</button></li>
+        <li><button class="nav-item-btn" id="nav-practice" onclick="app.showTab('practice')">Practice</button></li>
+        <li><button class="nav-item-btn" id="nav-mocks" onclick="app.showTab('mocks')">Mocks</button></li>
         <li><button class="nav-item-btn" id="nav-mistakes" onclick="app.showTab('mistakes')">Mistakes <span class="nav-count-badge" id="nav-mistakes-count">0</span></button></li>
+        <li><button class="nav-item-btn" id="nav-progress" onclick="app.showTab('progress')">Progress</button></li>
+        <li><button class="nav-item-btn" id="nav-plan" onclick="app.showTab('plan')">Plan</button></li>
+        <li><button class="nav-item-btn" id="nav-handbook" style="display:none" onclick="app.showTab('handbook')">Handbook</button></li>
         <li><button class="nav-item-btn" id="nav-studio" style="display:none" onclick="app.showTab('studio')">Studio</button></li>
         <li><button class="nav-item-btn" id="nav-admin-btn" style="display:none" onclick="window.location.href='/admin'">Admin</button></li>
       </ul>
@@ -1287,6 +1293,58 @@
     </section>
 
     <!-- =========================================================================
+         TAB 5B: MOCK EXAMS (SUBJECT-AWARE)
+         ========================================================================= -->
+    <section id="tab-mocks" class="tab-pane">
+      <div class="page-header">
+        <div>
+          <h2 class="page-header__title" id="mocks-subject-title">Mock Exams</h2>
+          <p class="page-header__subtitle">Timed CBT simulations scoped to your active subject.</p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn-primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Start 100M Mock (50 Qs)</button>
+        </div>
+      </div>
+      <div id="mocks-pane-body" class="pl-dash-grid">
+        <div class="card"><div class="card-body"><h3>Full 100-Mark CBT</h3><p>50 MCQs &middot; 2 marks each &middot; weighted by ICAI section split.</p><button type="button" class="btn btn-primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Launch Full Mock</button></div></div>
+        <div class="card"><div class="card-body"><h3>Extended 70-Question CBT</h3><p>70 MCQs for deeper stamina &amp; mixed-chapter endurance.</p><button type="button" class="btn btn-secondary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_70')">Launch 70Q Mock</button></div></div>
+        <div class="card"><div class="card-body"><h3>Quick 25-Question Blitz</h3><p>Fast 45-minute mock for daily speed calibration.</p><button type="button" class="btn btn-secondary" onclick="app.startMockTest(app.currentSet || 'A', 'quick_blitz')">Launch Quick Blitz</button></div></div>
+      </div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 5C: PROGRESS & CHAPTER MASTERY (SUBJECT-AWARE)
+         ========================================================================= -->
+    <section id="tab-progress" class="tab-pane">
+      <div class="page-header">
+        <div>
+          <h2 class="page-header__title" id="progress-subject-title">Progress &amp; Mastery</h2>
+          <p class="page-header__subtitle">Chapter-level mastery, coverage, and revision notes for the active subject.</p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn-secondary" onclick="app.showTab('handbook')">Open Revision Handbook</button>
+        </div>
+      </div>
+      <div id="progress-pane-body"><div class="skeleton" style="height:140px"></div></div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 5D: STUDY PLAN (SUBJECT-AWARE)
+         ========================================================================= -->
+    <section id="tab-plan" class="tab-pane">
+      <div class="page-header">
+        <div>
+          <h2 class="page-header__title" id="plan-subject-title">Study Plan</h2>
+          <p class="page-header__subtitle">Daily blocks and high-yield chapters tailored to your attempt and goal.</p>
+        </div>
+        <div class="page-header__actions">
+          <button type="button" class="btn btn-primary" onclick="plFeatures.startTodaySession()">Start Today's Session</button>
+        </div>
+      </div>
+      <div id="plan-pane-body"><div class="skeleton" style="height:140px"></div></div>
+    </section>
+
+    <!-- =========================================================================
          TAB 7: MCQ STUDIO & RESEARCH ARCHIVE
          ========================================================================= -->
     <section id="tab-studio" class="tab-pane">
@@ -1917,8 +1975,8 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="app.js?v=20261215d"></script>
-  <script src="features.js?v=20261215d"></script>
+  <script src="app.js?v=20261215e"></script>
+  <script src="features.js?v=20261215e"></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
@@ -1954,10 +2012,12 @@
       </div>
       <div class="pl-settings-pane" data-pane="prefs" style="display:none;padding-top:14px">
         <form onsubmit="plFeatures.savePreferencesForm(event)">
-          <div class="ui-field"><label for="pref-set">Default Set</label><select id="pref-set"><option value="A">Set A</option><option value="B">Set B</option><option value="BOTH">Both</option></select></div>
+          <div class="ui-field"><label for="pref-set">Default Subject</label><select id="pref-set"><option value="1">Corporate &amp; Economic Laws (SPOM Set A)</option><option value="2">Strategic Cost &amp; Performance Management (SPOM Set B)</option></select></div>
+          <div class="ui-field"><label for="pref-attempt">Target Attempt</label><select id="pref-attempt"><option value="May 2027">May 2027</option><option value="Nov 2027">Nov 2027</option><option value="May 2028">May 2028</option></select></div>
           <div class="ui-field"><label for="pref-theme">Theme</label><select id="pref-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="high-contrast">High Contrast (AAA)</option></select></div>
           <div class="ui-field"><label for="pref-exam-date">Target Exam Date</label><input id="pref-exam-date" type="date"></div>
           <div class="ui-field"><label for="pref-goal">Daily Question Target</label><input id="pref-goal" type="number" min="5" max="200" value="20"></div>
+          <div class="ui-field"><label for="pref-goal-minutes">Daily Study Minutes</label><input id="pref-goal-minutes" type="number" min="10" max="480" value="30"></div>
           <div class="ui-field"><label for="pref-density">Density</label><select id="pref-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
           <div class="ui-field"><label for="pref-font">Font Size</label><select id="pref-font"><option value="md">Standard</option><option value="lg">Large</option><option value="xl">Extra Large</option></select></div>
           <label class="ui-toggle"><input type="checkbox" id="pref-achievements" checked><span>Show Achievements on Dashboard</span></label>
@@ -1974,18 +2034,39 @@
     </div>
   </div>
 
-  <!-- First-Run Onboarding Wizard -->
+  <!-- First-Run 3-Step Onboarding Wizard -->
   <div class="modal-overlay" id="pl-onboarding-modal" role="dialog" aria-modal="true" aria-label="Study Setup">
-    <div class="modal-content" style="max-width:480px">
-      <h3 style="margin-top:0">Welcome to PrepLedger</h3>
-      <p style="font-size:13px;color:var(--ds-text-muted)">Personalize your SPOM study desk (you can skip or change anytime).</p>
-      <div class="ui-field"><label for="onb-set">Which SPOM Set?</label><select id="onb-set"><option value="A">Set A (Law)</option><option value="B">Set B (SCPM)</option><option value="BOTH">Both Sets</option></select></div>
-      <div class="ui-field"><label for="onb-exam">Target Exam Date</label><input id="onb-exam" type="date"></div>
-      <div class="ui-field"><label for="onb-goal">Daily Questions Goal</label><input id="onb-goal" type="number" value="20" min="5" max="200"></div>
-      <div class="ui-field"><label for="onb-theme">Theme</label><select id="onb-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
-      <div style="display:flex;gap:8px;margin-top:12px">
+    <div class="modal-content" style="max-width:520px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <h3 style="margin:0">Set up your CA Final Desk</h3>
+        <span id="onb-step-badge" class="badge badge-info">Step 1 of 3</span>
+      </div>
+      <p style="font-size:13px;color:var(--ds-text-muted);margin-top:0">Choose your attempt, subjects, and daily study goal. You can skip or change these anytime.</p>
+
+      <div id="onb-step-1" class="onb-step">
+        <div class="ui-field"><label for="onb-exam-code">Target Exam</label><select id="onb-exam-code"><option value="CA_FINAL">CA Final</option></select></div>
+        <div class="ui-field"><label for="onb-attempt">Target Attempt</label><select id="onb-attempt"><option value="May 2027">May 2027</option><option value="Nov 2027">Nov 2027</option><option value="May 2028">May 2028</option></select></div>
+        <div class="ui-field"><label for="onb-exam">Exam Date (optional)</label><input id="onb-exam" type="date"></div>
+      </div>
+
+      <div id="onb-step-2" class="onb-step" style="display:none">
+        <div class="ui-field">
+          <label>Select Your Subjects</label>
+          <div id="onb-subjects-list" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;padding:2px"></div>
+        </div>
+      </div>
+
+      <div id="onb-step-3" class="onb-step" style="display:none">
+        <div class="ui-field"><label for="onb-goal">Daily Questions Goal</label><input id="onb-goal" type="number" value="20" min="5" max="200"></div>
+        <div class="ui-field"><label for="onb-goal-minutes">Daily Study Minutes</label><input id="onb-goal-minutes" type="number" value="30" min="10" max="480"></div>
+        <div class="ui-field"><label for="onb-theme">Theme</label><select id="onb-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:16px">
         <button type="button" class="ui-btn ui-btn--ghost" style="flex:1" onclick="plFeatures.finishOnboarding(true)">Skip</button>
-        <button type="button" class="ui-btn ui-btn--primary" style="flex:2" onclick="plFeatures.finishOnboarding(false)">Save &amp; Start</button>
+        <button type="button" id="onb-back-btn" class="ui-btn ui-btn--secondary" style="display:none;flex:1" onclick="plFeatures.onboardingStep(-1)">Back</button>
+        <button type="button" id="onb-next-btn" class="ui-btn ui-btn--primary" style="flex:2" onclick="plFeatures.onboardingStep(1)">Next</button>
+        <button type="button" id="onb-save-btn" class="ui-btn ui-btn--primary" style="display:none;flex:2" onclick="plFeatures.finishOnboarding(false)">Save &amp; Start</button>
       </div>
     </div>
   </div>
