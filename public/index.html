@@ -36,9 +36,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261215">
-  <link rel="stylesheet" href="design-system.css?v=20261215">
-  <link rel="stylesheet" href="adaptive.css?v=20261215">
+  <link rel="stylesheet" href="styles.css?v=20261215b">
+  <link rel="stylesheet" href="design-system.css?v=20261215b">
+  <link rel="stylesheet" href="adaptive.css?v=20261215b">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -48,7 +48,7 @@
     <div class="cold-start-box">
       <div class="cold-start-spinner"></div>
       <div class="cold-start-brand" data-brand-name>PrepLedger</div>
-      <p class="cold-start-msg">Preparing your study desk... Free-tier servers may take a few seconds on first load.</p>
+      <p class="cold-start-msg">Preparing your study desk...</p>
     </div>
   </div>
 
@@ -260,12 +260,12 @@
       <div id="pl-dashboard-enhanced"></div>
       <!-- Editorial Hero Header -->
       <div class="hero-card">
-        <div class="hero-tag">CA Final SPOM Syllabus Reference • 0 Negative Marking • 50% Passing Standard <span title="Last verified on 2026-12-04. Always verify current ICAI announcements." style="opacity:0.85">(Verified 2026-12-04)</span></div>
+        <div class="hero-tag">CA Final SPOM &middot; 0 Negative Marking &middot; 50% Passing</div>
         <h1 class="hero-title">
-          CA Final SPOM <span class="hero-highlight" id="hero-set-title">Set A · Corporate & Economic Laws</span>
+          CA Final SPOM <span class="hero-highlight" id="hero-set-title">Set A · Corporate &amp; Economic Laws</span>
         </h1>
         <p class="hero-desc">
-          Structured, exam-focused study workspace for the <strong>ICAI Self-Paced Online Modules (SPOM)</strong>. Incorporates ICAI BoS study material weightages, offline test recalls from TCS iON examination appointments, and faculty insights from CA Harsh Gupta, CA Shubham Singhal, and CA Sankalp Kanstiya. <a href="#" onclick="plOverlayMgr.open(document.getElementById('pl-about-modal')); return false;" style="color:var(--ds-primary);font-weight:600">About &amp; Methodology</a>
+          Focused SPOM practice, 100-mark CBT mocks, and spaced revision. <a href="#" onclick="plOverlayMgr.open(document.getElementById('pl-about-modal')); return false;" style="color:var(--ds-primary);font-weight:600">About</a>
         </p>
 
         <div class="hero-stats-row">
@@ -1764,14 +1764,11 @@
 </div><!-- /#app-shell -->
 
   <!-- Dedicated Auth Screen Modal (/login, /signup, /choose-id, /recover) -->
-  <div class="modal-overlay" id="auth-screen-modal">
-    <div class="modal-content" style="max-width: 460px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.75rem;">
-        <div>
-          <h3 class="modal-title" id="auth-modal-title" style="margin: 0; font-size: 1.2rem;">Sign in to PrepLedger</h3>
-          <p style="margin: 0.15rem 0 0 0; font-size: 0.78rem; color: var(--text-muted);" data-brand-descriptor>CA Final SPOM practice and mocks</p>
-        </div>
-        <button class="btn-icon" id="auth-modal-close-btn" onclick="app.closeAuthScreen()" title="Close" style="font-size: 1.25rem;">&times;</button>
+  <div class="modal-overlay" id="auth-screen-modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" onclick="if(event.target===this && document.getElementById('auth-pane-choose-id')?.style.display==='none') app.closeAuthScreen()">
+    <div class="modal-content" style="max-width: 420px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
+        <h3 class="modal-title" id="auth-modal-title" style="margin: 0; font-size: 1.2rem;">Sign in</h3>
+        <button type="button" class="btn-icon" id="auth-modal-close-btn" onclick="app.closeAuthScreen()" aria-label="Close" style="font-size: 1.25rem; min-width: 44px; min-height: 44px;">&times;</button>
       </div>
 
       <!-- Auth Tabs (Login / Sign up) -->
@@ -1783,31 +1780,31 @@
 
       <!-- Pane 1: Login -->
       <div id="auth-pane-login">
-        <div id="auth-google-box" style="margin-bottom: 1rem;">
-          <div id="auth-google-btn" style="display: flex; justify-content: center; min-height: 40px;"></div>
+        <div id="auth-google-box" style="margin-bottom: 0.85rem;">
+          <div id="auth-google-btn" style="display: flex; justify-content: center; min-height: 42px;"></div>
           <div id="auth-google-fallback" style="display: none;">
             <button type="button" class="google-fallback-btn" onclick="app.showGoogleSetupInfo()">
-              <span>Continue with Google (Setup Required)</span>
+              <span>Continue with Google</span>
             </button>
           </div>
         </div>
-        <div class="auth-divider"><span>or log in with ID / @handle</span></div>
+        <div class="auth-divider"><span>or</span></div>
         <form onsubmit="app.submitLoginForm(event)">
           <div class="form-group">
             <label for="auth-login-id">Guest ID or @handle</label>
-            <input type="text" id="auth-login-id" class="form-control" autocomplete="username" placeholder="e.g. guest48291 or @ future_ca" required>
+            <input type="text" id="auth-login-id" class="form-control" autocomplete="username" placeholder="guest48291 or @ansh_ca" required>
           </div>
           <div class="form-group">
             <label for="auth-login-pw">Password</label>
             <div class="pw-input-wrap">
-              <input type="password" id="auth-login-pw" class="form-control" autocomplete="current-password" placeholder="Enter your password" onkeyup="app.checkCapsLock(event, 'login-caps-warn')">
+              <input type="password" id="auth-login-pw" class="form-control" autocomplete="current-password" placeholder="Enter password" onkeyup="app.checkCapsLock(event, 'login-caps-warn')">
               <button type="button" class="pw-toggle-btn" onclick="app.togglePwVisibility('auth-login-pw', this)" aria-label="Show password">Show</button>
             </div>
             <small id="login-caps-warn" class="caps-warn" style="display: none;">Caps Lock is ON</small>
           </div>
-          <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; margin-bottom: 0.85rem; cursor: pointer;">
+          <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; margin-bottom: 0.9rem; cursor: pointer; color: var(--text-muted);">
             <input type="checkbox" id="auth-login-remember" checked>
-            <span>Remember me on this device (30 days)</span>
+            <span>Keep me signed in (30 days)</span>
           </label>
           <p id="auth-login-error" class="form-error-msg" style="display: none;" role="alert"></p>
           <button type="submit" id="auth-login-submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Log in</button>
@@ -1817,42 +1814,40 @@
       <!-- Pane 2: Guest Sign Up -->
       <div id="auth-pane-signup" style="display: none;">
         <div id="signup-form-step">
-          <div class="form-group">
-            <label>Your Generated Guest ID</label>
-            <div class="sync-input-row">
-              <input type="text" id="signup-guest-id" class="form-control" readonly style="font-family: monospace; font-weight: 700;">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="app.regenerateSignupGuestId()" title="Give me another">Shuffle</button>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="app.copyTextValue(document.getElementById('signup-guest-id').value)">Copy</button>
-            </div>
-          </div>
           <form onsubmit="app.submitGuestSignup(event)">
             <!-- Honeypot field -->
             <input type="text" id="signup-hp" tabindex="-1" autocomplete="off" style="position: absolute; left: -9999px; opacity: 0;">
             <div class="form-group">
-              <label for="signup-name">Your full name</label>
+              <label for="signup-name">Full name</label>
               <input type="text" id="signup-name" class="form-control" autocomplete="name" maxlength="50" minlength="2" placeholder="e.g. Ansh Garg" oninput="const e=document.getElementById('auth-signup-error');if(e)e.style.display='none';" required>
-              <small style="font-size: 0.74rem; color: var(--text-muted);">Your name is your identity here. It is linked to your Guest ID and you can change it later in Settings.</small>
             </div>
             <div class="form-group">
-              <label for="signup-pw">Password (min 8 characters)</label>
+              <label for="signup-guest-id">Guest ID</label>
+              <div class="sync-input-row">
+                <input type="text" id="signup-guest-id" class="form-control" readonly style="font-family: monospace; font-weight: 700;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="app.regenerateSignupGuestId()" title="Generate another ID">Shuffle</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="app.copyTextValue(document.getElementById('signup-guest-id').value)">Copy</button>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="signup-pw">Password (min 8 chars)</label>
               <div class="pw-input-wrap">
-                <input type="password" id="signup-pw" class="form-control" autocomplete="new-password" minlength="8" placeholder="Create a strong password" oninput="app.updateStrengthMeter(this.value)" onkeyup="app.checkCapsLock(event, 'signup-caps-warn')" required>
+                <input type="password" id="signup-pw" class="form-control" autocomplete="new-password" minlength="8" placeholder="Create password" oninput="app.updateStrengthMeter(this.value)" onkeyup="app.checkCapsLock(event, 'signup-caps-warn')" required>
                 <button type="button" class="pw-toggle-btn" onclick="app.togglePwVisibility('signup-pw', this)">Show</button>
               </div>
               <div class="pw-strength-bar"><div id="signup-strength-fill"></div></div>
               <small id="signup-strength-text" style="font-size: 0.74rem; color: var(--text-muted);"></small>
               <small id="signup-caps-warn" class="caps-warn" style="display: none;">Caps Lock is ON</small>
             </div>
-            <p class="auth-notice-box">Guest accounts have no email. We will show <strong>8 one-time recovery codes</strong> next — save them to reset a forgotten password.</p>
             <p id="auth-signup-error" class="form-error-msg" style="display: none;" role="alert"></p>
-            <button type="submit" id="auth-signup-submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Create Guest Account</button>
+            <button type="submit" id="auth-signup-submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Create Account</button>
           </form>
         </div>
 
         <!-- Step 2: Recovery Codes Shown Once -->
         <div id="signup-recovery-step" style="display: none;">
-          <h4 style="margin: 0 0 0.35rem 0;">Save Your 8 Recovery Codes</h4>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">These codes are shown <strong>only once</strong>. Each code can reset your password once if you forget it.</p>
+          <h4 style="margin: 0 0 0.35rem 0;">Save your recovery codes</h4>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">Shown <strong>once</strong>. Save them to reset a forgotten password.</p>
           <div id="recovery-codes-grid" class="recovery-codes-grid"></div>
           <div style="display: flex; gap: 0.5rem; margin: 0.75rem 0;">
             <button type="button" class="btn btn-secondary btn-sm" style="flex: 1; justify-content: center;" onclick="app.downloadRecoveryCodes()">Download .txt</button>
@@ -1860,23 +1855,23 @@
           </div>
           <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; margin-bottom: 0.85rem; cursor: pointer;">
             <input type="checkbox" id="recovery-ack-check" onchange="document.getElementById('recovery-continue-btn').disabled = !this.checked">
-            <span>I have saved my recovery codes in a safe place</span>
+            <span>I saved my recovery codes</span>
           </label>
-          <button type="button" id="recovery-continue-btn" class="btn btn-primary" style="width: 100%; justify-content: center;" disabled onclick="app.finishGuestSignupFlow()">Continue to Dashboard</button>
+          <button type="button" id="recovery-continue-btn" class="btn btn-primary" style="width: 100%; justify-content: center;" disabled onclick="app.finishGuestSignupFlow()">Continue</button>
         </div>
       </div>
 
       <!-- Pane 3: Mandatory Choose Your Handle (First-time Google user) -->
       <div id="auth-pane-choose-id" style="display: none;">
-        <h4 style="margin: 0 0 0.35rem 0;">Choose your unique @handle</h4>
-        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">Pick a permanent handle (3–24 chars: letters, digits, <code>.</code>, <code>_</code>, <code>-</code>). Required to finish setup.</p>
+        <h4 style="margin: 0 0 0.35rem 0;">Choose your @handle</h4>
+        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">Letters, numbers, <code>.</code>, <code>_</code> or <code>-</code> (3–24 chars).</p>
         <div class="form-group">
           <label for="choose-id-input">Handle</label>
-          <input type="text" id="choose-id-input" class="form-control" placeholder="e.g.  future_ca" oninput="app.debouncedHandleCheck(this.value)">
+          <input type="text" id="choose-id-input" class="form-control" placeholder="e.g. ansh_ca" oninput="app.debouncedHandleCheck(this.value)">
           <div id="choose-id-status" aria-live="polite" style="font-size: 0.78rem; margin-top: 0.35rem;"></div>
           <div id="choose-id-suggestions" style="display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.4rem;"></div>
         </div>
-        <button type="button" id="choose-id-submit" class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="app.submitChooseId()">Claim @Handle &amp; Enter</button>
+        <button type="button" id="choose-id-submit" class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="app.submitChooseId()">Continue</button>
       </div>
 
       <!-- Pane 4: Password Recovery -->
@@ -1887,8 +1882,8 @@
             <input type="text" id="recover-id" class="form-control" placeholder="e.g. guest48291" required>
           </div>
           <div class="form-group">
-            <label for="recover-code">One-time recovery code</label>
-            <input type="text" id="recover-code" class="form-control" style="font-family: monospace;" placeholder="e.g. A1B2-C3D4" required>
+            <label for="recover-code">Recovery code</label>
+            <input type="text" id="recover-code" class="form-control" style="font-family: monospace;" placeholder="A1B2-C3D4" required>
           </div>
           <div class="form-group">
             <label for="recover-new-pw">New password (min 8 chars)</label>
@@ -1922,8 +1917,8 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="app.js?v=20261215"></script>
-  <script src="features.js?v=20261215"></script>
+  <script src="app.js?v=20261215b"></script>
+  <script src="features.js?v=20261215b"></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
