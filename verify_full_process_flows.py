@@ -50,7 +50,7 @@ def request_json(method, path, body=None, user_id=None):
         return resp.status, json.loads(resp.read().decode("utf-8"))
 
 # Authenticate via Guest Signup before running process flows
-_, _su = request_json("POST", "/api/auth/guest/signup", {"password": "FlowTestPassword99!"})
+_, _su = request_json("POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "FlowTestPassword99!"})
 _csrf_token = _su["csrf_token"]
 _test_uid = _su["user_id"]
 

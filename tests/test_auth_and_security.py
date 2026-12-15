@@ -74,7 +74,7 @@ def run_tests():
 
         # 3. Guest Sign-Up + 600k PBKDF2 + 8 recovery codes + login + recovery
         client_a = make_client(base)
-        st, su_a = client_a("POST", "/api/auth/guest/signup", {"password": "StrongPass99!"})
+        st, su_a = client_a("POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "StrongPass99!"})
         assert st == 200 and su_a["user_id"].startswith("guest")
         uid_a = su_a["user_id"]
         csrf_a = su_a["csrf_token"]
@@ -107,7 +107,7 @@ def run_tests():
 
         # 5. Concurrent parallel handle claims -> exactly 1 winner
         client_b = make_client(base)
-        st, su_b = client_b("POST", "/api/auth/guest/signup", {"password": "StrongPass77!"})
+        st, su_b = client_b("POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "StrongPass77!"})
         uid_b = su_b["user_id"]
         csrf_b = su_b["csrf_token"]
         created_uids.append(uid_b)
@@ -219,7 +219,7 @@ def run_tests():
 
         # 10. Full transactional delete_user_account -> zero leftover rows across all tables
         del_client = make_client(base)
-        st_d, su_d = del_client("POST", "/api/auth/guest/signup", {"password": "DeleteMe99!"})
+        st_d, su_d = del_client("POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "DeleteMe99!"})
         uid_d = su_d["user_id"]
         csrf_d = su_d["csrf_token"]
         del_client("POST", "/api/bookmark/toggle", {"mcq_id": 1}, csrf=csrf_d)

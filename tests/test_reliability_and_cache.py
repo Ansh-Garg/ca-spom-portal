@@ -62,7 +62,7 @@ def run_tests():
     try:
         # 1. Save then reload returns the same data (including re-attempting same MCQ without AmbiguousColumn)
         op_a, _ = make_client()
-        st, _, su_a = req(op_a, "POST", "/api/auth/guest/signup", {"password": "RelTestUserA99!"})
+        st, _, su_a = req(op_a, "POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "RelTestUserA99!"})
         assert st == 200 and su_a.get("success"), f"Signup A failed: {st} {su_a}"
         uid_a = su_a["user_id"]
         csrf_a = su_a["csrf_token"]
@@ -118,7 +118,7 @@ def run_tests():
 
         # 3. Two users never see each other's data
         op_b, _ = make_client()
-        st, _, su_b = req(op_b, "POST", "/api/auth/guest/signup", {"password": "RelTestUserB99!"})
+        st, _, su_b = req(op_b, "POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "RelTestUserB99!"})
         assert st == 200 and su_b.get("success")
         uid_b = su_b["user_id"]
         csrf_b = su_b["csrf_token"]
@@ -173,7 +173,7 @@ def run_tests():
         race_clients = []
         for i in range(5):
             o_r, _ = make_client()
-            _, _, sr = req(o_r, "POST", "/api/auth/guest/signup", {"password": f"RacePass{i}99!"})
+            _, _, sr = req(o_r, "POST", "/api/auth/guest/signup", {"name": "Test Student", "password": f"RacePass{i}99!"})
             created_users.append(sr["user_id"])
             race_clients.append((o_r, sr["csrf_token"]))
 

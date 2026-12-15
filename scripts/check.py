@@ -38,9 +38,10 @@ def secrets_scan():
 
 def main():
     py = sys.executable
-    run_step("1. Python Compile Check", [py, "-m", "py_compile", "config.py", "database.py", "server.py", "app/domain/mastery.py", "app/domain/handles.py", "app/domain/readiness.py", "app/domain/scoring.py", "app/observability/metrics.py"])
+    run_step("1. Python Compile Check", [py, "-m", "py_compile", "config.py", "database.py", "server.py", "app/domain/mastery.py", "app/domain/handles.py", "app/domain/readiness.py", "app/domain/scoring.py", "app/domain/names.py", "app/observability/metrics.py"])
     run_step("2. Fast Unit & Property Tests", [py, "tests/test_unit_domain.py"])
     run_step("3. Characterization & Query-Budget Tests", [py, "tests/test_characterization.py"])
+    run_step("4. Guest Identity & Sign-Up Security Tests", [py, "tests/test_guest_identity.py"])
     secrets_scan()
     print("\nALL MAKE CHECK GATES PASSED!")
 

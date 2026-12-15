@@ -240,7 +240,10 @@ const app = {
     const navAvatar = document.getElementById('nav-user-avatar');
     const navDot = document.getElementById('nav-user-dot');
     if (dispEl) {
-      dispEl.textContent = formattedHandle;
+      // Show the student's first name when they have one; the full name and handle stay in the tooltip.
+      const realName = profile.name && !['Guest Student', 'Google User'].includes(profile.name) ? profile.name : '';
+      dispEl.textContent = realName ? realName.split(' ')[0].slice(0, 14) : formattedHandle;
+      dispEl.title = realName ? `${realName} (${formattedHandle})` : formattedHandle;
     }
     if (navAvatar && navDot) {
       if (isGoogle && profile.picture) {
@@ -428,6 +431,8 @@ const app = {
     else if (p === '/recover') this.openAuthScreen('recover');
     else if (p === '/privacy') this.openLegalModal('privacy');
     else if (p === '/terms') this.openLegalModal('terms');
+    else if (p === '/disclaimer') this.openLegalModal('disclaimer');
+    else if (p === '/contact') this.openLegalModal('contact');
   },
 
   navigateRoute(route) {
@@ -628,11 +633,20 @@ const app = {
   async submitGuestSignup(e) {
     e.preventDefault();
     const guestId = (document.getElementById('signup-guest-id')?.value || '').trim();
+    const fullName = (document.getElementById('signup-name')?.value || '').replace(/\s+/g, ' ').trim();
     const pw = (document.getElementById('signup-pw')?.value || '').trim();
     const hp = (document.getElementById('signup-hp')?.value || '').trim();
     const errEl = document.getElementById('auth-signup-error');
     const btn = document.getElementById('auth-signup-submit');
     if (errEl) errEl.style.display = 'none';
+    if (fullName.length < 2 || fullName.length > 50) {
+      if (errEl) {
+        errEl.textContent = 'Please enter your full name (2-50 characters).';
+        errEl.style.display = 'block';
+      }
+      document.getElementById('signup-name')?.focus();
+      return;
+    }
     if (btn) btn.disabled = true;
 
     try {
@@ -640,7 +654,7 @@ const app = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ sync_id: guestId, password: pw, hp_field: hp, remember_me: true })
+        body: JSON.stringify({ sync_id: guestId, name: fullName, password: pw, hp_field: hp, remember_me: true })
       });
       const data = await res.json();
       if (data.success && data.user) {
@@ -675,7 +689,8 @@ const app = {
   downloadRecoveryCodes() {
     const codes = this._pendingRecoveryCodes || [];
     const handle = this.userProfile?.handle || this.userProfile?.user_id || 'guest';
-    const text = `${this.authConfig?.brand_name || 'PrepLedger'} Recovery Codes\nAccount: ${handle}\n\nKeep these one-time codes safe:\n${codes.join('\n')}\n`;
+    const who = this.userProfile?.name && this.userProfile.name !== 'Guest Student' ? `${this.userProfile.name} (${handle})` : handle;
+    const text = `${this.authConfig?.brand_name || 'PrepLedger'} Recovery Codes\nAccount: ${who}\n\nKeep these one-time codes safe:\n${codes.join('\n')}\n`;
     const blob = new Blob([text], { type: 'text/plain' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -770,21 +785,72 @@ const app = {
     }
   },
 
-  openLegalModal(kind) {
+  openLegalModal(kind = 'privacy') {
     const modal = document.getElementById('legal-modal');
     const title = document.getElementById('legal-modal-title');
     const body = document.getElementById('legal-modal-body');
-    const brand = this.authConfig?.brand_name || '[Brand Name]';
-    const email = this.authConfig?.support_email || '[support@yourdomain.com]';
+    const brand = this.authConfig?.brand_name || 'PrepLedger';
+    const email = this.authConfig?.support_email || '';
+    const contactDisplay = email && !email.includes('[') ? email : 'Available via in-app Settings → Help & Support';
     if (!modal || !title || !body) return;
+
+    document.querySelectorAll('#legal-modal-tabs .ui-tab').forEach(b => {
+      b.classList.toggle('active', b.dataset.legal === kind);
+    });
+
     if (kind === 'privacy') {
       title.textContent = 'Privacy Policy';
-      body.innerHTML = `<p><strong>${brand}</strong> stores your practice attempts, bookmarks, Mistakes Book notes, and account credentials solely to provide your study workspace across devices.</p><p>Google Sign-In requests only your basic OpenID profile and verified email. Guest accounts require no email. We do not sell or share personal data with third parties. Contact: <strong>${email}</strong>.</p>`;
+      body.innerHTML = `
+        <p><strong>${brand}</strong> respects your privacy and collects only the minimum data needed to run your CA Final SPOM study workspace.</p>
+        <h4 style="margin:1rem 0 0.35rem">1. Information We Collect</h4>
+        <ul style="padding-left:1.25rem;margin:0 0 0.75rem">
+          <li><strong>Account Details:</strong> Display name, Guest ID / @handle, and salted PBKDF2-hashed password when signing up as a Guest.</li>
+          <li><strong>Google Sign-In:</strong> Only your basic OpenID profile (name, verified email, and profile picture). We never access your Gmail, Drive, or Google password.</li>
+          <li><strong>Study Activity:</strong> Practice attempts, CBT mock scores, bookmarks, Mistakes Book notes, and study preferences (exam date, daily goal, theme).</li>
+          <li><strong>Security &amp; Session Cookies:</strong> Essential HttpOnly session and CSRF cookies used strictly for authentication and account protection.</li>
+        </ul>
+        <h4 style="margin:1rem 0 0.35rem">2. How We Use Your Data</h4>
+        <p>Your data is used solely to sync your progress across devices, power spaced-repetition revision, and keep the platform secure. We <strong>never</strong> sell your personal data or display third-party behavioral advertising.</p>
+        <h4 style="margin:1rem 0 0.35rem">3. Your Rights &amp; Data Deletion</h4>
+        <p>You can export your study data or permanently delete your account (and all associated records) at any time from <strong>Settings → Data &amp; Privacy</strong>.</p>`;
+    } else if (kind === 'terms') {
+      title.textContent = 'Terms of Use';
+      body.innerHTML = `
+        <p>By accessing or using <strong>${brand}</strong>, you agree to these Terms of Use.</p>
+        <h4 style="margin:1rem 0 0.35rem">1. Account Responsibility</h4>
+        <p>You are responsible for providing an accurate display name, safeguarding your password and one-time recovery codes, and all activity under your account.</p>
+        <h4 style="margin:1rem 0 0.35rem">2. Acceptable Use</h4>
+        <ul style="padding-left:1.25rem;margin:0 0 0.75rem">
+          <li>Use the platform solely for personal CA Final SPOM preparation and educational practice.</li>
+          <li>Do not submit spam, abusive content, or unauthorized confidential exam material, and do not attempt to scrape, disrupt, or bypass platform security controls.</li>
+        </ul>
+        <h4 style="margin:1rem 0 0.35rem">3. Intellectual Property &amp; Governing Law</h4>
+        <p>Original platform design, code, and study tools belong to <strong>${brand}</strong>. These terms are governed by the laws of India.</p>`;
+    } else if (kind === 'disclaimer') {
+      title.textContent = 'Independent Study Aid Disclaimer';
+      body.innerHTML = `
+        <p><strong>${brand}</strong> is an independent educational practice and mock-test platform for CA Final SPOM (Set A &amp; Set B).</p>
+        <ul style="padding-left:1.25rem;margin:0.5rem 0">
+          <li><strong>No ICAI Affiliation:</strong> ${brand} is not affiliated with, endorsed by, or connected to the Institute of Chartered Accountants of India (ICAI) or any examination body.</li>
+          <li><strong>Reference Purpose Only:</strong> Questions, summaries, and explanations are provided strictly as a supplementary study aid and do not replace official ICAI BoS study material.</li>
+          <li><strong>Verify Official Updates:</strong> Always cross-check syllabus amendments, exam dates, and official announcements directly with ICAI.</li>
+        </ul>`;
     } else {
-      title.textContent = 'Terms of Service';
-      body.innerHTML = `<p><strong>${brand}</strong> is an independent CA Final SPOM practice and mock-test study aid and is not affiliated with ICAI. Questions and explanations are provided for educational practice only.</p><p>You are responsible for safeguarding your guest password and recovery codes. Contact: <strong>${email}</strong>.</p>`;
+      title.textContent = 'Contact & Support';
+      body.innerHTML = `
+        <p>Need help with your account, data export, or reporting a question issue?</p>
+        <ul style="padding-left:1.25rem;margin:0.5rem 0">
+          <li><strong>Support Contact:</strong> ${email && !email.includes('[') ? `<a href="mailto:${email}">${email}</a>` : contactDisplay}</li>
+          <li><strong>Question Corrections:</strong> Use the <em>Report Issue</em> button inside any practice question or mock review to flag it directly to the moderation queue.</li>
+          <li><strong>Account &amp; Privacy Requests:</strong> Use <strong>Settings → Data &amp; Privacy</strong> for instant JSON export or full account deletion.</li>
+        </ul>`;
     }
     modal.classList.add('active');
+  },
+
+  closeLegalModal() {
+    const modal = document.getElementById('legal-modal');
+    if (modal) modal.classList.remove('active');
   },
 
   async resolveLegacyClaim(claim) {

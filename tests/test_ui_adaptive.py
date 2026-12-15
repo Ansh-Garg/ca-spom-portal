@@ -51,7 +51,7 @@ def run_ui_tests():
                 const r = await fetch('/api/auth/guest/signup', {
                     method: 'POST',
                     headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify({password: 'UiAdaptiveTest99!'})
+                    body: JSON.stringify({name: 'Test Student', password: 'UiAdaptiveTest99!'})
                 });
                 return await r.json();
             }""")

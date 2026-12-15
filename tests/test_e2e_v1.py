@@ -57,7 +57,7 @@ def run_e2e():
     try:
         # 1. Fresh user sees clean empty states + 403 on admin endpoints
         op = make_client()
-        st, su = req(op, "POST", "/api/v1/auth/guest/signup", {"password": "E2eJourney99!"})
+        st, su = req(op, "POST", "/api/v1/auth/guest/signup", {"name": "Test Student", "password": "E2eJourney99!"})
         assert st == 200 and su.get("success")
         uid = su["user_id"]
         csrf = su["csrf_token"]
@@ -111,7 +111,7 @@ def run_e2e():
         assert st == 200 and rep.get("report_id")
         # Create admin user to resolve report
         op_adm = make_client()
-        _, su_adm = req(op_adm, "POST", "/api/v1/auth/guest/signup", {"password": "AdminPass99!"})
+        _, su_adm = req(op_adm, "POST", "/api/v1/auth/guest/signup", {"name": "Test Student", "password": "AdminPass99!"})
         users.append(su_adm["user_id"])
         conn = database.get_db_connection()
         conn.cursor().execute("UPDATE users SET role = 'admin' WHERE user_id = ?", (su_adm["user_id"],))

@@ -25,6 +25,7 @@ import config
 from app.observability import metrics
 from app.domain.mastery import compute_mastery as _domain_compute_mastery
 from app.domain.handles import validate_handle as _domain_validate_handle
+from app.domain.names import validate_display_name as _domain_validate_display_name
 from app.domain.memory import update_memory_state as _domain_update_memory_state
 from app.domain.diagnosis import diagnose_weak_cause as _domain_diagnose_weak_cause, rank_needle_movers as _domain_rank_needle_movers
 from app.domain.item_analysis import analyze_question_item as _domain_analyze_question_item
@@ -2568,6 +2569,8 @@ def _format_user_row(row):
         d['username'] = d['user_id']
     if not d.get('display_name') and d.get('name'):
         d['display_name'] = d['name']
+    if d.get('display_name'):
+        d['name'] = d['display_name']
     return d
 
 
@@ -2799,35 +2802,94 @@ def upsert_google_user(google_sub, email="", name="", picture="", email_verified
     return prof
 
 
-def create_guest_account(password=None, custom_id=None, name="Guest Student"):
-    """Create a new guest##### account (always role='user')."""
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    user_id = custom_id or generate_unique_guest_id(conn=conn)
-    pw_hash = hash_password(password) if password else None
-    role = "user"
+GUEST_ID_PATTERN = re.compile(r"^guest\d{5,7}$", re.IGNORECASE)
+ID_TAKEN_MSG = "That ID is already taken. Press Shuffle to get another one."
 
-    cursor.execute("""
-    INSERT INTO users (user_id, username, handle, handle_lower, auth_type, password_hash, name, display_name, role, last_login_at)
-    VALUES (?, ?, ?, ?, 'guest', ?, ?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(user_id) DO UPDATE SET
-        username = COALESCE(users.username, excluded.username),
-        handle = COALESCE(users.handle, excluded.handle),
-        handle_lower = COALESCE(users.handle_lower, excluded.handle_lower),
-        password_hash = COALESCE(excluded.password_hash, users.password_hash),
-        last_login_at = CURRENT_TIMESTAMP
-    """, (user_id, user_id, user_id, user_id.lower(), pw_hash, name, name, role))
-    if pw_hash:
-        cursor.execute("""
-            INSERT INTO identities (user_id, provider, provider_subject, is_primary, last_used_at)
-            VALUES (?, 'password', ?, 1, CURRENT_TIMESTAMP)
-            ON CONFLICT (provider, provider_subject) DO NOTHING
-        """, (user_id, user_id))
-    conn.commit()
-    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
-    row = cursor.fetchone()
-    conn.close()
-    return _format_user_row(row)
+
+def validate_display_name(raw):
+    """Validate a student's name. Returns (clean_name, error_message)."""
+    return _domain_validate_display_name(raw)
+
+
+def create_guest_account(password=None, custom_id=None, name=None):
+    """Create a NEW guest account (always role='user'). Never touches an existing account.
+
+    name: a validated display name (the student's real-world identity). When omitted (legacy
+    callers only) the placeholder "Guest Student" is stored.
+    Raises ValueError with a user-friendly message if the name or ID is invalid or taken.
+    """
+    if name is None:
+        clean_name = "Guest Student"
+    else:
+        clean_name, name_err = validate_display_name(name)
+        if name_err:
+            raise ValueError(name_err)
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        if custom_id:
+            user_id = str(custom_id).strip()
+            if not GUEST_ID_PATTERN.match(user_id):
+                ok_handle, reason = validate_handle(user_id)
+                if not ok_handle:
+                    raise ValueError(reason)
+            cursor.execute(
+                "SELECT 1 FROM users WHERE user_id = ? OR handle_lower = ? OR LOWER(username) = ?",
+                (user_id, user_id.lower(), user_id.lower()),
+            )
+            if cursor.fetchone():
+                raise ValueError(ID_TAKEN_MSG)
+        else:
+            user_id = generate_unique_guest_id(conn=conn)
+
+        pw_hash = hash_password(password) if password else None
+        try:
+            # Plain INSERT (no upsert): a duplicate ID must fail, never overwrite another account.
+            cursor.execute("""
+            INSERT INTO users (user_id, username, handle, handle_lower, auth_type, password_hash, name, display_name, role, last_login_at)
+            VALUES (?, ?, ?, ?, 'guest', ?, ?, ?, 'user', CURRENT_TIMESTAMP)
+            """, (user_id, user_id, user_id, user_id.lower(), pw_hash, clean_name, clean_name))
+            if pw_hash:
+                cursor.execute("""
+                    INSERT INTO identities (user_id, provider, provider_subject, is_primary, last_used_at)
+                    VALUES (?, 'password', ?, 1, CURRENT_TIMESTAMP)
+                    ON CONFLICT (provider, provider_subject) DO NOTHING
+                """, (user_id, user_id))
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            msg = str(e).lower()
+            if "unique" in msg or "duplicate" in msg or "constraint" in msg:
+                raise ValueError(ID_TAKEN_MSG)
+            raise
+        cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+        return _format_user_row(cursor.fetchone())
+    finally:
+        conn.close()
+
+
+def update_display_name(user_id, name):
+    """Change a signed-in user's display name. Returns (profile, error_message)."""
+    clean, err = validate_display_name(name)
+    if err:
+        return None, err
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT name, display_name FROM users WHERE user_id = ?", (user_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None, "Account not found."
+        old = row["display_name"] or row["name"]
+        cursor.execute("UPDATE users SET name = ?, display_name = ? WHERE user_id = ?", (clean, clean, user_id))
+        conn.commit()
+        cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+        prof = _format_user_row(cursor.fetchone())
+    finally:
+        conn.close()
+    log_auth_event(user_id, "display_name_changed", metadata={"old": old, "new": clean})
+    return prof, None
 
 
 def claim_handle_atomic(user_id, new_handle, enforce_cooldown=True):
@@ -2907,7 +2969,16 @@ def upsert_guest_user(user_id, name="Guest Student"):
     """Ensure a guest profile row exists and return it."""
     if not user_id or user_id == 'default':
         return {"user_id": "default", "username": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None, "has_password": False}
-    return create_guest_account(password=None, custom_id=user_id, name=name)
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+        row = cur.fetchone()
+    finally:
+        conn.close()
+    if row:
+        return _format_user_row(row)
+    return create_guest_account(password=None, custom_id=user_id, name=name if name and name != "Guest Student" else None)
 
 
 def set_user_password(user_id, new_password):

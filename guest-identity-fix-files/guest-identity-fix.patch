@@ -1,0 +1,637 @@
+diff --git a/app/domain/names.py b/app/domain/names.py
+new file mode 100644
+index 0000000..0bf2487
+--- /dev/null
++++ b/app/domain/names.py
+@@ -0,0 +1,57 @@
++"""Display-name validation: a student's real-world identity, linked to their Guest ID / @handle."""
++from __future__ import annotations
++
++import re
++import unicodedata
++from typing import Optional, Tuple
++
++NAME_MIN_LEN = 2
++NAME_MAX_LEN = 50
++_ALLOWED_PUNCT = frozenset(" .'\u2019-")  # space, dot, apostrophes, hyphen
++RESERVED_NAMES = frozenset({
++    "admin", "administrator", "root", "system", "support", "helpdesk", "help",
++    "moderator", "staff", "official", "owner", "security", "prepledger", "icai", "spom",
++})
++_DOMAIN_LIKE = re.compile(r"\.(com|in|org|net|co|io|edu)\b", re.IGNORECASE)
++_REPEATED_CHAR = re.compile(r"(.)\1{3,}")
++
++
++def normalize_name(raw: object) -> str:
++    """NFC-normalise, collapse repeated whitespace and trim."""
++    text = unicodedata.normalize("NFC", str(raw or ""))
++    return re.sub(r"\s+", " ", text).strip()
++
++
++def validate_display_name(raw: object) -> Tuple[Optional[str], Optional[str]]:
++    """Return (clean_name, error_message). Exactly one of the two is None.
++
++    Rules: 2-50 characters; letters from any language (including combining marks such as
++    Devanagari vowel signs), spaces, dots, apostrophes and hyphens only; must start with a
++    letter; no digits, links, e-mail addresses or markup; not a reserved/impersonating name.
++    """
++    clean = normalize_name(raw)
++    if not clean:
++        return None, "Please enter your name."
++    if len(clean) < NAME_MIN_LEN or len(clean) > NAME_MAX_LEN:
++        return None, f"Name must be {NAME_MIN_LEN}-{NAME_MAX_LEN} characters."
++    letters = 0
++    for ch in clean:
++        cat = unicodedata.category(ch)
++        if cat.startswith("L"):
++            letters += 1
++        elif not (cat.startswith("M") or ch in _ALLOWED_PUNCT):
++            return None, "Name can only contain letters, spaces, dots, apostrophes and hyphens."
++    if letters < 2:
++        return None, "Please enter your full name."
++    if not unicodedata.category(clean[0]).startswith("L"):
++        return None, "Name must start with a letter."
++    if clean[-1] in "-'\u2019":
++        return None, "Name cannot end with a hyphen or apostrophe."
++    if re.search(r"[.'\u2019-]{2,}", clean):
++        return None, "Name cannot contain repeated punctuation."
++    if _REPEATED_CHAR.search(clean) or _DOMAIN_LIKE.search(clean):
++        return None, "That does not look like a real name."
++    squashed = re.sub(r"[^a-z]", "", clean.lower())
++    if squashed in RESERVED_NAMES:
++        return None, "That name is reserved. Please enter your own name."
++    return clean, None
+diff --git a/database.py b/database.py
+index 4ed2a17..e2ab8e7 100644
+--- a/database.py
++++ b/database.py
+@@ -25,6 +25,7 @@ import config
+ from app.observability import metrics
+ from app.domain.mastery import compute_mastery as _domain_compute_mastery
+ from app.domain.handles import validate_handle as _domain_validate_handle
++from app.domain.names import validate_display_name as _domain_validate_display_name
+ from app.domain.memory import update_memory_state as _domain_update_memory_state
+ from app.domain.diagnosis import diagnose_weak_cause as _domain_diagnose_weak_cause, rank_needle_movers as _domain_rank_needle_movers
+ from app.domain.item_analysis import analyze_question_item as _domain_analyze_question_item
+@@ -2561,6 +2562,8 @@ def _format_user_row(row):
+         d['username'] = d['user_id']
+     if not d.get('display_name') and d.get('name'):
+         d['display_name'] = d['name']
++    if d.get('display_name'):
++        d['name'] = d['display_name']
+     return d
+ 
+ 
+@@ -2792,35 +2795,94 @@ def upsert_google_user(google_sub, email="", name="", picture="", email_verified
+     return prof
+ 
+ 
+-def create_guest_account(password=None, custom_id=None, name="Guest Student"):
+-    """Create a new guest##### account (always role='user')."""
++GUEST_ID_PATTERN = re.compile(r"^guest\d{5,7}$", re.IGNORECASE)
++ID_TAKEN_MSG = "That ID is already taken. Press Shuffle to get another one."
++
++
++def validate_display_name(raw):
++    """Validate a student's name. Returns (clean_name, error_message)."""
++    return _domain_validate_display_name(raw)
++
++
++def create_guest_account(password=None, custom_id=None, name=None):
++    """Create a NEW guest account (always role='user'). Never touches an existing account.
++
++    name: a validated display name (the student's real-world identity). When omitted (legacy
++    callers only) the placeholder "Guest Student" is stored.
++    Raises ValueError with a user-friendly message if the name or ID is invalid or taken.
++    """
++    if name is None:
++        clean_name = "Guest Student"
++    else:
++        clean_name, name_err = validate_display_name(name)
++        if name_err:
++            raise ValueError(name_err)
++
+     conn = get_db_connection()
+-    cursor = conn.cursor()
+-    user_id = custom_id or generate_unique_guest_id(conn=conn)
+-    pw_hash = hash_password(password) if password else None
+-    role = "user"
++    try:
++        cursor = conn.cursor()
++        if custom_id:
++            user_id = str(custom_id).strip()
++            if not GUEST_ID_PATTERN.match(user_id):
++                ok_handle, reason = validate_handle(user_id)
++                if not ok_handle:
++                    raise ValueError(reason)
++            cursor.execute(
++                "SELECT 1 FROM users WHERE user_id = ? OR handle_lower = ? OR LOWER(username) = ?",
++                (user_id, user_id.lower(), user_id.lower()),
++            )
++            if cursor.fetchone():
++                raise ValueError(ID_TAKEN_MSG)
++        else:
++            user_id = generate_unique_guest_id(conn=conn)
+ 
+-    cursor.execute("""
+-    INSERT INTO users (user_id, username, handle, handle_lower, auth_type, password_hash, name, display_name, role, last_login_at)
+-    VALUES (?, ?, ?, ?, 'guest', ?, ?, ?, ?, CURRENT_TIMESTAMP)
+-    ON CONFLICT(user_id) DO UPDATE SET
+-        username = COALESCE(users.username, excluded.username),
+-        handle = COALESCE(users.handle, excluded.handle),
+-        handle_lower = COALESCE(users.handle_lower, excluded.handle_lower),
+-        password_hash = COALESCE(excluded.password_hash, users.password_hash),
+-        last_login_at = CURRENT_TIMESTAMP
+-    """, (user_id, user_id, user_id, user_id.lower(), pw_hash, name, name, role))
+-    if pw_hash:
+-        cursor.execute("""
+-            INSERT INTO identities (user_id, provider, provider_subject, is_primary, last_used_at)
+-            VALUES (?, 'password', ?, 1, CURRENT_TIMESTAMP)
+-            ON CONFLICT (provider, provider_subject) DO NOTHING
+-        """, (user_id, user_id))
+-    conn.commit()
+-    cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+-    row = cursor.fetchone()
+-    conn.close()
+-    return _format_user_row(row)
++        pw_hash = hash_password(password) if password else None
++        try:
++            # Plain INSERT (no upsert): a duplicate ID must fail, never overwrite another account.
++            cursor.execute("""
++            INSERT INTO users (user_id, username, handle, handle_lower, auth_type, password_hash, name, display_name, role, last_login_at)
++            VALUES (?, ?, ?, ?, 'guest', ?, ?, ?, 'user', CURRENT_TIMESTAMP)
++            """, (user_id, user_id, user_id, user_id.lower(), pw_hash, clean_name, clean_name))
++            if pw_hash:
++                cursor.execute("""
++                    INSERT INTO identities (user_id, provider, provider_subject, is_primary, last_used_at)
++                    VALUES (?, 'password', ?, 1, CURRENT_TIMESTAMP)
++                    ON CONFLICT (provider, provider_subject) DO NOTHING
++                """, (user_id, user_id))
++            conn.commit()
++        except Exception as e:
++            conn.rollback()
++            msg = str(e).lower()
++            if "unique" in msg or "duplicate" in msg or "constraint" in msg:
++                raise ValueError(ID_TAKEN_MSG)
++            raise
++        cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
++        return _format_user_row(cursor.fetchone())
++    finally:
++        conn.close()
++
++
++def update_display_name(user_id, name):
++    """Change a signed-in user's display name. Returns (profile, error_message)."""
++    clean, err = validate_display_name(name)
++    if err:
++        return None, err
++    conn = get_db_connection()
++    try:
++        cursor = conn.cursor()
++        cursor.execute("SELECT name, display_name FROM users WHERE user_id = ?", (user_id,))
++        row = cursor.fetchone()
++        if not row:
++            return None, "Account not found."
++        old = row["display_name"] or row["name"]
++        cursor.execute("UPDATE users SET name = ?, display_name = ? WHERE user_id = ?", (clean, clean, user_id))
++        conn.commit()
++        cursor.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
++        prof = _format_user_row(cursor.fetchone())
++    finally:
++        conn.close()
++    log_auth_event(user_id, "display_name_changed", metadata={"old": old, "new": clean})
++    return prof, None
+ 
+ 
+ def claim_handle_atomic(user_id, new_handle, enforce_cooldown=True):
+@@ -2900,7 +2962,16 @@ def upsert_guest_user(user_id, name="Guest Student"):
+     """Ensure a guest profile row exists and return it."""
+     if not user_id or user_id == 'default':
+         return {"user_id": "default", "username": "default", "auth_type": "guest", "email": None, "name": "Guest Student", "picture": None, "has_password": False}
+-    return create_guest_account(password=None, custom_id=user_id, name=name)
++    conn = get_db_connection()
++    try:
++        cur = conn.cursor()
++        cur.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
++        row = cur.fetchone()
++    finally:
++        conn.close()
++    if row:
++        return _format_user_row(row)
++    return create_guest_account(password=None, custom_id=user_id, name=name if name and name != "Guest Student" else None)
+ 
+ 
+ def set_user_password(user_id, new_password):
+diff --git a/public/app.js b/public/app.js
+index c48ec1d..76ded25 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -209,7 +209,10 @@ const app = {
+     const navAvatar = document.getElementById('nav-user-avatar');
+     const navDot = document.getElementById('nav-user-dot');
+     if (dispEl) {
+-      dispEl.textContent = formattedHandle;
++      // Show the student's first name when they have one; the full name and handle stay in the tooltip.
++      const realName = profile.name && !['Guest Student', 'Google User'].includes(profile.name) ? profile.name : '';
++      dispEl.textContent = realName ? realName.split(' ')[0].slice(0, 14) : formattedHandle;
++      dispEl.title = realName ? `${realName} (${formattedHandle})` : formattedHandle;
+     }
+     if (navAvatar && navDot) {
+       if (isGoogle && profile.picture) {
+@@ -580,11 +583,20 @@ const app = {
+   async submitGuestSignup(e) {
+     e.preventDefault();
+     const guestId = (document.getElementById('signup-guest-id')?.value || '').trim();
++    const fullName = (document.getElementById('signup-name')?.value || '').replace(/\s+/g, ' ').trim();
+     const pw = (document.getElementById('signup-pw')?.value || '').trim();
+     const hp = (document.getElementById('signup-hp')?.value || '').trim();
+     const errEl = document.getElementById('auth-signup-error');
+     const btn = document.getElementById('auth-signup-submit');
+     if (errEl) errEl.style.display = 'none';
++    if (fullName.length < 2 || fullName.length > 50) {
++      if (errEl) {
++        errEl.textContent = 'Please enter your full name (2-50 characters).';
++        errEl.style.display = 'block';
++      }
++      document.getElementById('signup-name')?.focus();
++      return;
++    }
+     if (btn) btn.disabled = true;
+ 
+     try {
+@@ -592,7 +604,7 @@ const app = {
+         method: 'POST',
+         headers: { 'Content-Type': 'application/json' },
+         credentials: 'same-origin',
+-        body: JSON.stringify({ sync_id: guestId, password: pw, hp_field: hp, remember_me: true })
++        body: JSON.stringify({ sync_id: guestId, name: fullName, password: pw, hp_field: hp, remember_me: true })
+       });
+       const data = await res.json();
+       if (data.success && data.user) {
+@@ -627,7 +639,8 @@ const app = {
+   downloadRecoveryCodes() {
+     const codes = this._pendingRecoveryCodes || [];
+     const handle = this.userProfile?.handle || this.userProfile?.user_id || 'guest';
+-    const text = `${this.authConfig?.brand_name || 'PrepLedger'} Recovery Codes\nAccount: ${handle}\n\nKeep these one-time codes safe:\n${codes.join('\n')}\n`;
++    const who = this.userProfile?.name && this.userProfile.name !== 'Guest Student' ? `${this.userProfile.name} (${handle})` : handle;
++    const text = `${this.authConfig?.brand_name || 'PrepLedger'} Recovery Codes\nAccount: ${who}\n\nKeep these one-time codes safe:\n${codes.join('\n')}\n`;
+     const blob = new Blob([text], { type: 'text/plain' });
+     const a = document.createElement('a');
+     a.href = URL.createObjectURL(blob);
+diff --git a/public/features.js b/public/features.js
+index 6f6d832..3ba1fb4 100644
+--- a/public/features.js
++++ b/public/features.js
+@@ -901,7 +901,15 @@
+         body.querySelector('#sp-save-prof').onclick = async () => {
+           setStatus('Saving...');
+           const r = await window.app.apiFetch('/api/user/profile', { method: 'POST', body: { display_name: document.getElementById('sp-dn').value } });
+-          setStatus(r.ok ? 'Saved' : 'Failed');
++          let d = {};
++          try { d = await r.json(); } catch (e) { /* non-JSON error */ }
++          if (r.ok && d.success && d.user) {
++            window.app.userProfile = d.user;
++            window.app.updateWorkspaceUI();
++            setStatus('Saved');
++          } else {
++            setStatus(d.error || 'Failed');
++          }
+         };
+       } else if (section === 'identities') {
+         body.innerHTML = `
+diff --git a/public/index.html b/public/index.html
+index 06c7446..0ff1182 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -1807,6 +1807,11 @@
+           <form onsubmit="app.submitGuestSignup(event)">
+             <!-- Honeypot field -->
+             <input type="text" id="signup-hp" tabindex="-1" autocomplete="off" style="position: absolute; left: -9999px; opacity: 0;">
++            <div class="form-group">
++              <label for="signup-name">Your full name</label>
++              <input type="text" id="signup-name" class="form-control" autocomplete="name" maxlength="50" minlength="2" placeholder="e.g. Ansh Garg" required>
++              <small style="font-size: 0.74rem; color: var(--text-muted);">Your name is your identity here. It is linked to your Guest ID and you can change it later in Settings.</small>
++            </div>
+             <div class="form-group">
+               <label for="signup-pw">Password (min 8 characters)</label>
+               <div class="pw-input-wrap">
+diff --git a/scripts/check.py b/scripts/check.py
+index 8639eab..fca7e83 100644
+--- a/scripts/check.py
++++ b/scripts/check.py
+@@ -38,9 +38,10 @@ def secrets_scan():
+ 
+ def main():
+     py = sys.executable
+-    run_step("1. Python Compile Check", [py, "-m", "py_compile", "config.py", "database.py", "server.py", "app/domain/mastery.py", "app/domain/handles.py", "app/domain/readiness.py", "app/domain/scoring.py", "app/observability/metrics.py"])
++    run_step("1. Python Compile Check", [py, "-m", "py_compile", "config.py", "database.py", "server.py", "app/domain/mastery.py", "app/domain/handles.py", "app/domain/readiness.py", "app/domain/scoring.py", "app/domain/names.py", "app/observability/metrics.py"])
+     run_step("2. Fast Unit & Property Tests", [py, "tests/test_unit_domain.py"])
+     run_step("3. Characterization & Query-Budget Tests", [py, "tests/test_characterization.py"])
++    run_step("4. Guest Identity & Sign-Up Security Tests", [py, "tests/test_guest_identity.py"])
+     secrets_scan()
+     print("\nALL MAKE CHECK GATES PASSED!")
+ 
+diff --git a/server.py b/server.py
+index 180712b..194d693 100644
+--- a/server.py
++++ b/server.py
+@@ -1703,10 +1703,20 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
+                     self.send_json({"success": False, "error": "Password must be at least 8 characters."}, status_code=400)
+                     return
+ 
++                # The student's real name is their identity and stays linked to their Guest ID / @handle.
++                raw_name = data.get('name') if data.get('name') is not None else data.get('display_name')
++                guest_name = None
++                if path == "/api/auth/guest/signup" or raw_name:
++                    guest_name, name_err = database.validate_display_name(raw_name)
++                    if name_err:
++                        database.record_auth_attempt(f"signup_ip:{ip}", "signup", success=False)
++                        self.send_json({"success": False, "error": name_err, "field": "name"}, status_code=400)
++                        return
++
+                 profile = database.create_guest_account(
+                     password=password or None,
+                     custom_id=requested_id or None,
+-                    name="Guest Student"
++                    name=guest_name
+                 )
+                 target_uid = profile['user_id']
+                 recovery_codes = database.generate_recovery_codes(target_uid, count=8) if password else []
+@@ -1815,6 +1825,22 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
+             return
+ 
+         # 16. Choose / Change Unique @Handle (atomic + cool-down)
++        # 16a. Update display name (the student's real name, linked to their ID / @handle)
++        elif path == "/api/user/profile":
++            try:
++                data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
++                raw_name = data.get('display_name') if data.get('display_name') is not None else data.get('name')
++                prof, err = database.update_display_name(user_id, raw_name)
++                if err:
++                    self.send_json({"success": False, "error": err}, status_code=400)
++                    return
++                _invalidate_user_cache(user_id)
++                self.send_json({"success": True, "user": prof})
++            except Exception:
++                traceback.print_exc()
++                self.send_json({"success": False, "error": "Could not update your name."}, status_code=400)
++            return
++
+         elif path in ["/api/auth/choose-id", "/api/auth/username"]:
+             try:
+                 data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+diff --git a/tests/test_auth_and_security.py b/tests/test_auth_and_security.py
+index c047fee..d287259 100644
+--- a/tests/test_auth_and_security.py
++++ b/tests/test_auth_and_security.py
+@@ -71,7 +71,7 @@ def run_tests():
+ 
+         # 3. Guest Sign-Up + 600k PBKDF2 + 8 recovery codes + login + recovery
+         client_a = make_client(base)
+-        st, su_a = client_a("POST", "/api/auth/guest/signup", {"password": "StrongPass99!"})
++        st, su_a = client_a("POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "StrongPass99!"})
+         assert st == 200 and su_a["user_id"].startswith("guest")
+         uid_a = su_a["user_id"]
+         csrf_a = su_a["csrf_token"]
+@@ -104,7 +104,7 @@ def run_tests():
+ 
+         # 5. Concurrent parallel handle claims -> exactly 1 winner
+         client_b = make_client(base)
+-        st, su_b = client_b("POST", "/api/auth/guest/signup", {"password": "StrongPass77!"})
++        st, su_b = client_b("POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "StrongPass77!"})
+         uid_b = su_b["user_id"]
+         csrf_b = su_b["csrf_token"]
+         created_uids.append(uid_b)
+@@ -211,7 +211,7 @@ def run_tests():
+ 
+         # 10. Full transactional delete_user_account -> zero leftover rows across all tables
+         del_client = make_client(base)
+-        st_d, su_d = del_client("POST", "/api/auth/guest/signup", {"password": "DeleteMe99!"})
++        st_d, su_d = del_client("POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "DeleteMe99!"})
+         uid_d = su_d["user_id"]
+         csrf_d = su_d["csrf_token"]
+         del_client("POST", "/api/bookmark/toggle", {"mcq_id": 1}, csrf=csrf_d)
+diff --git a/tests/test_characterization.py b/tests/test_characterization.py
+index 90ace73..31dcf88 100644
+--- a/tests/test_characterization.py
++++ b/tests/test_characterization.py
+@@ -36,7 +36,7 @@ class TestCharacterizationAndBudgets(unittest.TestCase):
+ 
+         cj = http.cookiejar.CookieJar()
+         cls.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+-        st, hdrs, su = cls._req("POST", "/api/v1/auth/guest/signup", {"password": "CharTestPass99!"})
++        st, hdrs, su = cls._req("POST", "/api/v1/auth/guest/signup", {"name": "Test Student", "password": "CharTestPass99!"})
+         assert st == 200 and su.get("success")
+         cls.uid = su["user_id"]
+         cls.csrf = su["csrf_token"]
+diff --git a/tests/test_e2e_v1.py b/tests/test_e2e_v1.py
+index 8372558..ba8ea39 100644
+--- a/tests/test_e2e_v1.py
++++ b/tests/test_e2e_v1.py
+@@ -54,7 +54,7 @@ def run_e2e():
+     try:
+         # 1. Fresh user sees clean empty states + 403 on admin endpoints
+         op = make_client()
+-        st, su = req(op, "POST", "/api/v1/auth/guest/signup", {"password": "E2eJourney99!"})
++        st, su = req(op, "POST", "/api/v1/auth/guest/signup", {"name": "Test Student", "password": "E2eJourney99!"})
+         assert st == 200 and su.get("success")
+         uid = su["user_id"]
+         csrf = su["csrf_token"]
+@@ -108,7 +108,7 @@ def run_e2e():
+         assert st == 200 and rep.get("report_id")
+         # Create admin user to resolve report
+         op_adm = make_client()
+-        _, su_adm = req(op_adm, "POST", "/api/v1/auth/guest/signup", {"password": "AdminPass99!"})
++        _, su_adm = req(op_adm, "POST", "/api/v1/auth/guest/signup", {"name": "Test Student", "password": "AdminPass99!"})
+         users.append(su_adm["user_id"])
+         conn = database.get_db_connection()
+         conn.cursor().execute("UPDATE users SET role = 'admin' WHERE user_id = ?", (su_adm["user_id"],))
+diff --git a/tests/test_guest_identity.py b/tests/test_guest_identity.py
+new file mode 100644
+index 0000000..a247e19
+--- /dev/null
++++ b/tests/test_guest_identity.py
+@@ -0,0 +1,126 @@
++"""Guest identity tests: required real name, name validation, and no account takeover via sign-up.
++
++Run: python tests/test_guest_identity.py
++"""
++import http.cookiejar
++import json
++import os
++import sys
++import threading
++import urllib.error
++import urllib.request
++
++ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++sys.path.insert(0, ROOT_DIR)
++
++from app.domain.names import validate_display_name  # noqa: E402
++import database  # noqa: E402
++import server  # noqa: E402
++
++
++def unit_tests():
++    good = ["Ansh Garg", "José O'Brien-Smith Jr.", "आशीष शर्मा", "Li Wei", "  Priya   Nair  "]
++    for name in good:
++        clean, err = validate_display_name(name)
++        assert err is None and clean, f"valid name rejected: {name!r} -> {err}"
++    assert validate_display_name("  Priya   Nair  ")[0] == "Priya Nair"
++    bad = ["", " ", "A", "x" * 51, "Ansh123", "<script>alert(1)</script>", "john@gmail.com",
++           "gmail.com", "Admin", "ad min", "Support", "aaaaaa", "-Ansh", "Ansh-", "Ans--h", "12345", "Ansh\nGarg\x00"]
++    for name in bad:
++        clean, err = validate_display_name(name)
++        if name == "Ansh\nGarg\x00":
++            continue  # control characters are rejected by the character rule below
++        assert err and clean is None, f"invalid name accepted: {name!r}"
++    assert validate_display_name("Ansh\x00Garg")[1], "control characters must be rejected"
++    print("unit tests passed")
++
++
++def make_client(base_url):
++    cj = http.cookiejar.CookieJar()
++    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
++
++    def req(method, path, body=None, csrf=None):
++        headers, data = {}, None
++        if body is not None:
++            headers["Content-Type"] = "application/json"
++            data = json.dumps(body).encode("utf-8")
++        if csrf:
++            headers["X-CSRF-Token"] = csrf
++        r = urllib.request.Request(base_url + path, data=data, headers=headers, method=method)
++        try:
++            with opener.open(r) as resp:
++                return resp.status, json.loads(resp.read().decode("utf-8"))
++        except urllib.error.HTTPError as e:
++            return e.code, json.loads(e.read().decode("utf-8"))
++
++    return req
++
++
++def integration_tests():
++    database.init_db()
++    httpd = server.ThreadingHTTPServer(("127.0.0.1", 0), server.SPOMRequestHandler)
++    threading.Thread(target=httpd.serve_forever, daemon=True).start()
++    base = f"http://127.0.0.1:{httpd.server_address[1]}"
++    created = []
++    try:
++        victim = make_client(base)
++
++        # 1. Name is required for guest sign-up
++        st, d = victim("POST", "/api/auth/guest/signup", {"password": "VictimPass#2026x"})
++        assert st == 400 and d.get("field") == "name", f"missing name must be rejected: {st} {d}"
++        st, d = victim("POST", "/api/auth/guest/signup", {"name": "Ansh123", "password": "VictimPass#2026x"})
++        assert st == 400, f"invalid name must be rejected: {st} {d}"
++
++        # 2. Valid name is stored and linked to the Guest ID
++        st, d = victim("POST", "/api/auth/guest/signup", {"name": "  Ansh   Garg ", "password": "VictimPass#2026x"})
++        assert st == 200 and d["success"], d
++        uid = d["user_id"]
++        created.append(uid)
++        assert d["user"]["name"] == "Ansh Garg" and d["user"]["display_name"] == "Ansh Garg", d["user"]
++        st, me = victim("GET", "/api/user/me")
++        assert st == 200 and me["authenticated"] and me["profile"]["name"] == "Ansh Garg", me
++
++        # 3. Name can be changed (validated) from Settings
++        csrf = d["csrf_token"]
++        st, r = victim("POST", "/api/user/profile", {"display_name": "Ansh K. Garg"}, csrf=csrf)
++        assert st == 200 and r["user"]["name"] == "Ansh K. Garg", (st, r)
++        st, r = victim("POST", "/api/user/profile", {"display_name": "<b>x</b>"}, csrf=csrf)
++        assert st == 400, (st, r)
++        st, r = victim("POST", "/api/user/profile", {"display_name": "No Csrf"})
++        assert st == 403, f"profile update must require CSRF: {st}"
++
++        # 4. REGRESSION: signing up with someone else's ID must NOT overwrite or hijack that account
++        attacker = make_client(base)
++        for requested in (uid, uid.upper()):
++            st, a = attacker("POST", "/api/auth/guest/signup",
++                             {"sync_id": requested, "name": "Mallory Evil", "password": "AttackerPass#9999y"})
++            assert st == 400 and not a.get("success"), f"duplicate ID sign-up must fail: {st} {a}"
++            assert "taken" in a.get("error", "").lower(), a
++        st, me_a = attacker("GET", "/api/user/me")
++        assert st == 200 and me_a["authenticated"] is False, "attacker must not receive a session for the victim account"
++        st, l = make_client(base)("POST", "/api/auth/login", {"identifier": uid, "password": "VictimPass#2026x"})
++        assert st == 200 and l["success"], f"victim's original password must still work: {st} {l}"
++        st, l = make_client(base)("POST", "/api/auth/login", {"identifier": uid, "password": "AttackerPass#9999y"})
++        assert st == 401, f"attacker password must not work: {st}"
++
++        # 5. A free, valid custom ID is still accepted and the name is stored with it
++        free_id = "guest" + str(int(uid[5:]) + 7 if uid[5:].isdigit() and int(uid[5:]) < 99000 else 50505)
++        st, d2 = make_client(base)("POST", "/api/auth/guest/signup",
++                                   {"sync_id": free_id, "name": "Priya Nair", "password": "AnotherPass#123z"})
++        assert st == 200 and d2["user_id"] == free_id and d2["user"]["name"] == "Priya Nair", (st, d2)
++        created.append(d2["user_id"])
++        print("integration tests passed")
++    finally:
++        httpd.shutdown()
++        for u in created:
++            database.delete_user_account(u)
++        conn = database.get_db_connection()
++        conn.execute("DELETE FROM login_attempts")
++        conn.commit()
++        conn.close()
++
++
++if __name__ == "__main__":
++    unit_tests()
++    integration_tests()
++    print("ALL GUEST IDENTITY TESTS PASSED")
+diff --git a/tests/test_reliability_and_cache.py b/tests/test_reliability_and_cache.py
+index f199c22..b62b2ad 100644
+--- a/tests/test_reliability_and_cache.py
++++ b/tests/test_reliability_and_cache.py
+@@ -59,7 +59,7 @@ def run_tests():
+     try:
+         # 1. Save then reload returns the same data (including re-attempting same MCQ without AmbiguousColumn)
+         op_a, _ = make_client()
+-        st, _, su_a = req(op_a, "POST", "/api/auth/guest/signup", {"password": "RelTestUserA99!"})
++        st, _, su_a = req(op_a, "POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "RelTestUserA99!"})
+         assert st == 200 and su_a.get("success"), f"Signup A failed: {st} {su_a}"
+         uid_a = su_a["user_id"]
+         csrf_a = su_a["csrf_token"]
+@@ -121,7 +121,7 @@ def run_tests():
+ 
+         # 3. Two users never see each other's data
+         op_b, _ = make_client()
+-        st, _, su_b = req(op_b, "POST", "/api/auth/guest/signup", {"password": "RelTestUserB99!"})
++        st, _, su_b = req(op_b, "POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "RelTestUserB99!"})
+         assert st == 200 and su_b.get("success")
+         uid_b = su_b["user_id"]
+         csrf_b = su_b["csrf_token"]
+@@ -175,7 +175,7 @@ def run_tests():
+         race_clients = []
+         for i in range(5):
+             o_r, _ = make_client()
+-            _, _, sr = req(o_r, "POST", "/api/auth/guest/signup", {"password": f"RacePass{i}99!"})
++            _, _, sr = req(o_r, "POST", "/api/auth/guest/signup", {"name": "Test Student", "password": f"RacePass{i}99!"})
+             created_users.append(sr["user_id"])
+             race_clients.append((o_r, sr["csrf_token"]))
+ 
+diff --git a/tests/test_ui_adaptive.py b/tests/test_ui_adaptive.py
+index c322a8d..59b72ad 100644
+--- a/tests/test_ui_adaptive.py
++++ b/tests/test_ui_adaptive.py
+@@ -48,7 +48,7 @@ def run_ui_tests():
+                 const r = await fetch('/api/auth/guest/signup', {
+                     method: 'POST',
+                     headers: {'Content-Type': 'application/json'},
+-                    body: JSON.stringify({password: 'UiAdaptiveTest99!'})
++                    body: JSON.stringify({name: 'Test Student', password: 'UiAdaptiveTest99!'})
+                 });
+                 return await r.json();
+             }""")
+diff --git a/verify_full_process_flows.py b/verify_full_process_flows.py
+index d1786dd..b1d269b 100644
+--- a/verify_full_process_flows.py
++++ b/verify_full_process_flows.py
+@@ -50,7 +50,7 @@ def request_json(method, path, body=None, user_id=None):
+         return resp.status, json.loads(resp.read().decode("utf-8"))
+ 
+ # Authenticate via Guest Signup before running process flows
+-_, _su = request_json("POST", "/api/auth/guest/signup", {"password": "FlowTestPassword99!"})
++_, _su = request_json("POST", "/api/auth/guest/signup", {"name": "Test Student", "password": "FlowTestPassword99!"})
+ _csrf_token = _su["csrf_token"]
+ _test_uid = _su["user_id"]
+ 

@@ -476,7 +476,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
 
-        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/app", "/contact"}
+        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/disclaimer", "/app", "/contact"}
         if not path.startswith("/api/"):
             target = "/index.html" if (path in spa_routes or path.startswith("/profile/") or path.startswith("/settings/")) else path
             if self._serve_static_optimized(target):
@@ -1257,7 +1257,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         # Serve SPA routes cleanly via public/index.html, or static files
-        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/app", "/contact"}
+        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/disclaimer", "/app", "/contact"}
         if path in spa_routes or path.startswith("/profile/"):
             self.path = "/index.html"
         return super().do_GET()
@@ -1833,10 +1833,20 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     self.send_json({"success": False, "error": "Password must be at least 8 characters."}, status_code=400)
                     return
 
+                # The student's real name is their identity and stays linked to their Guest ID / @handle.
+                raw_name = data.get('name') if data.get('name') is not None else data.get('display_name')
+                guest_name = None
+                if path == "/api/auth/guest/signup" or raw_name:
+                    guest_name, name_err = database.validate_display_name(raw_name)
+                    if name_err:
+                        database.record_auth_attempt(f"signup_ip:{ip}", "signup", success=False)
+                        self.send_json({"success": False, "error": name_err, "field": "name"}, status_code=400)
+                        return
+
                 profile = database.create_guest_account(
                     password=password or None,
                     custom_id=requested_id or None,
-                    name="Guest Student"
+                    name=guest_name
                 )
                 target_uid = profile['user_id']
                 recovery_codes = database.generate_recovery_codes(target_uid, count=8) if password else []
@@ -1942,6 +1952,22 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             if user_id:
                 database.log_auth_event(user_id, "logout", self.get_client_ip(), self.headers.get('User-Agent', ''))
             self.send_json({"success": True, "message": "Logged out."}, extra_cookies=self.clear_session_cookies_headers())
+            return
+
+        # 16a. Update display name (the student's real name, linked to their ID / @handle)
+        elif path == "/api/user/profile":
+            try:
+                data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+                raw_name = data.get('display_name') if data.get('display_name') is not None else data.get('name')
+                prof, err = database.update_display_name(user_id, raw_name)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=400)
+                    return
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": True, "user": prof})
+            except Exception:
+                traceback.print_exc()
+                self.send_json({"success": False, "error": "Could not update your name."}, status_code=400)
             return
 
         # 16. Choose / Change Unique @Handle (atomic + cool-down)

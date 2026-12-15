@@ -36,7 +36,7 @@ class TestCharacterizationAndBudgets(unittest.TestCase):
 
         cj = http.cookiejar.CookieJar()
         cls.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
-        st, hdrs, su = cls._req("POST", "/api/v1/auth/guest/signup", {"password": "CharTestPass99!"})
+        st, hdrs, su = cls._req("POST", "/api/v1/auth/guest/signup", {"name": "Test Student", "password": "CharTestPass99!"})
         assert st == 200 and su.get("success")
         cls.uid = su["user_id"]
         cls.csrf = su["csrf_token"]

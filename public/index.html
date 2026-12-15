@@ -36,9 +36,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261208f">
-  <link rel="stylesheet" href="design-system.css?v=20261208f">
-  <link rel="stylesheet" href="adaptive.css?v=20261208f">
+  <link rel="stylesheet" href="styles.css?v=20261215">
+  <link rel="stylesheet" href="design-system.css?v=20261215">
+  <link rel="stylesheet" href="adaptive.css?v=20261215">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -171,9 +171,10 @@
       <div class="landing-footer-inner">
         <p><strong data-brand-name>PrepLedger</strong> — Independent practice tool. Not affiliated with ICAI. Content is for exam preparation only.</p>
         <div class="landing-footer-links">
-          <a href="/privacy" onclick="app.openLegalModal('privacy'); return false;">Privacy</a>
-          <a href="/terms" onclick="app.openLegalModal('terms'); return false;">Terms</a>
-          <a id="landing-contact-link" href="mailto:[support@yourdomain.com]">Contact</a>
+          <a href="/privacy" onclick="app.openLegalModal('privacy'); return false;">Privacy Policy</a>
+          <a href="/terms" onclick="app.openLegalModal('terms'); return false;">Terms of Use</a>
+          <a href="/disclaimer" onclick="app.openLegalModal('disclaimer'); return false;">Disclaimer</a>
+          <a id="landing-contact-link" href="/contact" onclick="app.openLegalModal('contact'); return false;">Contact</a>
           <span class="version-tag">v2.0</span>
         </div>
       </div>
@@ -1751,9 +1752,10 @@
         <strong data-brand-name>PrepLedger</strong> · <span data-brand-descriptor>CA Final SPOM practice and mocks</span> · <span class="version-tag">v2.0</span>
       </div>
       <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
-        <a href="/privacy" onclick="app.openLegalModal('privacy'); return false;">Privacy</a>
-        <a href="/terms" onclick="app.openLegalModal('terms'); return false;">Terms</a>
-        <span>Official Section Weightages • Option Shuffling • Spaced Revision</span>
+        <a href="/privacy" onclick="app.openLegalModal('privacy'); return false;">Privacy Policy</a>
+        <a href="/terms" onclick="app.openLegalModal('terms'); return false;">Terms of Use</a>
+        <a href="/disclaimer" onclick="app.openLegalModal('disclaimer'); return false;">Disclaimer</a>
+        <a href="/contact" onclick="app.openLegalModal('contact'); return false;">Contact</a>
       </div>
     </div>
   </footer>
@@ -1827,6 +1829,11 @@
             <!-- Honeypot field -->
             <input type="text" id="signup-hp" tabindex="-1" autocomplete="off" style="position: absolute; left: -9999px; opacity: 0;">
             <div class="form-group">
+              <label for="signup-name">Your full name</label>
+              <input type="text" id="signup-name" class="form-control" autocomplete="name" maxlength="50" minlength="2" placeholder="e.g. Ansh Garg" oninput="const e=document.getElementById('auth-signup-error');if(e)e.style.display='none';" required>
+              <small style="font-size: 0.74rem; color: var(--text-muted);">Your name is your identity here. It is linked to your Guest ID and you can change it later in Settings.</small>
+            </div>
+            <div class="form-group">
               <label for="signup-pw">Password (min 8 characters)</label>
               <div class="pw-input-wrap">
                 <input type="password" id="signup-pw" class="form-control" autocomplete="new-password" minlength="8" placeholder="Create a strong password" oninput="app.updateStrengthMeter(this.value)" onkeyup="app.checkCapsLock(event, 'signup-caps-warn')" required>
@@ -1894,21 +1901,29 @@
     </div>
   </div>
 
-  <!-- Legal Modal (Privacy / Terms — DRAFT, needs owner review) -->
-  <div class="modal-overlay" id="legal-modal">
-    <div class="modal-content" style="max-width: 620px; max-height: 85vh; overflow-y: auto;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.65rem;">
-        <h3 class="modal-title" id="legal-modal-title" style="margin: 0;">Privacy Policy</h3>
-        <button class="btn-icon" onclick="document.getElementById('legal-modal').classList.remove('active')" style="font-size: 1.25rem;">&times;</button>
+  <!-- Legal & Policy Modal (Privacy, Terms, Disclaimer, Contact) -->
+  <div class="modal-overlay" id="legal-modal" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title" onclick="if(event.target===this)app.closeLegalModal()">
+    <div class="modal-content" style="max-width: 680px; max-height: 86vh; overflow-y: auto;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.65rem; gap: 0.75rem;">
+        <div>
+          <h3 class="modal-title" id="legal-modal-title" style="margin: 0;">Privacy Policy</h3>
+          <span style="font-size: 0.75rem; color: var(--text-muted);">Effective: December 2026</span>
+        </div>
+        <button type="button" class="btn-icon" onclick="app.closeLegalModal()" aria-label="Close" style="font-size: 1.25rem; min-width: 44px; min-height: 44px;">&times;</button>
       </div>
-      <div class="badge warning" style="margin-bottom: 0.75rem;">DRAFT — Needs Owner Review</div>
-      <div id="legal-modal-body" style="font-size: 0.86rem; line-height: 1.65; color: var(--text-main);"></div>
+      <div class="ui-tabs" id="legal-modal-tabs" style="margin-bottom: 1rem;">
+        <button type="button" class="ui-tab active" data-legal="privacy" onclick="app.openLegalModal('privacy')">Privacy Policy</button>
+        <button type="button" class="ui-tab" data-legal="terms" onclick="app.openLegalModal('terms')">Terms of Use</button>
+        <button type="button" class="ui-tab" data-legal="disclaimer" onclick="app.openLegalModal('disclaimer')">Disclaimer</button>
+        <button type="button" class="ui-tab" data-legal="contact" onclick="app.openLegalModal('contact')">Contact</button>
+      </div>
+      <div id="legal-modal-body" style="font-size: 0.9rem; line-height: 1.7; color: var(--text-main);"></div>
     </div>
   </div>
 
   <!-- App Scripts -->
-  <script src="app.js?v=20261208f"></script>
-  <script src="features.js?v=20261208f"></script>
+  <script src="app.js?v=20261215"></script>
+  <script src="features.js?v=20261215"></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

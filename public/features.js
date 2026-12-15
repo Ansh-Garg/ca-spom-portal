@@ -936,7 +936,15 @@
         body.querySelector('#sp-save-prof').onclick = async () => {
           setStatus('Saving...');
           const r = await window.app.apiFetch('/api/user/profile', { method: 'POST', body: { display_name: document.getElementById('sp-dn').value } });
-          setStatus(r.ok ? 'Saved' : 'Failed');
+          let d = {};
+          try { d = await r.json(); } catch (e) { /* non-JSON error */ }
+          if (r.ok && d.success && d.user) {
+            window.app.userProfile = d.user;
+            window.app.updateWorkspaceUI();
+            setStatus('Saved');
+          } else {
+            setStatus(d.error || 'Failed');
+          }
         };
       } else if (section === 'identities') {
         body.innerHTML = `
