@@ -220,7 +220,7 @@
                 return `
                 <tr>
                   <td>
-                    <strong>@${esc(u.handle || u.user_id)}</strong>
+                    <button type="button" style="background:none;border:none;padding:0;color:var(--ds-primary);font-weight:700;cursor:pointer;text-align:left" onclick="adm.openUserDetail('${uid}')">@${esc(u.handle || u.user_id)}</button>
                     ${u.is_suspended ? '<span class="ui-badge ui-badge--danger">Suspended</span>' : ''}
                     <br><span style="color:var(--ds-text-muted);font-size:12px">${esc(u.email || u.user_id)} &middot; ${esc(u.auth_type || 'guest')}</span>
                   </td>
@@ -313,6 +313,45 @@
       this.renderUsers(document.getElementById('adm-content'), this.userSearch, this.userOffset);
     },
 
+    async openUserDetail(uid) {
+      const modal = document.getElementById('adm-detail-modal');
+      const title = document.getElementById('adm-detail-title');
+      const body = document.getElementById('adm-detail-body');
+      if (!modal || !body) return;
+      title.textContent = `User: ${uid}`;
+      body.innerHTML = '<div class="ui-skeleton" style="height:120px"></div>';
+      modal.hidden = false;
+      const res = await api(`/api/admin/user/detail?user_id=${encodeURIComponent(uid)}`);
+      if (!res.success || !res.data) {
+        body.innerHTML = `<div class="ui-empty">${esc(res.error || 'Could not load user detail.')}</div>`;
+        return;
+      }
+      const { profile: p, identities, sessions, attempts, audits } = res.data;
+      body.innerHTML = `
+        <div style="font-size:13px;margin-bottom:12px">
+          <strong>Name:</strong> ${esc(p.display_name || p.name || '-')} &middot;
+          <strong>Handle:</strong> @${esc(p.handle || p.user_id)} &middot;
+          <strong>Role:</strong> ${esc(p.role)} &middot;
+          <strong>Plan:</strong> ${esc(p.plan_code || 'free')}
+        </div>
+        <h4 style="margin:10px 0 6px">Linked Identities (${identities.length})</h4>
+        <div style="font-size:13px;margin-bottom:10px">
+          ${identities.map(i => `<span class="ui-badge">${esc(i.provider)}${i.email ? `: ${esc(i.email)}` : ''}</span>`).join(' ') || 'None'}
+        </div>
+        <h4 style="margin:10px 0 6px">Active Sessions (${sessions.length})</h4>
+        <div style="font-size:12px;color:var(--ds-text-muted);margin-bottom:10px">
+          ${sessions.map(s => `<div>#${s.id} &middot; ${esc(s.ip_address || '-')} &middot; expires ${esc(String(s.expires_at || '').slice(0, 19))}</div>`).join('') || 'No active sessions.'}
+        </div>
+        <h4 style="margin:10px 0 6px">Recent Mock Attempts (${attempts.length})</h4>
+        <div style="font-size:12px;margin-bottom:10px">
+          ${attempts.map(a => `<div>Set ${esc(a.set_name)} (${esc(a.mode)}): ${a.score}/${a.max_marks} (${a.percentage}%) &middot; ${a.passed ? 'PASS' : 'FAIL'}</div>`).join('') || 'No mock attempts yet.'}
+        </div>
+        <h4 style="margin:10px 0 6px">Audit Trail (${audits.length})</h4>
+        <div style="font-size:12px;color:var(--ds-text-muted)">
+          ${audits.map(au => `<div>${esc(String(au.created_at || '').slice(0, 19))} &middot; ${esc(au.actor_handle || '-')} &middot; <strong>${esc(au.action)}</strong> ${esc(au.reason || '')}</div>`).join('') || 'No audit events.'}
+        </div>`;
+    },
+
     async renderContent(host) {
       const ov = await api('/api/admin/overview');
       const a = ov.data || {};
@@ -320,6 +359,29 @@
       const reports = a.open_reports || [];
       const dups = a.duplicate_mcqs || [];
       host.innerHTML = `
+        <div class="ui-card" style="margin-bottom:14px">
+          <h3 style="margin-top:0">Search &amp; Edit Question Bank</h3>
+          <form class="adm-filter-bar" onsubmit="event.preventDefault(); adm.searchMcqs()">
+            <select id="adm-mcq-set" class="adm-select">
+              <option value="">All Sets</option>
+              <option value="A">Set A</option>
+              <option value="B">Set B</option>
+            </select>
+            <input id="adm-mcq-q" class="adm-input" style="flex:1;min-width:200px" placeholder="Search question text, topic, chapter, or ID...">
+            <button type="submit" class="ui-btn ui-btn--primary">Search MCQs</button>
+          </form>
+          <div id="adm-mcq-results"></div>
+        </div>
+        <div class="ui-card" style="margin-bottom:14px">
+          <h3 style="margin-top:0">Bulk MCQ Import (JSON Array or CSV)</h3>
+          <textarea id="adm-bulk-raw" class="adm-input" rows="4" style="width:100%;font-family:monospace;font-size:12px" placeholder='[{"set_name":"A","chapter_code":"A_DIR","question":"...","option_a":"...","option_b":"...","option_c":"...","option_d":"...","correct_option":"A"}]'></textarea>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
+            <input type="file" accept=".json,.csv" onchange="adm.loadBulkFile(this)" style="font-size:13px">
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.previewBulkImport()">Validate &amp; Preview</button>
+            <button type="button" class="ui-btn ui-btn--primary" id="adm-bulk-upload-btn" disabled onclick="adm.submitBulkImport()">Upload Valid MCQs</button>
+          </div>
+          <div id="adm-bulk-preview" style="margin-top:10px;font-size:13px"></div>
+        </div>
         <h3>Pending User MCQs (${pending.length})</h3>
         ${pending.map(m => `
           <div class="ui-card" style="margin-bottom:8px">
@@ -365,6 +427,164 @@
       const r = await api('/api/admin/mcq/approve', { method: 'POST', body: { mcq_id: id, approve, reject_reason } });
       this.toast(r.success ? (approve ? `MCQ #${id} approved.` : `MCQ #${id} rejected.`) : (r.error || 'Moderation failed.'), r.success ? 'success' : 'error');
       this.renderContent(document.getElementById('adm-content'));
+    },
+
+    async searchMcqs() {
+      const s = document.getElementById('adm-mcq-set')?.value || '';
+      const q = document.getElementById('adm-mcq-q')?.value.trim() || '';
+      const box = document.getElementById('adm-mcq-results');
+      if (!box) return;
+      box.innerHTML = '<div class="ui-skeleton" style="height:60px"></div>';
+      const r = await api(`/api/admin/mcqs?set=${encodeURIComponent(s)}&q=${encodeURIComponent(q)}&limit=30`);
+      const rows = r.data || [];
+      this._mcqMap = {};
+      rows.forEach(m => { this._mcqMap[m.id] = m; });
+      box.innerHTML = rows.map(m => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--ds-border)">
+          <div style="font-size:13px"><strong>#${m.id} (${esc(m.set_name)}/${esc(m.chapter_code)})</strong> <span class="ui-badge">${esc(m.visibility)}</span> ${esc(String(m.question || '').slice(0, 110))}</div>
+          <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px" onclick="adm.openMcqEditor(${m.id})">Edit</button>
+        </div>`).join('') || '<div class="ui-empty">No matching MCQs found.</div>';
+    },
+
+    openMcqEditor(id) {
+      const m = (this._mcqMap || {})[id];
+      if (!m) return;
+      const modal = document.getElementById('adm-detail-modal');
+      const title = document.getElementById('adm-detail-title');
+      const body = document.getElementById('adm-detail-body');
+      title.textContent = `Edit MCQ #${m.id}`;
+      body.innerHTML = `
+        <form onsubmit="event.preventDefault(); adm.saveMcqEdit(${m.id})" style="display:flex;flex-direction:column;gap:8px">
+          <label style="font-size:12px;font-weight:600">Question</label>
+          <textarea id="edm-q" class="adm-input" rows="3">${esc(m.question)}</textarea>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <div><label style="font-size:12px">Option A</label><input id="edm-a" class="adm-input" style="width:100%" value="${esc(m.option_a)}"></div>
+            <div><label style="font-size:12px">Option B</label><input id="edm-b" class="adm-input" style="width:100%" value="${esc(m.option_b)}"></div>
+            <div><label style="font-size:12px">Option C</label><input id="edm-c" class="adm-input" style="width:100%" value="${esc(m.option_c)}"></div>
+            <div><label style="font-size:12px">Option D</label><input id="edm-d" class="adm-input" style="width:100%" value="${esc(m.option_d)}"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <div><label style="font-size:12px">Correct</label><select id="edm-corr" class="adm-select">${['A','B','C','D'].map(k => `<option value="${k}" ${m.correct_option===k?'selected':''}>${k}</option>`).join('')}</select></div>
+            <div><label style="font-size:12px">Visibility</label><select id="edm-vis" class="adm-select">${['global','pending_review','rejected'].map(v => `<option value="${v}" ${m.visibility===v?'selected':''}>${v}</option>`).join('')}</select></div>
+            <div style="flex:1"><label style="font-size:12px">Section Ref</label><input id="edm-ref" class="adm-input" style="width:100%" value="${esc(m.section_ref || '')}"></div>
+          </div>
+          <label style="font-size:12px;font-weight:600">Explanation</label>
+          <textarea id="edm-exp" class="adm-input" rows="2">${esc(m.explanation || '')}</textarea>
+          <label style="font-size:12px;font-weight:600">Exam Tip</label>
+          <input id="edm-tip" class="adm-input" value="${esc(m.exam_tip || '')}">
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+            <button type="submit" class="ui-btn ui-btn--primary">Save Changes</button>
+          </div>
+        </form>`;
+      modal.hidden = false;
+    },
+
+    async saveMcqEdit(id) {
+      const payload = {
+        id,
+        question: document.getElementById('edm-q').value,
+        option_a: document.getElementById('edm-a').value,
+        option_b: document.getElementById('edm-b').value,
+        option_c: document.getElementById('edm-c').value,
+        option_d: document.getElementById('edm-d').value,
+        correct_option: document.getElementById('edm-corr').value,
+        visibility: document.getElementById('edm-vis').value,
+        section_ref: document.getElementById('edm-ref').value,
+        explanation: document.getElementById('edm-exp').value,
+        exam_tip: document.getElementById('edm-tip').value,
+      };
+      const r = await api('/api/admin/mcq/update', { method: 'POST', body: payload });
+      this.toast(r.success ? `MCQ #${id} updated.` : (r.message || r.error || 'Update failed.'), r.success ? 'success' : 'error');
+      if (r.success) {
+        document.getElementById('adm-detail-modal').hidden = true;
+        this.searchMcqs();
+      }
+    },
+
+    loadBulkFile(input) {
+      const f = input?.files?.[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const el = document.getElementById('adm-bulk-raw');
+        if (el) el.value = String(reader.result || '');
+      };
+      reader.readAsText(f);
+    },
+
+    _parseBulkRows(raw) {
+      const txt = (raw || '').trim();
+      if (!txt) return [];
+      if (txt.startsWith('[') || txt.startsWith('{')) {
+        const parsed = JSON.parse(txt);
+        return Array.isArray(parsed) ? parsed : (parsed.mcqs || [parsed]);
+      }
+      // Simple CSV parser (header row + data rows)
+      const lines = txt.split(/\r?\n/).filter(l => l.trim());
+      if (lines.length < 2) return [];
+      const splitCsv = (line) => {
+        const out = []; let cur = ''; let q = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
+          else if (ch === '"') q = !q;
+          else if (ch === ',' && !q) { out.push(cur.trim()); cur = ''; }
+          else cur += ch;
+        }
+        out.push(cur.trim());
+        return out;
+      };
+      const hdr = splitCsv(lines[0]).map(h => h.toLowerCase());
+      return lines.slice(1).map(l => {
+        const cols = splitCsv(l);
+        const obj = {};
+        hdr.forEach((h, idx) => { obj[h] = cols[idx] ?? ''; });
+        return obj;
+      });
+    },
+
+    previewBulkImport() {
+      const raw = document.getElementById('adm-bulk-raw')?.value || '';
+      const box = document.getElementById('adm-bulk-preview');
+      const btn = document.getElementById('adm-bulk-upload-btn');
+      let rows = [];
+      try {
+        rows = this._parseBulkRows(raw);
+      } catch (e) {
+        if (box) box.innerHTML = `<span class="ui-badge ui-badge--danger">Parse error: ${esc(e.message)}</span>`;
+        if (btn) btn.disabled = true;
+        return;
+      }
+      const req = ['set_name', 'chapter_code', 'question', 'option_a', 'option_b', 'option_c', 'option_d', 'correct_option'];
+      const valid = [];
+      const invalid = [];
+      rows.forEach((r, idx) => {
+        const miss = req.filter(k => !String(r[k] || '').trim());
+        const corr = String(r.correct_option || '').trim().toUpperCase();
+        if (miss.length) invalid.push(`Row ${idx + 1}: missing ${miss.join(', ')}`);
+        else if (!['A', 'B', 'C', 'D'].includes(corr)) invalid.push(`Row ${idx + 1}: invalid correct_option '${corr}'`);
+        else valid.push({ ...r, set_name: String(r.set_name).trim().toUpperCase(), correct_option: corr });
+      });
+      this._validBulkMcqs = valid;
+      if (btn) btn.disabled = valid.length === 0;
+      if (box) {
+        box.innerHTML = `
+          <div><span class="ui-badge ui-badge--success">${valid.length} valid</span> <span class="ui-badge ${invalid.length ? 'ui-badge--danger' : ''}">${invalid.length} invalid</span></div>
+          ${invalid.length ? `<div style="color:var(--ds-danger);margin-top:6px">${invalid.slice(0, 5).map(esc).join('<br>')}</div>` : ''}`;
+      }
+    },
+
+    async submitBulkImport() {
+      const mcqs = this._validBulkMcqs || [];
+      if (!mcqs.length) return;
+      const r = await api('/api/v1/mcqs/bulk-upload', { method: 'POST', body: { mcqs } });
+      this.toast(r.success ? `Imported ${r.inserted ?? mcqs.length} MCQs.` : (r.error || 'Bulk upload failed.'), r.success ? 'success' : 'error');
+      if (r.success) {
+        this._validBulkMcqs = [];
+        document.getElementById('adm-bulk-raw').value = '';
+        document.getElementById('adm-bulk-preview').innerHTML = '';
+        document.getElementById('adm-bulk-upload-btn').disabled = true;
+      }
     },
 
     async resolveRep(id, status = 'resolved') {

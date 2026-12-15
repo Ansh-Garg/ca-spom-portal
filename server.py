@@ -691,6 +691,26 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "data": database.admin_list_users(search=q_str, limit=limit, offset=offset)})
             return
 
+        if path == "/api/admin/user/detail":
+            if not self._require_permission("users.view", sess, profile):
+                return
+            uid_q = (query.get('user_id', [''])[0] or '').strip()
+            detail = database.admin_get_user_detail(uid_q) if uid_q else None
+            if not detail:
+                self.send_json({"success": False, "error": "User not found."}, status_code=404)
+                return
+            self.send_json({"success": True, "data": detail})
+            return
+
+        if path == "/api/admin/mcqs":
+            if not self._require_permission("content.review", sess, profile):
+                return
+            s_flt = query.get('set', [''])[0]
+            q_str = query.get('q', [''])[0]
+            limit = int(query.get('limit', [40])[0] or 40)
+            self.send_json({"success": True, "data": database.admin_search_mcqs(set_name=s_flt, search=q_str, limit=limit)})
+            return
+
         if path == "/api/admin/analytics/funnel":
             if not self._require_permission("analytics.view", sess, profile):
                 return
@@ -2277,6 +2297,20 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 _invalidate_global_cache()
                 database.log_admin_audit(user_id, profile.get("handle"), "content.mcq_moderate", "mcq", mcq_id, after={"approve": approve}, reason=reject_reason, ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
             self.send_json({"success": ok})
+            return
+
+        elif path == "/api/admin/mcq/update":
+            if not self._require_permission("content.review", sess, profile):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            mcq_id = int(data.get('id') or data.get('mcq_id') or 0)
+            ok, msg = database.admin_update_mcq(
+                user_id, profile.get("handle"), mcq_id, data,
+                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+            )
+            if ok:
+                _invalidate_global_cache()
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
             return
 
         elif path == "/api/admin/report/resolve":

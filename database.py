@@ -19,7 +19,11 @@ import secrets
 import random
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+
+
+def _utcnow():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 import config
 from app.observability import metrics
@@ -918,7 +922,7 @@ def create_session(user_id, ip_address="", user_agent="", remember_me=False):
     csrf_token = secrets.token_urlsafe(24)
     token_hash = _hash_token(raw_token)
     days = 30 if remember_me else 7
-    expires_at = (datetime.utcnow() + timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    expires_at = (_utcnow() + timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
 
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -936,7 +940,7 @@ def get_session_and_profile(raw_token):
     if not raw_token:
         return None, None
     token_hash = _hash_token(raw_token)
-    now_dt = datetime.utcnow()
+    now_dt = _utcnow()
     now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
 
     conn = get_db_connection()
@@ -1035,7 +1039,7 @@ def revoke_all_sessions(user_id):
 
 def check_rate_limit(key, max_attempts=5):
     """Return (allowed: bool, retry_after_seconds: int)."""
-    now = datetime.utcnow()
+    now = _utcnow()
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT fail_count, locked_until FROM login_attempts WHERE key = ?", (key,))
@@ -1069,7 +1073,7 @@ def record_auth_attempt(key, kind="login", success=False, max_attempts=5, lock_m
     new_count = (row["fail_count"] if row else 0) + 1
     locked_until = None
     if new_count >= max_attempts:
-        locked_until = (datetime.utcnow() + timedelta(minutes=lock_minutes)).strftime("%Y-%m-%d %H:%M:%S")
+        locked_until = (_utcnow() + timedelta(minutes=lock_minutes)).strftime("%Y-%m-%d %H:%M:%S")
 
     cursor.execute("""
     INSERT INTO login_attempts (key, kind, fail_count, locked_until, updated_at)
@@ -2111,7 +2115,7 @@ def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text=''
                 new_status = 'Mastered' if new_cc >= 3 else 'Reviewed'
                 intervals = [1, 3, 7, 21]
                 days_ahead = intervals[min(new_cc - 1, len(intervals) - 1)]
-                next_rev = (datetime.utcnow() + timedelta(days=days_ahead)).strftime("%Y-%m-%d %H:%M:%S")
+                next_rev = (_utcnow() + timedelta(days=days_ahead)).strftime("%Y-%m-%d %H:%M:%S")
                 cursor.execute(
                     "UPDATE mistakes_book SET revision_status = ?, consecutive_correct = ?, next_review_at = ?, last_attempted_at = CURRENT_TIMESTAMP WHERE mcq_id = ? AND user_id = ?",
                     (new_status, new_cc, next_rev, mcq_id, user_id)
@@ -2122,7 +2126,7 @@ def record_practice_attempt_atomic(user_id, mcq_id, is_correct, selected_text=''
                 if mcq[f'option_{db_k.lower()}'] == selected_text:
                     orig_sel_key = db_k
                     break
-            next_rev = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
+            next_rev = (_utcnow() + timedelta(days=1)).strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute("""
             INSERT INTO mistakes_book (user_id, mcq_id, set_name, chapter_code, incorrect_count, last_selected_option, last_attempted_at, revision_status, consecutive_correct, next_review_at)
             VALUES (?, ?, ?, ?, 1, ?, CURRENT_TIMESTAMP, 'Unrevised', 0, ?)
@@ -2508,7 +2512,7 @@ def _is_handle_taken(cursor, handle_lower, exclude_user_id=None):
         )
     if cursor.fetchone():
         return True
-    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = _utcnow().strftime("%Y-%m-%d %H:%M:%S")
     cursor.execute(
         "SELECT 1 FROM handle_history WHERE old_handle_lower = ? AND available_after > ?",
         (handle_lower, now_str)
@@ -2922,15 +2926,15 @@ def claim_handle_atomic(user_id, new_handle, enforce_cooldown=True):
     if enforce_cooldown and old_handle and user_row['handle_changed_at']:
         try:
             changed_dt = datetime.strptime(str(user_row['handle_changed_at'])[:19], "%Y-%m-%d %H:%M:%S")
-            if (datetime.utcnow() - changed_dt).days < 30:
-                days_left = 30 - (datetime.utcnow() - changed_dt).days
+            if (_utcnow() - changed_dt).days < 30:
+                days_left = 30 - (_utcnow() - changed_dt).days
                 conn.close()
                 return None, f"You can change your handle once every 30 days ({days_left} day(s) remaining)."
         except ValueError:
             pass
 
     # Check 30-day cool-down in handle_history
-    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = _utcnow().strftime("%Y-%m-%d %H:%M:%S")
     cursor.execute(
         "SELECT 1 FROM handle_history WHERE old_handle_lower = ? AND available_after > ? AND user_id != ?",
         (lower, now_str, user_id)
@@ -2945,7 +2949,7 @@ def claim_handle_atomic(user_id, new_handle, enforce_cooldown=True):
             (clean, lower, clean, user_id)
         )
         if old_handle and old_lower:
-            avail_after = (datetime.utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
+            avail_after = (_utcnow() + timedelta(days=30)).strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
                 "INSERT INTO handle_history (user_id, old_handle, old_handle_lower, available_after) VALUES (?, ?, ?, ?)",
                 (user_id, old_handle, old_lower, avail_after)
@@ -3419,7 +3423,7 @@ def get_exam_readiness(user_id='default', set_name='A'):
 def get_user_sessions(user_id):
     conn = get_db_connection()
     cursor = conn.cursor()
-    now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = _utcnow().strftime("%Y-%m-%d %H:%M:%S")
     cursor.execute("""
     SELECT id, ip_address, user_agent, remember_me, created_at, last_seen_at, expires_at
     FROM sessions
@@ -3446,7 +3450,7 @@ def export_user_data(user_id):
     conn = get_db_connection()
     cursor = conn.cursor()
     profile = get_user_profile(user_id)
-    data = {"exported_at": datetime.utcnow().isoformat() + "Z", "profile": profile}
+    data = {"exported_at": _utcnow().isoformat() + "Z", "profile": profile}
     for tbl in ["attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress", "topic_revisions", "user_preferences"]:
         cursor.execute(f"SELECT * FROM {tbl} WHERE user_id = ?", (user_id,))
         data[tbl] = [dict(r) for r in cursor.fetchall()]
@@ -3769,7 +3773,7 @@ def get_dashboard_summary(user_id, set_name='A'):
         """, (user_id,))
         day_counts = {str(r['d'])[:10]: int(r['c']) for r in cursor.fetchall()}
 
-        today = datetime.utcnow().date()
+        today = _utcnow().date()
         today_str = today.isoformat()
         today_count = day_counts.get(today_str, 0)
 
@@ -4036,7 +4040,7 @@ def start_or_sync_mock_session(user_id, set_name, mode, question_ids=None, respo
         if started:
             try:
                 st_dt = started if isinstance(started, datetime) else datetime.strptime(str(started)[:19], "%Y-%m-%d %H:%M:%S")
-                elapsed = max(0, int((datetime.utcnow() - st_dt).total_seconds()))
+                elapsed = max(0, int((_utcnow() - st_dt).total_seconds()))
             except Exception:
                 pass
         d['remaining_seconds'] = max(0, int(d.get('duration_seconds') or 10800) - elapsed)
@@ -4217,7 +4221,7 @@ def _upsert_question_state_and_daily(cursor, user_id, question_id, mode, selecte
             lr = qs['last_reviewed_at']
             if isinstance(lr, str):
                 lr = datetime.fromisoformat(lr.replace('Z', '').split('.')[0])
-            elapsed_days = max(0.0, (datetime.utcnow() - lr).total_seconds() / 86400.0)
+            elapsed_days = max(0.0, (_utcnow() - lr).total_seconds() / 86400.0)
         except Exception:
             elapsed_days = 0.0
     new_streak = (prev_streak + 1) if (is_correct and confidence != 'Guess') else (1 if is_correct else 0)
@@ -4251,7 +4255,7 @@ def _upsert_question_state_and_daily(cursor, user_id, question_id, mode, selecte
             updated_at = CURRENT_TIMESTAMP
     """, (user_id, int(question_id), prev_att + 1, new_streak, last_res, confidence, due_at, mastery, mem["stability"], mem["difficulty"], mem["retrievability"]))
 
-    today_str = datetime.utcnow().date().isoformat()
+    today_str = _utcnow().date().isoformat()
     cursor.execute("""
         INSERT INTO daily_stats (user_id, stat_date, questions_answered, correct_count, mocks_completed, time_spent_sec)
         VALUES (?, ?, 1, ?, ?, ?)
@@ -4324,7 +4328,7 @@ def get_v1_dashboard(user_id, set_name='A'):
         recommended_daily = int(prefs.get("daily_goal") or 20)
         if exam_date:
             try:
-                days_left = (datetime.strptime(exam_date[:10], "%Y-%m-%d").date() - datetime.utcnow().date()).days
+                days_left = (datetime.strptime(exam_date[:10], "%Y-%m-%d").date() - _utcnow().date()).days
                 eff_days = max(1, days_left)
                 recommended_daily = max(5, min(150, int((unseen + due_now + eff_days - 1) // eff_days)))
             except Exception:
@@ -4446,8 +4450,8 @@ def get_today_plan(user_id, set_name='A', exam_day_override=False):
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
-        today_str = datetime.utcnow().date().isoformat()
+        now_str = _utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        today_str = _utcnow().date().isoformat()
 
         cursor.execute("""
             SELECT COALESCE(m.chapter_code, 'General') AS chapter,
@@ -4490,7 +4494,7 @@ def get_today_plan(user_id, set_name='A', exam_day_override=False):
         if exam_date:
             try:
                 d_exam = datetime.strptime(str(exam_date)[:10], "%Y-%m-%d").date()
-                days_left = (d_exam - datetime.utcnow().date()).days
+                days_left = (d_exam - _utcnow().date()).days
             except Exception:
                 days_left = None
         heatmap_view = _domain_compute_heatmap_mode(days_left)
@@ -4563,7 +4567,7 @@ def get_next_session_queue(user_id, set_name='A', limit=15, mode='mixed'):
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = _utcnow().strftime("%Y-%m-%d %H:%M:%S")
         seen_ids = set()
         queue = []
 
@@ -4803,7 +4807,7 @@ def get_unified_review_queue(user_id, set_name='A', limit=30):
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        now_str = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = _utcnow().strftime("%Y-%m-%d %H:%M:%S")
         cursor.execute("""
             SELECT m.id, m.set_name, m.chapter_code, m.question_text, m.review_status, m.amendment_note,
                    qs.mastery, qs.due_at, qs.retrievability,
@@ -4846,7 +4850,7 @@ def flag_amendment(mcq_id, amendment_date='', amendment_note='', review_status=N
             params.append(review_status)
             if review_status == 'Verified':
                 fields.append("verified_at = ?")
-                params.append(datetime.utcnow().date().isoformat())
+                params.append(_utcnow().date().isoformat())
         if not fields:
             return False
         params.append(int(mcq_id))
@@ -5596,7 +5600,7 @@ def is_step_up_fresh(sess, max_age_sec=600):
         return False
     try:
         dt = ts if isinstance(ts, datetime) else datetime.strptime(str(ts)[:19], "%Y-%m-%d %H:%M:%S")
-        return (datetime.utcnow() - dt).total_seconds() <= max_age_sec
+        return (_utcnow() - dt).total_seconds() <= max_age_sec
     except Exception:
         return False
 
@@ -6091,6 +6095,102 @@ def set_system_flag(actor_id, actor_handle, key, value, ip=None, ua=None):
         conn.close()
     log_admin_audit(actor_id, actor_handle, "system.flag_update", "flag", key, after={"value": str(value)}, ip=ip, user_agent=ua)
     return True
+
+
+def admin_search_mcqs(set_name=None, search="", limit=40):
+    """Search MCQs for Admin Console inline editor."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        sql = """
+            SELECT id, set_name, chapter_code, topic, question, option_a, option_b, option_c, option_d,
+                   correct_option, explanation, section_ref, exam_tip, COALESCE(visibility, 'global') AS visibility
+            FROM mcqs
+            WHERE 1=1
+        """
+        params = []
+        if set_name and str(set_name).upper() in ("A", "B"):
+            sql += " AND set_name = ?"
+            params.append(str(set_name).upper())
+        if search:
+            q = f"%{search.strip().lower()}%"
+            sql += " AND (LOWER(question) LIKE ? OR LOWER(COALESCE(topic,'')) LIKE ? OR LOWER(chapter_code) LIKE ? OR CAST(id AS TEXT) = ?)"
+            params.extend([q, q, q, search.strip()])
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(100, int(limit or 40))))
+        cursor.execute(sql, tuple(params))
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
+    """Update editable MCQ fields from Admin Console and record audit entry."""
+    allowed = ("set_name", "chapter_code", "topic", "question", "option_a", "option_b", "option_c", "option_d",
+               "correct_option", "explanation", "section_ref", "exam_tip", "visibility")
+    updates = {}
+    for k in allowed:
+        if k in fields and fields[k] is not None:
+            val = str(fields[k]).strip()
+            if k in ("set_name", "correct_option"):
+                val = val.upper()
+            updates[k] = val
+    if "correct_option" in updates and updates["correct_option"] not in ("A", "B", "C", "D"):
+        return False, "correct_option must be A, B, C, or D."
+    if "set_name" in updates and updates["set_name"] not in ("A", "B"):
+        return False, "set_name must be A or B."
+    if not updates:
+        return False, "No fields to update."
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, question, correct_option, visibility FROM mcqs WHERE id = ?", (int(mcq_id),))
+        old_row = cursor.fetchone()
+        if not old_row:
+            return False, "MCQ not found."
+        set_clause = ", ".join(f"{k} = ?" for k in updates.keys())
+        params = list(updates.values()) + [int(mcq_id)]
+        cursor.execute(f"UPDATE mcqs SET {set_clause} WHERE id = ?", tuple(params))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    log_admin_audit(actor_id, actor_handle, "content.mcq_edit", "mcq", mcq_id,
+                    before={"correct_option": old_row["correct_option"], "visibility": old_row["visibility"]},
+                    after=updates, ip=ip, user_agent=ua)
+    return True, "MCQ updated."
+
+
+def admin_get_user_detail(target_user_id):
+    """Return user profile, linked identities, active sessions, recent attempts, and audit trail."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM users WHERE user_id = ?", (target_user_id,))
+        u = cursor.fetchone()
+        if not u:
+            return None
+        profile = _format_user_row(u)
+        cursor.execute("SELECT provider, email, email_verified, is_primary, linked_at, last_used_at FROM identities WHERE user_id = ?", (target_user_id,))
+        identities = [dict(r) for r in cursor.fetchall()]
+        cursor.execute("SELECT id, ip_address, user_agent, created_at, expires_at FROM sessions WHERE user_id = ? ORDER BY created_at DESC LIMIT 10", (target_user_id,))
+        sessions = [dict(r) for r in cursor.fetchall()]
+        cursor.execute("SELECT id, set_name, mode, score, max_marks, percentage, passed, attempted_at FROM attempts WHERE user_id = ? ORDER BY id DESC LIMIT 10", (target_user_id,))
+        attempts = [dict(r) for r in cursor.fetchall()]
+        cursor.execute("SELECT id, actor_handle, action, reason, created_at FROM admin_audit_log WHERE target_type = 'user' AND target_id = ? ORDER BY id DESC LIMIT 10", (target_user_id,))
+        audits = [dict(r) for r in cursor.fetchall()]
+        return {
+            "profile": profile,
+            "identities": identities,
+            "sessions": sessions,
+            "attempts": attempts,
+            "audits": audits,
+        }
+    finally:
+        conn.close()
 
 
 

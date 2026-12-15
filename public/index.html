@@ -36,9 +36,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261215b">
-  <link rel="stylesheet" href="design-system.css?v=20261215b">
-  <link rel="stylesheet" href="adaptive.css?v=20261215b">
+  <link rel="stylesheet" href="styles.css?v=20261215d">
+  <link rel="stylesheet" href="design-system.css?v=20261215d">
+  <link rel="stylesheet" href="adaptive.css?v=20261215d">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -762,15 +762,8 @@
               </div>
             </div>
 
-            <!-- Dynamic Chapter Selection Grid -->
-            <div id="chapter-select-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem; max-height: 380px; overflow-y: auto; padding-right: 0.25rem;">
-              <div style="grid-column: 1 / -1; padding: 2rem; text-align: center; color: var(--text-muted);">
-                Loading chapters for testing...
-              </div>
-            </div>
-
-            <!-- Test Mode & Launch Control Bar -->
-            <div style="background: var(--bg-elevated); padding: 1.25rem 1.5rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+            <!-- Test Mode & Launch Control Bar (Top-of-section for immediate action) -->
+            <div style="background: var(--bg-elevated); padding: 1.1rem 1.35rem; margin-bottom: 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
               <div style="display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;">
                 <div>
                   <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); margin-bottom: 0.25rem;">Selected Coverage</div>
@@ -798,6 +791,13 @@
                 <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCustomChapterDrill()" id="btn-custom-drill" title="Launch practice session with immediate rationale">
                   Interactive Drill →
                 </button>
+              </div>
+            </div>
+
+            <!-- Dynamic Chapter Selection Grid -->
+            <div id="chapter-select-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0.75rem; max-height: 420px; overflow-y: auto; padding-right: 0.25rem;">
+              <div style="grid-column: 1 / -1; padding: 2rem; text-align: center; color: var(--text-muted);">
+                Loading chapters for testing...
               </div>
             </div>
           </div>
@@ -1917,8 +1917,8 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="app.js?v=20261215b"></script>
-  <script src="features.js?v=20261215b"></script>
+  <script src="app.js?v=20261215d"></script>
+  <script src="features.js?v=20261215d"></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

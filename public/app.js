@@ -950,15 +950,26 @@ const app = {
     const queue = this._getSaveQueue();
     if (!queue.length) return;
     this._flushingQueue = true;
+    const now = Date.now();
     const remaining = [];
     for (const item of queue) {
+      if (!item || !item.url || (now - (item.ts || now)) > 86400000 || (item.retries || 0) >= 5) {
+        continue; // Drop expired (>24h) or exhausted items
+      }
       try {
         const res = await this.apiFetch(item.url, { method: 'POST', body: item.body });
-        const data = res.ok ? await res.json() : null;
-        if (!(res.ok && data && data.success)) {
-          remaining.push(item);
+        const data = await res.json().catch(() => null);
+        if (res.ok && data && data.success) {
+          continue; // Confirmed saved
         }
+        // Drop permanent 4xx errors (e.g. session already submitted / not found) except 401/429
+        if (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 429) {
+          continue;
+        }
+        item.retries = (item.retries || 0) + 1;
+        remaining.push(item);
       } catch (e) {
+        item.retries = (item.retries || 0) + 1;
         remaining.push(item);
       }
     }
@@ -970,6 +981,7 @@ const app = {
       this.fetchStats();
     } else {
       this.setSaveStatus('retrying', `Failed (${remaining.length} pending) — retrying`);
+      setTimeout(() => this.flushSaveQueue(), 10000);
     }
   },
 

@@ -290,6 +290,20 @@
 
         host.innerHTML = `
           ${todayHtml}
+          <div class="pl-quick-bar">
+            <div class="pl-quick-group">
+              <button type="button" class="ui-btn ui-btn--primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Full Mock (50M)</button>
+              <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 10)">10Q Drill</button>
+              <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 25)">25Q Drill</button>
+              <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.openReviewQueue()">Review Queue</button>
+            </div>
+            <div class="pl-quick-group">
+              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openNotesDrawer()">My Notes</button>
+              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openRevisionSheet()">Revision Sheet</button>
+              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openCommandPalette()">Search (Ctrl+K)</button>
+              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openSettingsModal()">Settings</button>
+            </div>
+          </div>
           <div class="pl-dash-grid">
             <div class="ui-card pl-dash-card">
               <div class="pl-kicker">Study Plan &amp; Readiness <span data-pl-tooltip="${rd.method || 'Estimated from accuracy and coverage.'}" style="cursor:help">ⓘ</span></div>
@@ -317,20 +331,6 @@
             <div class="ui-card pl-dash-card">
               <div class="pl-kicker" style="margin-bottom:6px">Weak Chapters &middot; One-Click Drill</div>
               ${weakHtml}
-            </div>
-          </div>
-          <div class="pl-quick-bar">
-            <div class="pl-quick-group">
-              <button type="button" class="ui-btn ui-btn--primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Full Mock (50M)</button>
-              <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 10)">10Q Drill</button>
-              <button type="button" class="ui-btn ui-btn--secondary" onclick="app.showTab('practice'); app.startPracticeSession('mixed', 25)">25Q Drill</button>
-              <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.openReviewQueue()">Review Queue</button>
-            </div>
-            <div class="pl-quick-group">
-              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openNotesDrawer()">My Notes</button>
-              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openRevisionSheet()">Revision Sheet</button>
-              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openCommandPalette()">Search (Ctrl+K)</button>
-              <button type="button" class="ui-btn ui-btn--ghost" onclick="plFeatures.openSettingsModal()">Settings</button>
             </div>
           </div>
           ${achHtml}

@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PrepLedger Admin Console</title>
-  <link rel="stylesheet" href="/design-system.css?v=20261215b">
-  <link rel="stylesheet" href="/admin.css?v=20261215b">
+  <link rel="stylesheet" href="/design-system.css?v=20261215d">
+  <link rel="stylesheet" href="/admin.css?v=20261215d">
 </head>
 <body>
   <div class="adm-shell">
@@ -56,6 +56,17 @@
     </div>
   </div>
 
-  <script src="/admin.js?v=20261215b"></script>
+  <!-- User Detail / MCQ Edit Drawer Modal -->
+  <div id="adm-detail-modal" class="adm-modal-backdrop" hidden onclick="if(event.target===this)this.hidden=true">
+    <div class="adm-modal ui-card" style="max-width:660px;max-height:86vh;overflow-y:auto" role="dialog" aria-modal="true" aria-labelledby="adm-detail-title">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px">
+        <h2 id="adm-detail-title" style="margin:0;font-size:18px">Details</h2>
+        <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px" onclick="document.getElementById('adm-detail-modal').hidden=true">Close</button>
+      </div>
+      <div id="adm-detail-body"></div>
+    </div>
+  </div>
+
+  <script src="/admin.js?v=20261215d"></script>
 </body>
 </html>
