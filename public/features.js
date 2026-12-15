@@ -17,7 +17,7 @@
       document.body.classList.add('modal-open');
       try { history.pushState({ plOverlay: true }, ''); } catch (e) {}
       const focusable = el.querySelector('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
-      if (focusable) setTimeout(() => focusable.focus(), 30);
+      if (focusable) setTimeout(() => { try { focusable.focus({ preventScroll: true }); } catch (e) { focusable.focus(); } }, 30);
     },
     closeTop() {
       const el = this.stack.pop();
@@ -750,13 +750,16 @@
         backdrop.setAttribute('role', 'dialog');
         backdrop.setAttribute('aria-modal', 'true');
         backdrop.innerHTML = `
-          <div class="ui-modal" style="max-width:680px;width:95vw;max-height:85vh;overflow-y:auto">
+          <div class="ui-modal" style="max-width:720px;width:95vw;max-height:88vh;overflow-y:auto">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
               <h3 class="pl-dyn-title" style="margin:0"></h3>
               <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()" aria-label="Close">✕</button>
             </div>
             <div class="pl-dyn-body"></div>
           </div>`;
+        backdrop.addEventListener('click', (e) => {
+          if (e.target === backdrop) OverlayMgr.closeTop();
+        });
         document.body.appendChild(backdrop);
       }
       backdrop.querySelector('.pl-dyn-title').textContent = title;
