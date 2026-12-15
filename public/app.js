@@ -101,6 +101,10 @@ window.plSubjectCtx = (() => {
   }
 
   function openSyllabusModal() {
+    if (window.plReact && window.plReact.openSyllabusHub) {
+      window.plReact.openSyllabusHub();
+      return;
+    }
     const groups = [
       {
         title: 'Stage 1 · Self-Paced Online Modules (SPOM)',
@@ -1873,6 +1877,10 @@ const app = {
       const res = await this.apiFetch(`/api/v1/subjects/${subj.id}/chapters`);
       const d = await res.json();
       const rows = (d && d.data) || [];
+      if (window.plReact && window.plReact.renderProgress) {
+        window.plReact.renderProgress(body, rows, subj);
+        return;
+      }
       if (!rows.length) {
         body.innerHTML = `<div class="empty-state"><p>No chapters published yet for ${subj.name}.</p><button type="button" class="btn btn-secondary" onclick="app.showTab('practice')">Go to Practice</button></div>`;
         return;
@@ -1907,6 +1915,10 @@ const app = {
       const res = await this.apiFetch(`/api/v1/today?${this.subjectQueryParam()}`);
       const d = await res.json();
       const tp = (d && d.data) || {};
+      if (window.plReact && window.plReact.renderPlan) {
+        window.plReact.renderPlan(body, tp);
+        return;
+      }
       const blocks = tp.blocks || [];
       body.innerHTML = `
         <div class="pl-dash-grid">

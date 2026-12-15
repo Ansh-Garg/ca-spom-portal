@@ -291,6 +291,12 @@
           </div>` : '';
 
         const subjObj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : { id: 1, name: subjName, paper_number: 101 };
+        if (window.plReact && window.plReact.renderDashboard) {
+          window.plReact.renderDashboard(host, s, subjObj);
+          const legacyToday = document.getElementById('study-today-box');
+          if (legacyToday && tp) legacyToday.style.display = 'none';
+          return;
+        }
         const stageTag = Number(subjObj.paper_number || 101) >= 100
           ? 'Stage 1 · SPOM Qualification'
           : (Number(subjObj.paper_number) <= 3 ? 'Stage 2 · CA Final Group I' : 'Stage 3 · CA Final Group II');
@@ -923,6 +929,10 @@
     },
 
     openCommandPalette() {
+      if (window.plReact && window.plReact.openCommandPalette) {
+        window.plReact.openCommandPalette();
+        return;
+      }
       const actions = [
         { label: "Start Today's Session", hint: 'Practice', fn: () => { OverlayMgr.closeTop(); this.startTodaySession(); } },
         { label: 'Unified Review Queue (Due + Mistakes + Starred)', hint: 'Revision', fn: () => { OverlayMgr.closeTop(); this.openReviewQueue(); } },

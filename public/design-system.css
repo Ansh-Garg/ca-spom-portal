@@ -828,3 +828,11 @@ body.modal-open {
   .subject-pill-btn { max-width: 170px; }
   .landing-stage-block { padding: var(--ds-space-4); }
 }
+
+@keyframes plFadeSlideIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.pl-react-enter {
+  animation: plFadeSlideIn 160ms ease-out;
+}
