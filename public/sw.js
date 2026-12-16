@@ -7,7 +7,7 @@ const STATIC_ASSETS = [
   '/adaptive.css?v=20261215h',
   '/app.js?v=20261215h',
   '/features.js?v=20261215h',
-  '/dist/react-app.js?v=20261215h',
+  '/dist/src/react-app.js?v=20261215h',
   '/manifest.json',
   '/favicon.svg'
 ];
