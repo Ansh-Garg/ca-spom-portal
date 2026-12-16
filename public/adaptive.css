@@ -68,7 +68,16 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
 .practice-feedback-inline.is-correct { border-color: var(--ds-success); }
 .practice-feedback-inline.is-wrong { border-color: var(--ds-danger); }
 .practice-feedback-summary {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.practice-feedback-headline {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; flex: 1 1 220px;
+}
+#practice-result-pill {
+  white-space: nowrap; flex-shrink: 0; display: inline-flex; align-items: center;
+}
+.practice-oneline-answer {
+  font-size: 13px; font-weight: 600; line-height: 1.45; white-space: normal; word-break: break-word;
 }
 .practice-feedback-why { margin-top: 12px; }
 

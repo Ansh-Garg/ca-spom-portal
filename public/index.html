@@ -836,14 +836,14 @@
             <button type="button" class="ui-btn ui-btn--ghost" style="min-height:36px;font-size:12px" onclick="plFeatures.openReportModal(app.practiceState?.questions?.[app.practiceState.currentIndex]?.id)">⚑ Report problem</button>
           </div>
 
-          <!-- Solution & Rationale Panel (Inline on mobile, sheet on tablet, panel on desktop) -->
+          <!-- Solution & Rationale Panel -->
           <div id="practice-feedback-panel" class="explanation-box practice-feedback-inline" style="display: none;">
             <div class="practice-feedback-summary">
-              <div style="display:flex;align-items:center;gap:8px">
-                <span id="practice-result-pill" class="badge success">✓ Correct</span>
-                <span id="practice-oneline-answer" style="font-size:13px;font-weight:600"></span>
+              <div class="practice-feedback-headline">
+                <span id="practice-result-pill" class="badge success">✓ Correct · 2 marks</span>
+                <span id="practice-oneline-answer" class="practice-oneline-answer"></span>
               </div>
-              <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px;padding:0 12px" onclick="const w=document.getElementById('practice-feedback-why'); w.style.display=w.style.display==='none'?'block':'none'">Why?</button>
+              <button type="button" id="btn-practice-why" class="ui-btn ui-btn--secondary" style="min-height:36px;padding:0 12px" onclick="const w=document.getElementById('practice-feedback-why'); if(w) w.style.display='block'; this.style.display='none';">Why?</button>
             </div>
             <div id="practice-feedback-why" class="practice-feedback-why">
               <p id="practice-explanation-text" style="font-size: 0.92rem; margin-bottom: 1rem; line-height: 1.6;"></p>

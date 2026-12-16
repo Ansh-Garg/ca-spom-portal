@@ -3672,21 +3672,25 @@ const app = {
 
     feedbackPanel.classList.remove('is-correct', 'is-wrong', 'sheet-tablet');
     feedbackPanel.style.display = 'block';
+    const whyBtn = document.getElementById('btn-practice-why');
     if (isCorrect) {
       resultPill.className = 'badge success';
-      resultPill.textContent = '✓ Correct (+2 Marks)';
+      resultPill.textContent = `✓ Correct · ${q.marks || 2} marks`;
       feedbackPanel.classList.add('is-correct');
+      if (whyBox) whyBox.style.display = 'none';
+      if (whyBtn) whyBtn.style.display = 'inline-flex';
     } else {
       resultPill.className = 'badge danger';
-      resultPill.textContent = `✕ Incorrect (Picked ${this.practiceState.selectedOption})`;
+      resultPill.textContent = `✕ Incorrect · Picked ${this.practiceState.selectedOption}`;
       feedbackPanel.classList.add('is-wrong');
+      if (whyBox) whyBox.style.display = 'block';
+      if (whyBtn) whyBtn.style.display = 'none';
     }
     if (oneLineEl) {
-      const corrTxt = (optsMap[correctKey] || '').slice(0, 72);
+      const corrTxt = optsMap[correctKey] || '';
       oneLineEl.textContent = `Right answer: ${correctKey} — ${corrTxt}`;
     }
     const vw = window.innerWidth;
-    if (whyBox) whyBox.style.display = 'block';
     if (vw >= 768 && vw <= 1023) feedbackPanel.classList.add('sheet-tablet');
     const metaCtrl = document.getElementById('practice-meta-controls');
     if (metaCtrl) metaCtrl.style.display = 'flex';
@@ -3700,13 +3704,13 @@ const app = {
     document.getElementById('practice-explanation-text').innerHTML = this.formatMCQText(q.explanation);
 
     const breakdownContainer = document.getElementById('practice-options-breakdown');
-    const reasons = letters.map(k => ({ k, why: q[`why_incorrect_${k.toLowerCase()}`] }));
+    const reasons = letters.map(k => ({ k, why: (q[`why_incorrect_${k.toLowerCase()}`] || '').trim() }));
     let breakdownHtml = '';
     reasons.forEach(r => {
-      if (r.k === correctKey) {
-        breakdownHtml += `<div class="option-why-box correct-reason"><strong>Option ${r.k} [Correct]:</strong> Conforms to the statutory requirement / standard.</div>`;
-      } else if (r.why) {
-        breakdownHtml += `<div class="option-why-box incorrect-reason"><strong>Option ${r.k} [Incorrect]:</strong> ${this.formatMCQText(r.why)}</div>`;
+      if (r.why && !r.why.includes('Conforms to the statutory requirement')) {
+        const label = r.k === correctKey ? 'Correct' : 'Incorrect';
+        const cls = r.k === correctKey ? 'correct-reason' : 'incorrect-reason';
+        breakdownHtml += `<div class="option-why-box ${cls}"><strong>Option ${r.k} (${label}):</strong> ${this.formatMCQText(r.why)}</div>`;
       }
     });
     if (breakdownContainer) breakdownContainer.innerHTML = breakdownHtml;
