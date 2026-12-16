@@ -9,18 +9,10 @@ const fmtIN = (n) => {
   }
 };
 
-const stageLabelForPaper = (paperNumber) => {
-  const p = Number(paperNumber || 0);
-  if (p >= 100) return 'Stage 1 · SPOM Qualification';
-  if (p >= 1 && p <= 3) return 'Stage 2 · CA Final Group I';
-  if (p >= 4 && p <= 6) return 'Stage 3 · CA Final Group II';
-  return 'CA Final';
-};
-
 /* =========================================================================
-   1. PROGRESS RING (SVG animated ring for Daily Goal & Countdown)
+   1. PROGRESS RING (SVG animated ring for Daily Goal)
    ========================================================================= */
-function ProgressRing({ value = 0, max = 100, size = 64, stroke = 6, label, sublabel }) {
+function ProgressRing({ value = 0, max = 100, size = 60, stroke = 6, label, sublabel }) {
   const pct = max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
@@ -28,14 +20,7 @@ function ProgressRing({ value = 0, max = 100, size = 64, stroke = 6, label, subl
   return (
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '12px' }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" style={{ flexShrink: 0 }}>
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="var(--ds-surface-2)"
-          strokeWidth={stroke}
-        />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--ds-surface-2)" strokeWidth={stroke} />
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -47,17 +32,9 @@ function ProgressRing({ value = 0, max = 100, size = 64, stroke = 6, label, subl
           strokeDasharray={c}
           strokeDashoffset={offset}
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
-          style={{ transition: 'stroke-dashoffset 280ms ease' }}
+          style={{ transition: 'stroke-dashoffset 240ms ease' }}
         />
-        <text
-          x="50%"
-          y="50%"
-          dominantBaseline="central"
-          textAnchor="middle"
-          fill="var(--ds-text)"
-          fontSize="12"
-          fontWeight="700"
-        >
+        <text x="50%" y="50%" dominantBaseline="central" textAnchor="middle" fill="var(--ds-text)" fontSize="12" fontWeight="700">
           {Math.round(pct)}%
         </text>
       </svg>
@@ -70,7 +47,133 @@ function ProgressRing({ value = 0, max = 100, size = 64, stroke = 6, label, subl
 }
 
 /* =========================================================================
-   2. DASHBOARD COMMAND CENTRE
+   2. INLINE PAPER BAR (1-Click Segmented SPOM + Anchored CA Final Popover)
+   ========================================================================= */
+function InlinePaperBar() {
+  const [subjects, setSubjects] = useState(() => window.plSubjectCtx?.getSubjects?.() || []);
+  const [activeId, setActiveId] = useState(() => window.plSubjectCtx?.getSubjectId?.() || 1);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const popRef = useRef(null);
+
+  useEffect(() => {
+    const sync = () => {
+      if (window.plSubjectCtx) {
+        setSubjects(window.plSubjectCtx.getSubjects());
+        setActiveId(window.plSubjectCtx.getSubjectId());
+      }
+    };
+    window.plReact._syncPaperBar = sync;
+    const unsub = window.plSubjectCtx?.subscribe?.(() => sync());
+    sync();
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!popoverOpen) return undefined;
+    const onDocClick = (e) => {
+      if (popRef.current && !popRef.current.contains(e.target)) {
+        setPopoverOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setPopoverOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [popoverOpen]);
+
+  const livePapers = useMemo(() => subjects.filter((s) => s.is_published), [subjects]);
+  const group1 = useMemo(() => subjects.filter((s) => !s.is_published && Number(s.paper_number) <= 3), [subjects]);
+  const group2 = useMemo(() => subjects.filter((s) => !s.is_published && Number(s.paper_number) >= 4), [subjects]);
+
+  const toggleNotify = async (sid) => {
+    const subj = subjects.find((x) => Number(x.id) === Number(sid));
+    const next = !(subj && subj.notify_on_launch);
+    try {
+      const res = await window.app.apiFetch(`/api/v1/subjects/${sid}/enroll`, {
+        method: 'POST',
+        body: { notify_on_launch: next },
+      });
+      const d = await res.json();
+      if (d && d.success && Array.isArray(d.data)) {
+        setSubjects(d.data);
+        await window.plSubjectCtx?.loadSubjects?.(activeId);
+        window.app?.showToast?.(next ? `Launch alert enabled for ${subj?.code || 'paper'}.` : 'Launch alert removed.', 'info');
+      }
+    } catch (e) {}
+  };
+
+  if (!subjects.length) return null;
+
+  return (
+    <div className="pl-paper-bar" role="region" aria-label="Active Paper Switcher">
+      <div className="pl-paper-seg" role="group" aria-label="Live SPOM Papers">
+        {livePapers.map((s) => {
+          const isActive = Number(s.id) === Number(activeId);
+          const shortLabel = s.code === 'LAW_SPOM' ? 'SPOM Set A · Law' : (s.code === 'SCPM_SPOM' ? 'SPOM Set B · SCPM' : s.name);
+          return (
+            <button
+              key={s.id}
+              type="button"
+              className={`pl-seg-btn ${isActive ? 'is-active' : ''}`}
+              aria-pressed={isActive}
+              onClick={() => window.app?.switchSubject?.(s.id)}
+            >
+              {shortLabel}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="pl-cafinal-pop-wrap" ref={popRef}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          aria-expanded={popoverOpen}
+          onClick={() => setPopoverOpen((o) => !o)}
+        >
+          CA Final (Papers 1–6) <span aria-hidden="true">{popoverOpen ? '▴' : '▾'}</span>
+        </button>
+
+        {popoverOpen && (
+          <div className="pl-cafinal-popover" role="menu">
+            <div className="pl-pop-section">
+              <div className="pl-pop-title">Group I · Coming Soon</div>
+              {group1.map((s) => (
+                <div key={s.id} className="pl-pop-row">
+                  <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
+                    {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="pl-pop-section">
+              <div className="pl-pop-title">Group II · Coming Soon</div>
+              {group2.map((s) => (
+                <div key={s.id} className="pl-pop-row">
+                  <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
+                    {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* =========================================================================
+   3. DASHBOARD COMMAND CENTRE (Clean, Uncluttered High-Signal View)
    ========================================================================= */
 function DashboardCommandCentre({ data, subject }) {
   const s = data || {};
@@ -79,8 +182,7 @@ function DashboardCommandCentre({ data, subject }) {
   const rd = s.readiness_estimate || {};
   const ch = s.cohorts || {};
   const hv = s.heatmap_view || { mode: 'full', window_days: 90, label: 'Last 90 Days' };
-  const subj = subject || { id: 1, name: 'Corporate & Economic Laws (SPOM Set A)', paper_number: 101 };
-  const stageTag = stageLabelForPaper(subj.paper_number);
+  const subj = subject || { id: 1, name: 'Corporate & Economic Laws (SPOM Set A)' };
 
   const countdownText = useMemo(() => {
     if (sp.days_left === null || sp.days_left === undefined) return 'Set exam date in Settings';
@@ -103,199 +205,133 @@ function DashboardCommandCentre({ data, subject }) {
     return out;
   }, [hv.mode, hv.window_days, s.heatmap]);
 
-  const showAch = s.preferences?.prefs?.achievements !== false;
   const weakList = (s.weak_chapters || []).slice(0, 3);
 
   return (
     <div className="pl-react-enter">
-      {/* Stage & Syllabus Track Bar */}
-      <div className="card syllabus-track-bar" style={{ marginBottom: 'var(--ds-space-4)' }}>
-        <div className="card-body" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
-            <span className="badge badge-info">{stageTag}</span>
-            <strong style={{ fontSize: '15px' }}>{subj.name}</strong>
-          </div>
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => window.plReact.openSyllabusHub()}
-          >
-            Browse All 8 Papers
-          </button>
-        </div>
-      </div>
-
-      {/* Today's Plan Hero Card */}
+      {/* Today's Focus */}
       {tp && (
-        <div className="ui-card pl-today-card" style={{ marginBottom: '16px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-            <div>
-              <div className="pl-kicker">Today's Focus &middot; {subj.name}</div>
-              <div style={{ fontSize: '20px', fontWeight: 800, letterSpacing: '-0.01em', marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
-                {fmtIN(tp.done_today)} / {fmtIN(tp.daily_target)} questions completed
+        <div className="card" style={{ marginBottom: 'var(--ds-space-4)' }}>
+          <div className="card-body">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+              <div>
+                <div className="pl-kicker">Today's Focus &middot; {subj.name}</div>
+                <div style={{ fontSize: '20px', fontWeight: 800, marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
+                  {fmtIN(tp.done_today)} / {fmtIN(tp.daily_target)} questions completed
+                </div>
               </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => window.plFeatures?.startTodaySession?.()}
+              >
+                Start Today's Session &rarr;
+              </button>
             </div>
-            <button
-              type="button"
-              className="ui-btn ui-btn--primary"
-              onClick={() => window.plFeatures?.startTodaySession?.()}
-            >
-              Start Today's Session &rarr;
-            </button>
+            {(tp.blocks || []).length > 0 && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
+                {tp.blocks.map((b, i) => (
+                  <span key={i} className="badge badge-neutral">{b.label}: {fmtIN(b.count)} (~{fmtIN(b.est_minutes)}m)</span>
+                ))}
+              </div>
+            )}
           </div>
-          {(tp.blocks || []).length > 0 && (
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
-              {tp.blocks.map((b, i) => (
-                <span key={i} className="ui-badge">{b.label}: {fmtIN(b.count)} (~{fmtIN(b.est_minutes)}m)</span>
-              ))}
-            </div>
-          )}
-          {tp.diagnosis && tp.diagnosis.sample_size > 0 && (
-            <div style={{ marginTop: '10px', fontSize: '13px', color: 'var(--ds-text-muted)', lineHeight: 1.5 }}>
-              <strong>Diagnosis:</strong> {tp.diagnosis.label} — {tp.diagnosis.evidence} <em>{tp.diagnosis.action}</em>
-            </div>
-          )}
-          {(tp.needle_movers || []).length > 0 && (
-            <div style={{ marginTop: '10px', fontSize: '13px', display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <strong>High-yield next:</strong>
-              {tp.needle_movers.map((m, idx) => (
-                <span key={idx} className="ui-badge">{m.chapter} (+~{m.expected_marks_gain}m / {m.est_hours}h)</span>
-              ))}
-            </div>
-          )}
-          {tp.exam_day_mode && tp.exam_day_plan && (
-            <div style={{ marginTop: '10px', padding: '10px 12px', borderRadius: 'var(--rad-md)', background: 'var(--ds-warning-bg)', fontSize: '13px' }}>
-              <strong>Exam-Day Mode ({fmtIN(tp.exam_day_plan.days_left ?? 0)}d left):</strong> {tp.exam_day_plan.focus}
-            </div>
-          )}
         </div>
       )}
 
       {/* Quick Actions */}
       <div className="pl-quick-bar">
         <div className="pl-quick-group">
-          <button type="button" className="ui-btn ui-btn--primary" onClick={() => window.app?.startMockTest?.(window.app?.currentSet || 'A', 'full_mock_50')}>Full Mock (50M)</button>
-          <button type="button" className="ui-btn ui-btn--secondary" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Drill</button>
-          <button type="button" className="ui-btn ui-btn--secondary" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 25); }}>25Q Drill</button>
-          <button type="button" className="ui-btn ui-btn--secondary" onClick={() => window.plFeatures?.openReviewQueue?.()}>Review Queue</button>
-        </div>
-        <div className="pl-quick-group">
-          <button type="button" className="ui-btn ui-btn--ghost" onClick={() => window.plFeatures?.openNotesDrawer?.()}>My Notes</button>
-          <button type="button" className="ui-btn ui-btn--ghost" onClick={() => window.plFeatures?.openRevisionSheet?.()}>Revision Sheet</button>
-          <button type="button" className="ui-btn ui-btn--ghost" onClick={() => window.plReact.openCommandPalette()}>Search (Ctrl+K)</button>
-          <button type="button" className="ui-btn ui-btn--ghost" onClick={() => window.plFeatures?.openSettingsModal?.()}>Settings</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.app?.startMockTest?.(window.app?.currentSet || 'A', 'full_mock_50')}>Full Mock (50M)</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Drill</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.plFeatures?.openReviewQueue?.()}>Review Queue</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openNotesDrawer?.()}>My Notes</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plReact.openCommandPalette()}>Search (Ctrl+K)</button>
         </div>
       </div>
 
-      {/* 4-Card Command Grid */}
+      {/* 3-Card Core Grid */}
       <div className="pl-dash-grid">
-        {/* Card 1: Readiness & Streak */}
-        <div className="ui-card pl-dash-card">
-          <div className="pl-kicker">Study Plan &amp; Readiness</div>
-          <div style={{ fontSize: '19px', fontWeight: 800, margin: '6px 0 4px', fontVariantNumeric: 'tabular-nums' }}>{countdownText}</div>
-          <div style={{ fontSize: '13px', color: 'var(--ds-text-muted)', marginBottom: '10px' }}>
-            Readiness: <strong style={{ color: 'var(--ds-text)' }}>{rd.label || 'Not enough data yet'}</strong>
-          </div>
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: 'auto' }}>
-            <span className="ui-badge ui-badge--success">{fmtIN(s.streak_days)}d streak{s.grace_used ? ' (grace)' : ''}</span>
-            <span className="ui-badge">Unseen {fmtIN(ch.unseen || 0)}</span>
-            <span className="ui-badge">Mastered {fmtIN(ch.mastered || 0)}</span>
-            <span className="ui-badge">Due {fmtIN(s.revision_due_count)}</span>
+        {/* Card 1: Daily Goal Ring */}
+        <div className="card pl-dash-card">
+          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div className="pl-kicker" style={{ marginBottom: '8px' }}>Daily Goal</div>
+            <ProgressRing
+              value={s.today_count || 0}
+              max={s.daily_goal || 20}
+              label={`${fmtIN(s.today_count)} / ${fmtIN(s.daily_goal)} Qs`}
+              sublabel="Today's progress"
+            />
+            <div style={{ marginTop: 'auto', paddingTop: '12px' }}>
+              {s.resume_practice ? (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => window.plFeatures?.resumePracticeSession?.()}>
+                  Resume Practice (Q{(s.resume_practice.current_index || 0) + 1})
+                </button>
+              ) : s.resume_mock ? (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => window.plFeatures?.resumeMockSession?.()}>
+                  Resume Active Mock
+                </button>
+              ) : (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>
+                  Quick 10Q Drill
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Card 2: Daily Goal Ring */}
-        <div className="ui-card pl-dash-card">
-          <div className="pl-kicker" style={{ marginBottom: '8px' }}>Daily Goal</div>
-          <ProgressRing
-            value={s.today_count || 0}
-            max={s.daily_goal || 20}
-            label={`${fmtIN(s.today_count)} / ${fmtIN(s.daily_goal)} Qs`}
-            sublabel="Today's progress"
-          />
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: 'auto', paddingTop: '12px' }}>
-            {s.resume_practice ? (
-              <button type="button" className="ui-btn ui-btn--primary" onClick={() => window.plFeatures?.resumePracticeSession?.()}>
-                Resume Practice (Q{(s.resume_practice.current_index || 0) + 1})
-              </button>
-            ) : s.resume_mock ? (
-              <button type="button" className="ui-btn ui-btn--primary" onClick={() => window.plFeatures?.resumeMockSession?.()}>
-                Resume Active Mock
-              </button>
+        {/* Card 2: Readiness & Consistency */}
+        <div className="card pl-dash-card" id="pl-heatmap-card" data-heatmap-mode={hv.mode}>
+          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+            <div className="pl-kicker">Readiness &amp; Streak</div>
+            <div style={{ fontSize: '18px', fontWeight: 800, margin: '6px 0 4px', fontVariantNumeric: 'tabular-nums' }}>{countdownText}</div>
+            <div style={{ fontSize: '13px', color: 'var(--ds-text-muted)', marginBottom: '10px' }}>
+              {rd.label || 'Complete 10 Qs to calibrate'} &middot; {fmtIN(s.streak_days)}d streak
+            </div>
+            {heatCells.length > 0 && (
+              <div className="pl-heatmap" style={{ marginBottom: '10px' }}>
+                {heatCells.map((cell) => (
+                  <div key={cell.dt} className="pl-heat-cell" data-lvl={cell.lvl} title={`${cell.dt}: ${cell.cnt} Qs`} />
+                ))}
+              </div>
+            )}
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: 'auto' }}>
+              <span className="badge badge-neutral">Unseen {fmtIN(ch.unseen || 0)}</span>
+              <span className="badge badge-success">Mastered {fmtIN(ch.mastered || 0)}</span>
+              <span className="badge badge-info">Due {fmtIN(s.revision_due_count)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 3: Weak Chapters */}
+        <div className="card pl-dash-card">
+          <div className="card-body">
+            <div className="pl-kicker" style={{ marginBottom: '6px' }}>Weak Chapters</div>
+            {weakList.length > 0 ? (
+              weakList.map((w) => (
+                <div key={w.code} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', padding: '6px 0', borderBottom: '1px solid var(--ds-border)' }}>
+                  <span style={{ fontSize: '13px' }}>{w.name} ({w.accuracy}%)</span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('chapter', 10, w.code); }}
+                  >
+                    Drill these 10
+                  </button>
+                </div>
+              ))
             ) : (
-              <button type="button" className="ui-btn ui-btn--primary" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>
-                Quick 10Q Drill
-              </button>
+              <div className="empty-state" style={{ padding: '12px' }}>No weak chapters yet — start practicing.</div>
             )}
           </div>
         </div>
-
-        {/* Card 3: Adaptive Heatmap or Countdown */}
-        {hv.mode === 'empty' ? (
-          <div className="ui-card pl-dash-card" id="pl-heatmap-card" data-heatmap-mode="empty">
-            <div className="pl-kicker">Study Consistency</div>
-            <div style={{ fontSize: '15px', fontWeight: 600, margin: '8px 0' }}>{hv.label}</div>
-            <button type="button" className="ui-btn ui-btn--primary" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>Start First 10 Qs</button>
-          </div>
-        ) : hv.mode === 'countdown' ? (
-          <div className="ui-card pl-dash-card" id="pl-heatmap-card" data-heatmap-mode="countdown">
-            <div className="pl-kicker">Exam Countdown</div>
-            <div style={{ fontSize: '15px', fontWeight: 600, margin: '8px 0' }}>{hv.label}</div>
-            <button type="button" className="ui-btn ui-btn--secondary" onClick={() => window.plFeatures?.openSettingsPage?.('prefs')}>Set Exam Date</button>
-          </div>
-        ) : (
-          <div className="ui-card" id="pl-heatmap-card" data-heatmap-mode={hv.mode}>
-            <div style={{ fontSize: '12px', color: 'var(--ds-text-muted)', marginBottom: '6px' }}>Study Consistency &middot; {hv.label}</div>
-            <div className="pl-heatmap">
-              {heatCells.map((cell) => (
-                <div key={cell.dt} className="pl-heat-cell" data-lvl={cell.lvl} title={`${cell.dt}: ${cell.cnt} Qs`} />
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Card 4: Weak Chapters */}
-        <div className="ui-card pl-dash-card">
-          <div className="pl-kicker" style={{ marginBottom: '6px' }}>Weak Chapters &middot; One-Click Drill</div>
-          {weakList.length > 0 ? (
-            weakList.map((w) => (
-              <div key={w.code} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', padding: '6px 0', borderBottom: '1px solid var(--ds-border)' }}>
-                <span style={{ fontSize: '13px' }}>{w.name} ({w.accuracy}%)</span>
-                <button
-                  type="button"
-                  className="ui-btn ui-btn--secondary"
-                  style={{ minHeight: '44px', padding: '0 12px' }}
-                  onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('chapter', 10, w.code); }}
-                >
-                  Drill these 10
-                </button>
-              </div>
-            ))
-          ) : (
-            <div className="empty-state" style={{ padding: '12px' }}>No weak chapters yet — keep practicing!</div>
-          )}
-        </div>
       </div>
-
-      {/* Achievements */}
-      {showAch && (s.achievements || []).length > 0 && (
-        <div className="ui-card" style={{ marginTop: '14px' }}>
-          <h4 style={{ margin: '0 0 8px' }}>Achievements</h4>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {(s.achievements || []).map((a, idx) => (
-              <span key={idx} className={`ui-badge ${a.unlocked ? 'ui-badge--success' : ''}`} title={a.desc}>
-                {a.unlocked ? '✓' : '○'} {a.title}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   );
 }
 
 /* =========================================================================
-   3. PROGRESS & CHAPTER MASTERY EXPLORER
+   4. PROGRESS & CHAPTER MASTERY EXPLORER
    ========================================================================= */
 function ProgressExplorer({ chapters, subject }) {
   const [query, setQuery] = useState('');
@@ -320,9 +356,6 @@ function ProgressExplorer({ chapters, subject }) {
     return (
       <div className="empty-state">
         <p>No chapters published yet for {subject?.name || 'this subject'}.</p>
-        <button type="button" className="btn btn-secondary" onClick={() => window.plReact.openSyllabusHub()}>
-          Switch to a Live Paper
-        </button>
       </div>
     );
   }
@@ -358,7 +391,7 @@ function ProgressExplorer({ chapters, subject }) {
 
       {filtered.length === 0 ? (
         <div className="empty-state">
-          <p>No chapters match your current filter.</p>
+          <p>No chapters match your filter.</p>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setQuery(''); setFilter('all'); }}>
             Clear filters
           </button>
@@ -404,7 +437,7 @@ function ProgressExplorer({ chapters, subject }) {
 }
 
 /* =========================================================================
-   4. STUDY PLAN VIEW
+   5. STUDY PLAN VIEW
    ========================================================================= */
 function PlanView({ todayPlan }) {
   const tp = todayPlan || {};
@@ -437,80 +470,52 @@ function PlanView({ todayPlan }) {
 }
 
 /* =========================================================================
-   5. GLOBAL FLOATING OVERLAYS (SYLLABUS HUB + COMMAND PALETTE)
+   6. COMMAND PALETTE OVERLAY (Ctrl+K)
    ========================================================================= */
 function GlobalOverlays() {
-  const [modalMode, setModalMode] = useState(null); // 'syllabus' | 'cmdk' | null
+  const [open, setOpen] = useState(false);
   const [subjects, setSubjects] = useState([]);
-  const [activeId, setActiveId] = useState(1);
   const [search, setSearch] = useState('');
   const [cmdIdx, setCmdIdx] = useState(0);
-  const searchInputRef = useRef(null);
-
-  const syncSubjects = () => {
-    if (window.plSubjectCtx) {
-      setSubjects(window.plSubjectCtx.getSubjects());
-      setActiveId(window.plSubjectCtx.getSubjectId());
-    }
-  };
+  const inputRef = useRef(null);
 
   useEffect(() => {
-    window.plReact._setOverlayMode = (mode) => {
-      syncSubjects();
+    window.plReact._openCmdk = () => {
+      if (window.plSubjectCtx) setSubjects(window.plSubjectCtx.getSubjects());
       setSearch('');
       setCmdIdx(0);
-      setModalMode(mode);
-      if (mode) document.body.classList.add('modal-open');
-      else document.body.classList.remove('modal-open');
+      setOpen(true);
+      document.body.classList.add('modal-open');
     };
     const onKey = (e) => {
-      if (e.key === 'Escape' && modalMode) {
+      if (e.key === 'Escape' && open) {
         e.preventDefault();
-        setModalMode(null);
+        setOpen(false);
         document.body.classList.remove('modal-open');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modalMode]);
+  }, [open]);
 
   useEffect(() => {
-    if (modalMode && searchInputRef.current) {
+    if (open && inputRef.current) {
       setTimeout(() => {
-        try { searchInputRef.current.focus({ preventScroll: true }); } catch (e) {}
+        try { inputRef.current.focus({ preventScroll: true }); } catch (e) {}
       }, 20);
     }
-  }, [modalMode]);
+  }, [open]);
 
   const close = () => {
-    setModalMode(null);
+    setOpen(false);
     document.body.classList.remove('modal-open');
   };
 
-  const toggleNotify = async (sid) => {
-    const subj = subjects.find((x) => Number(x.id) === Number(sid));
-    const next = !(subj && subj.notify_on_launch);
-    try {
-      const res = await window.app.apiFetch(`/api/v1/subjects/${sid}/enroll`, {
-        method: 'POST',
-        body: { notify_on_launch: next },
-      });
-      const d = await res.json();
-      if (d && d.success && Array.isArray(d.data)) {
-        setSubjects(d.data);
-        await window.plSubjectCtx?.loadSubjects?.(activeId);
-        window.app?.showToast?.(next ? `We'll notify you when ${subj?.name || 'this paper'} launches.` : 'Launch notification removed.', 'info');
-      }
-    } catch (e) {}
-  };
-
   const ql = search.trim().toLowerCase();
-
   const cmdItems = useMemo(() => {
-    if (modalMode !== 'cmdk') return [];
+    if (!open) return [];
     const base = [
       { label: "Start Today's Session", hint: 'Practice', fn: () => { close(); window.plFeatures?.startTodaySession?.(); } },
-      { label: 'Browse All 8 CA Final & SPOM Papers', hint: 'Syllabus', fn: () => { setSearch(''); setModalMode('syllabus'); } },
       { label: 'Unified Review Queue (Due + Mistakes + Starred)', hint: 'Revision', fn: () => { close(); window.plFeatures?.openReviewQueue?.(); } },
       { label: 'My Private Notes (Search & Export)', hint: 'Notes', fn: () => { close(); window.plFeatures?.openNotesDrawer?.(); } },
       { label: 'One-Page Revision Sheet (Print / PDF)', hint: 'Print', fn: () => { close(); window.plFeatures?.openRevisionSheet?.(); } },
@@ -526,144 +531,47 @@ function GlobalOverlays() {
       });
     });
     return base.filter((item) => !ql || item.label.toLowerCase().includes(ql) || item.hint.toLowerCase().includes(ql));
-  }, [modalMode, subjects, ql]);
+  }, [open, subjects, ql]);
 
-  if (!modalMode) return null;
-
-  if (modalMode === 'cmdk') {
-    return (
-      <div className="ui-modal-backdrop active" role="dialog" aria-modal="true" aria-label="Quick Command Palette" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-        <div className="ui-modal" style={{ maxWidth: '620px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-            <h3 style={{ margin: 0 }}>Quick Command Palette</h3>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={close} aria-label="Close">✕</button>
-          </div>
-          <input
-            ref={searchInputRef}
-            type="search"
-            className="input"
-            placeholder="Jump to a paper, tool, or screen..."
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setCmdIdx(0); }}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setCmdIdx((i) => Math.min(cmdItems.length - 1, i + 1)); }
-              if (e.key === 'ArrowUp') { e.preventDefault(); setCmdIdx((i) => Math.max(0, i - 1)); }
-              if (e.key === 'Enter' && cmdItems[cmdIdx]) { e.preventDefault(); cmdItems[cmdIdx].fn(); }
-            }}
-            style={{ width: '100%', marginBottom: '10px' }}
-          />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '55vh', overflowY: 'auto' }}>
-            {cmdItems.length === 0 ? (
-              <div className="empty-state" style={{ padding: '16px' }}>No matching command.</div>
-            ) : cmdItems.map((item, idx) => (
-              <button
-                key={idx}
-                type="button"
-                className="pl-cmdk-item"
-                style={idx === cmdIdx ? { background: 'var(--ds-surface-2)', borderColor: 'var(--ds-primary)' } : undefined}
-                onClick={item.fn}
-              >
-                <span>{item.label}</span>
-                <span className="badge badge-neutral">{item.hint}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const groups = [
-    {
-      title: 'Stage 1 · Self-Paced Online Modules (SPOM)',
-      subtitle: 'Mandatory pre-exam qualification (50% pass in 100M CBT, zero negative marking)',
-      items: subjects.filter((s) => Number(s.paper_number || 0) >= 100),
-    },
-    {
-      title: 'Stage 2 · CA Final Group I',
-      subtitle: 'Core Financial Reporting, Valuation & Assurance (Papers 1–3)',
-      items: subjects.filter((s) => Number(s.paper_number || 0) >= 1 && Number(s.paper_number || 0) <= 3),
-    },
-    {
-      title: 'Stage 3 · CA Final Group II',
-      subtitle: 'Taxation & Multidisciplinary Case Studies (Papers 4–6)',
-      items: subjects.filter((s) => Number(s.paper_number || 0) >= 4 && Number(s.paper_number || 0) <= 6),
-    },
-  ].map((g) => ({
-    ...g,
-    items: g.items.filter((s) => !ql || String(s.name || '').toLowerCase().includes(ql) || String(s.code || '').toLowerCase().includes(ql)),
-  })).filter((g) => g.items.length > 0);
+  if (!open) return null;
 
   return (
-    <div className="ui-modal-backdrop active" role="dialog" aria-modal="true" aria-label="CA Final & SPOM Syllabus Hub" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
-      <div className="ui-modal">
+    <div className="ui-modal-backdrop active" role="dialog" aria-modal="true" aria-label="Quick Command Palette" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div className="ui-modal" style={{ maxWidth: '600px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
-          <h3 style={{ margin: 0 }}>CA Final &amp; SPOM Syllabus Hub</h3>
+          <h3 style={{ margin: 0 }}>Quick Command Palette</h3>
           <button type="button" className="btn btn-ghost btn-sm" onClick={close} aria-label="Close">✕</button>
         </div>
         <input
-          ref={searchInputRef}
+          ref={inputRef}
           type="search"
           className="input"
-          placeholder="Filter by paper name or code (e.g. FR, Audit, Law)..."
+          placeholder="Jump to a paper, tool, or screen..."
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          style={{ width: '100%', marginBottom: '14px' }}
+          onChange={(e) => { setSearch(e.target.value); setCmdIdx(0); }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setCmdIdx((i) => Math.min(cmdItems.length - 1, i + 1)); }
+            if (e.key === 'ArrowUp') { e.preventDefault(); setCmdIdx((i) => Math.max(0, i - 1)); }
+            if (e.key === 'Enter' && cmdItems[cmdIdx]) { e.preventDefault(); cmdItems[cmdIdx].fn(); }
+          }}
+          style={{ width: '100%', marginBottom: '10px' }}
         />
-        {groups.length === 0 ? (
-          <div className="empty-state">No papers match "{search}".</div>
-        ) : groups.map((g) => (
-          <div key={g.title} className="syllabus-stage-group">
-            <div className="syllabus-stage-head">
-              <h4>{g.title}</h4>
-              <p>{g.subtitle}</p>
-            </div>
-            <div className="syllabus-paper-grid">
-              {g.items.map((s) => {
-                const isActive = Number(s.id) === Number(activeId);
-                const paperTag = Number(s.paper_number) >= 100
-                  ? (s.code === 'LAW_SPOM' ? 'Set A' : 'Set B')
-                  : `Paper ${s.paper_number}`;
-                if (s.is_published) {
-                  return (
-                    <div key={s.id} className={`syllabus-paper-card ${isActive ? 'is-active' : ''}`}>
-                      <div className="syllabus-paper-top">
-                        <span className="badge badge-info">{paperTag}</span>
-                        <span className="badge badge-success">{isActive ? 'Active' : 'Live'}</span>
-                      </div>
-                      <strong>{s.name}</strong>
-                      <span className="syllabus-paper-meta">{fmtIN(s.chapter_count)} chapters &middot; {fmtIN(s.mcq_count)} MCQs</span>
-                      <button
-                        type="button"
-                        className={`btn ${isActive ? 'btn-secondary' : 'btn-primary'} btn-sm`}
-                        onClick={() => { window.app?.switchSubject?.(s.id); close(); }}
-                      >
-                        {isActive ? 'Selected' : 'Switch to Paper'}
-                      </button>
-                    </div>
-                  );
-                }
-                return (
-                  <div key={s.id} className="syllabus-paper-card is-upcoming">
-                    <div className="syllabus-paper-top">
-                      <span className="badge badge-neutral">{paperTag}</span>
-                      <span className="badge badge-neutral">Coming Soon</span>
-                    </div>
-                    <strong>{s.name}</strong>
-                    <span className="syllabus-paper-meta">ICAI New Scheme syllabus</span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => toggleNotify(s.id)}
-                    >
-                      {s.notify_on_launch ? '✓ Notifying on Launch' : 'Notify Me'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ))}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '55vh', overflowY: 'auto' }}>
+          {cmdItems.length === 0 ? (
+            <div className="empty-state" style={{ padding: '16px' }}>No matching command.</div>
+          ) : cmdItems.map((item, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className="pl-cmdk-item"
+              style={idx === cmdIdx ? { background: 'var(--ds-surface-2)', borderColor: 'var(--ds-primary)' } : undefined}
+              onClick={item.fn}
+            >
+              <span>{item.label}</span>
+              <span className="badge badge-neutral">{item.hint}</span>
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -682,20 +590,26 @@ function _getRoot(el) {
   return root;
 }
 
-function ensureOverlayHost() {
-  let host = document.getElementById('pl-react-overlay-host');
-  if (!host) {
-    host = document.createElement('div');
-    host.id = 'pl-react-overlay-host';
-    document.body.appendChild(host);
+function mountShell() {
+  const barHost = document.getElementById('pl-paper-bar');
+  if (barHost) _getRoot(barHost).render(<InlinePaperBar />);
+
+  let ovHost = document.getElementById('pl-react-overlay-host');
+  if (!ovHost) {
+    ovHost = document.createElement('div');
+    ovHost.id = 'pl-react-overlay-host';
+    document.body.appendChild(ovHost);
   }
-  _getRoot(host).render(<GlobalOverlays />);
+  _getRoot(ovHost).render(<GlobalOverlays />);
 }
 
 window.plReact = {
-  _setOverlayMode: null,
+  _openCmdk: null,
+  _syncPaperBar: null,
   renderDashboard(hostEl, data, subject) {
     if (!hostEl) return;
+    const tabHome = document.getElementById('tab-home');
+    if (tabHome) tabHome.classList.add('pl-react-active');
     _getRoot(hostEl).render(<DashboardCommandCentre data={data} subject={subject} />);
   },
   renderProgress(hostEl, chapters, subject) {
@@ -706,18 +620,18 @@ window.plReact = {
     if (!hostEl) return;
     _getRoot(hostEl).render(<PlanView todayPlan={todayPlan} />);
   },
-  openSyllabusHub() {
-    ensureOverlayHost();
-    setTimeout(() => window.plReact._setOverlayMode?.('syllabus'), 0);
+  refreshPaperBar() {
+    mountShell();
+    window.plReact._syncPaperBar?.();
   },
   openCommandPalette() {
-    ensureOverlayHost();
-    setTimeout(() => window.plReact._setOverlayMode?.('cmdk'), 0);
+    mountShell();
+    setTimeout(() => window.plReact._openCmdk?.(), 0);
   },
 };
 
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', ensureOverlayHost);
+  document.addEventListener('DOMContentLoaded', mountShell);
 } else {
-  ensureOverlayHost();
+  mountShell();
 }

@@ -63,16 +63,12 @@ window.plSubjectCtx = (() => {
   }
 
   function renderSwitcher() {
-    const btn = document.getElementById('subject-switcher-btn');
     const pills = document.getElementById('legacy-set-pills');
-    const useHub = _enabled && _subjects.length > 0;
-    if (btn) btn.style.display = useHub ? 'inline-flex' : 'none';
-    if (pills) pills.style.display = useHub ? 'none' : 'flex';
-    const active = getSubject();
-    const stageEl = document.getElementById('subject-pill-stage');
-    const nameEl = document.getElementById('subject-pill-name');
-    if (stageEl) stageEl.textContent = _stageLabel(active);
-    if (nameEl) nameEl.textContent = active.name || active.code;
+    const useInlineReact = _enabled && _subjects.length > 0 && window.plReact?.refreshPaperBar;
+    if (pills) pills.style.display = useInlineReact ? 'none' : 'flex';
+    if (window.plReact?.refreshPaperBar) {
+      window.plReact.refreshPaperBar();
+    }
 
     const prefSet = document.getElementById('pref-set');
     if (prefSet && _subjects.length) {
