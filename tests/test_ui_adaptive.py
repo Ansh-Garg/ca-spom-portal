@@ -110,6 +110,14 @@ def run_ui_tests():
                 assert page.locator("#pl-locked-set-banner svg").count() >= 1, "SVG lock icon missing"
             print("[PASS] Exam lock hides switcher/nav/bottom bar during drill at 390px and 1440px")
             page.set_viewport_size({"width": 390, "height": 844})
+            time.sleep(0.2)
+            opt0_box = page.locator("#practice-options-container .option-item").first.bounding_box()
+            assert opt0_box and opt0_box["y"] < 400, f"First option too low on phone: {opt0_box}"
+            ch_txt = page.locator("#practice-q-chapter").inner_text()
+            assert "A_" not in ch_txt and "B_" not in ch_txt, f"Internal chapter code leaked: {ch_txt}"
+            back_box = page.locator(".practice-back-btn").bounding_box()
+            assert back_box and back_box["height"] <= 48, f"Back button wrapped on phone: {back_box}"
+            print("[PASS] Phone drill layout: first option < 400px, chapter name only, no-wrap Back")
             page.evaluate("app.switchSet('B')")
             assert page.evaluate("app.currentSet") == "A", "Set should be locked during active practice!"
             print("[PASS] Set switching blocked during active drill")

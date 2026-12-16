@@ -3402,13 +3402,13 @@ const app = {
     if (qCounter) qCounter.textContent = `Question ${this.practiceState.currentIndex + 1} of ${this.practiceState.questions.length}`;
 
     const qChapter = document.getElementById('practice-q-chapter');
-    if (qChapter) qChapter.textContent = `${q.chapter_code} · ${q.topic || ''}`;
-
-    const qSource = document.getElementById('practice-q-source');
-    if (qSource) qSource.textContent = q.source_tag || 'ICAI BoS Module';
+    if (qChapter) {
+      const chObj = (this.chapters || []).find(c => c.code === q.chapter_code);
+      qChapter.textContent = (chObj && chObj.name) || q.chapter_name || q.topic || 'Chapter';
+    }
 
     const qMarks = document.getElementById('practice-q-marks');
-    if (qMarks) qMarks.textContent = `[Marks: ${q.marks || 2}]`;
+    if (qMarks) qMarks.textContent = `${q.marks || 2} marks`;
 
     // Case Study Scenario Banner
     const pCaseBox = document.getElementById('practice-case-box');
@@ -3416,6 +3416,8 @@ const app = {
     if (pCaseBox) {
       if (q.is_case_study && q.case_scenario) {
         pCaseBox.style.display = 'block';
+        if (window.innerWidth < 768) pCaseBox.classList.add('collapsed');
+        else pCaseBox.classList.remove('collapsed');
         if (pCaseText) pCaseText.innerHTML = this.formatMCQText(q.case_scenario);
       } else {
         pCaseBox.style.display = 'none';

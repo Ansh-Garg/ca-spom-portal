@@ -785,23 +785,19 @@
 
       <!-- Active Practice Quiz View -->
       <div id="practice-quiz-view" style="display: none;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem;">
-          <button class="btn btn-secondary btn-sm" onclick="app.exitPracticeSession()">
-            ← Back to Testing Centre
+        <div class="practice-topbar">
+          <button type="button" class="btn btn-secondary btn-sm practice-back-btn" onclick="app.exitPracticeSession()">
+            &larr; Back to Practice
           </button>
-          <span class="badge" id="practice-mode-badge">Mode: Practice</span>
+          <span class="badge primary practice-chapter-chip" id="practice-q-chapter">Chapter</span>
         </div>
 
         <div class="card" id="practice-card">
           <div class="question-meta-bar">
-            <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-              <strong id="practice-q-counter" style="font-size: 0.9rem;">Question 1 of 10</strong>
-              <span class="badge primary" id="practice-q-chapter">Chapter</span>
-              <span class="badge" id="practice-q-source">Source</span>
-            </div>
+            <strong id="practice-q-counter" style="font-size: 0.9rem;">Question 1 of 10</strong>
             <div style="display: flex; align-items: center; gap: 0.5rem;">
-              <button class="bookmark-star-btn" id="practice-star-btn" onclick="app.togglePracticeBookmark()" title="Star question">★</button>
-              <span class="badge success" id="practice-q-marks">+2 Marks</span>
+              <span class="badge badge-neutral" id="practice-q-marks">2 marks</span>
+              <button type="button" class="bookmark-star-btn" id="practice-star-btn" onclick="app.togglePracticeBookmark()" title="Star question" aria-label="Star question">★</button>
             </div>
           </div>
 
@@ -861,7 +857,7 @@
 
           <!-- Sticky Bottom Bar on Phones (Single Primary Forward Action) -->
           <div class="practice-sticky-bar" id="practice-sticky-bar">
-            <button type="button" class="ui-btn ui-btn--secondary" style="flex:0 0 48px" onclick="app.prevPracticeQuestion()" aria-label="Previous question">←</button>
+            <button type="button" class="ui-btn ui-btn--secondary" style="flex:0 0 auto;padding:0 14px;white-space:nowrap" onclick="app.prevPracticeQuestion()" aria-label="Previous question">&larr; Back</button>
             <button type="button" class="ui-btn ui-btn--secondary" style="flex:1" onclick="app.skipPracticeQuestion()">Skip</button>
             <button type="button" class="ui-btn ui-btn--primary" style="flex:2" id="btn-practice-primary-mobile" onclick="plFeatures.handleMobilePracticePrimary()">Check Answer</button>
           </div>
