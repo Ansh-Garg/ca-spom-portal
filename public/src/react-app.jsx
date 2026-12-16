@@ -206,6 +206,16 @@ function DashboardCommandCentre({ data, subject }) {
   }, [hv.mode, hv.window_days, s.heatmap]);
 
   const weakList = (s.weak_chapters || []).slice(0, 3);
+  const isTouch = useMemo(() => {
+    try {
+      return window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window;
+    } catch (e) {
+      return false;
+    }
+  }, []);
+
+  const hasExamDate = Boolean(s.preferences?.exam_date);
+  const hasAttempts = Number(s.counts?.attempted_mcqs || s.today_count || 0) > 0;
 
   return (
     <div className="pl-react-enter">
@@ -239,20 +249,22 @@ function DashboardCommandCentre({ data, subject }) {
         </div>
       )}
 
-      {/* Quick Actions */}
+      {/* Single Quick-Action Row (one primary button, hide Ctrl+K hint on touch devices) */}
       <div className="pl-quick-bar">
         <div className="pl-quick-group">
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.app?.showTab?.('mocks')}>Mock exams</button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Drill</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Practice drill</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('mocks')}>Mock exams</button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.plFeatures?.openReviewQueue?.()}>Review Queue</button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openNotesDrawer?.()}>My Notes</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plReact.openCommandPalette()}>Search (Ctrl+K)</button>
+          {!isTouch && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plReact.openCommandPalette()}>Search (Ctrl+K)</button>
+          )}
         </div>
       </div>
 
       {/* 3-Card Core Grid */}
       <div className="pl-dash-grid">
-        {/* Card 1: Daily Goal Ring */}
+        {/* Card 1: Daily Goal Ring (Balanced) */}
         <div className="card pl-dash-card">
           <div className="card-body" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
             <div className="pl-kicker" style={{ marginBottom: '8px' }}>Daily Goal</div>
@@ -260,8 +272,11 @@ function DashboardCommandCentre({ data, subject }) {
               value={s.today_count || 0}
               max={s.daily_goal || 20}
               label={`${fmtIN(s.today_count)} / ${fmtIN(s.daily_goal)} Qs`}
-              sublabel="Today's progress"
+              sublabel={`${fmtIN(s.streak_days)}d streak · ${fmtIN(s.revision_due_count)} due`}
             />
+            <div style={{ fontSize: '13px', color: 'var(--ds-text-muted)', marginTop: '10px' }}>
+              {rd.label ? `Readiness: ${rd.label}` : 'Complete 15 Qs to calibrate your readiness.'}
+            </div>
             <div style={{ marginTop: 'auto', paddingTop: '12px' }}>
               {s.resume_practice ? (
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => window.plFeatures?.resumePracticeSession?.()}>
@@ -273,39 +288,61 @@ function DashboardCommandCentre({ data, subject }) {
                 </button>
               ) : (
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>
-                  Quick 10Q Drill
+                  Quick 10Q Practice drill
                 </button>
               )}
             </div>
           </div>
         </div>
 
-        {/* Card 2: Readiness & Consistency */}
-        <div className="card pl-dash-card" id="pl-heatmap-card" data-heatmap-mode={hv.mode}>
-          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-            <div className="pl-kicker">Readiness &amp; Streak</div>
-            <div style={{ fontSize: '18px', fontWeight: 800, margin: '6px 0 4px', fontVariantNumeric: 'tabular-nums' }}>{countdownText}</div>
-            <div style={{ fontSize: '13px', color: 'var(--ds-text-muted)', marginBottom: '10px' }}>
-              {rd.label || 'Complete 10 Qs to calibrate'} &middot; {fmtIN(s.streak_days)}d streak
-            </div>
-            {heatCells.length > 0 && (
-              <div className="pl-heatmap" style={{ marginBottom: '10px' }}>
-                {heatCells.map((cell) => (
-                  <div key={cell.dt} className="pl-heat-cell" data-lvl={cell.lvl} title={`${cell.dt}: ${cell.cnt} Qs`} />
-                ))}
+        {/* Card 2: First-Run "Start here" Checklist OR Adaptive Heatmap */}
+        {hv.mode === 'empty' ? (
+          <div className="card pl-dash-card" id="pl-heatmap-card" data-heatmap-mode="empty">
+            <div className="card-body" style={{ display: 'flex', flexDirection: 'column', gap: '10px', height: '100%' }}>
+              <div className="pl-kicker">Start here</div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '13px' }}>{hasExamDate ? '✓ Exam date set' : '1. Set your exam date'}</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.plFeatures?.openSettingsPage?.('prefs')}>
+                  {hasExamDate ? 'Edit' : 'Set exam date'}
+                </button>
               </div>
-            )}
-            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: 'auto' }}>
-              <span className="badge badge-neutral">Unseen {fmtIN(ch.unseen || 0)}</span>
-              <span className="badge badge-success">Mastered {fmtIN(ch.mastered || 0)}</span>
-              <span className="badge badge-info">Due {fmtIN(s.revision_due_count)}</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '13px' }}>{hasAttempts ? '✓ Baseline started' : '2. Take 15-question baseline'}</span>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 15); }}>
+                  15Q Baseline
+                </button>
+              </div>
+              <div style={{ marginTop: 'auto', paddingTop: '4px' }}>
+                <button type="button" className="btn btn-primary btn-sm" style={{ width: '100%' }} onClick={() => window.plFeatures?.startTodaySession?.()}>
+                  Start today's session &rarr;
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="card pl-dash-card" id="pl-heatmap-card" data-heatmap-mode={hv.mode}>
+            <div className="card-body" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              <div className="pl-kicker">Consistency &amp; Countdown</div>
+              <div style={{ fontSize: '18px', fontWeight: 800, margin: '6px 0 4px', fontVariantNumeric: 'tabular-nums' }}>{countdownText}</div>
+              <div style={{ fontSize: '12px', color: 'var(--ds-text-muted)', marginBottom: '8px' }}>{hv.label}</div>
+              {heatCells.length > 0 && (
+                <div className="pl-heatmap" style={{ marginBottom: '10px' }}>
+                  {heatCells.map((cell) => (
+                    <div key={cell.dt} className="pl-heat-cell" data-lvl={cell.lvl} title={`${cell.dt}: ${cell.cnt} Qs`} />
+                  ))}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: 'auto' }}>
+                <span className="badge badge-neutral">Unseen {fmtIN(ch.unseen || 0)}</span>
+                <span className="badge badge-success">Mastered {fmtIN(ch.mastered || 0)}</span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Card 3: Weak Chapters */}
         <div className="card pl-dash-card">
-          <div className="card-body">
+          <div className="card-body" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
             <div className="pl-kicker" style={{ marginBottom: '6px' }}>Weak Chapters</div>
             {weakList.length > 0 ? (
               weakList.map((w) => (
@@ -321,7 +358,9 @@ function DashboardCommandCentre({ data, subject }) {
                 </div>
               ))
             ) : (
-              <div className="empty-state" style={{ padding: '12px' }}>No weak chapters yet — start practicing.</div>
+              <div className="empty-state" style={{ padding: '16px', marginTop: 'auto', marginBottom: 'auto' }}>
+                <p style={{ margin: 0, fontSize: '13px' }}>No weak chapters flagged yet. Complete a 10-question Practice drill to see chapters that need revision.</p>
+              </div>
             )}
           </div>
         </div>
