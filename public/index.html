@@ -356,13 +356,13 @@
         <div class="card" style="margin-bottom: 1.5rem;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
             <div>
-              <h2 class="card-title">Testing Centre</h2>
+              <h2 class="card-title">Practice Drills</h2>
               <p class="card-desc">
-                Evaluate question bank coverage, target unseen or weak questions by mastery cohort, or take official 100M mock simulations.
+                Evaluate question bank coverage and drill unseen or weak questions by mastery cohort or chapter.
               </p>
             </div>
-            <button class="btn btn-primary" onclick="app.startMockTest(app.currentSet, 'full_mock_50')">
-              Launch Official 100M Mock →
+            <button type="button" class="btn btn-secondary" onclick="app.showTab('mocks')">
+              Go to Mock exams &rarr;
             </button>
           </div>
         </div>
@@ -564,11 +564,8 @@
               </div>
 
               <div class="cohort-filter-actions">
-                <button type="button" class="btn btn-outline btn-sm" onclick="app.launchCohortMock()" id="btn-cohort-mock" title="Launch exam simulation with timer and score evaluation">
-                  Timed CBT Mock
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCohortDrill()" id="btn-cohort-drill" title="Launch practice session with immediate rationale and mandatory answer testing">
-                  Interactive Practice Drill →
+                <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCohortDrill()" id="btn-cohort-drill">
+                  Start Practice drill &rarr;
                 </button>
               </div>
             </div>
@@ -643,11 +640,8 @@
               </div>
 
               <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
-                <button type="button" class="btn btn-outline btn-sm" onclick="app.launchCustomChapterMock()" id="btn-custom-mock" title="Launch exam simulation with timer and final score evaluation">
-                  Timed CBT Mock
-                </button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCustomChapterDrill()" id="btn-custom-drill" title="Launch practice session with immediate rationale">
-                  Interactive Drill →
+                <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCustomChapterDrill()" id="btn-custom-drill">
+                  Start Practice drill &rarr;
                 </button>
               </div>
             </div>
@@ -941,8 +935,8 @@
                 <button class="bookmark-star-btn" id="curr-q-star-btn" onclick="app.toggleCurrentBookmark()" title="Star question">
                   ★
                 </button>
-                <span class="badge success" id="curr-q-marks">+2.0 Marks</span>
-                <span class="badge">0.0 Neg.</span>
+                <span class="badge success" id="curr-q-marks">2 marks</span>
+                <span class="badge">Negative marking: none</span>
               </div>
             </div>
 
@@ -1004,10 +998,6 @@
             <div class="legend-item">
               <div class="legend-dot" style="background: var(--cbt-review);"></div>
               <span>Marked Review</span>
-            </div>
-            <div class="legend-item">
-              <div class="legend-dot" style="background: var(--cbt-answered-review);"></div>
-              <span>Ans & Review</span>
             </div>
             <div class="legend-item">
               <div class="legend-dot" style="background: var(--cbt-not-visited);"></div>
@@ -1146,18 +1136,16 @@
     <section id="tab-mocks" class="tab-pane">
       <div class="page-header">
         <div>
-          <h2 class="page-header__title" id="mocks-subject-title">Mock Exams</h2>
-          <p class="page-header__subtitle">Timed CBT simulations scoped to your active subject.</p>
-        </div>
-        <div class="page-header__actions">
-          <button type="button" class="btn btn-primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Start 100M Mock (50 Qs)</button>
+          <h2 class="page-header__title" id="mocks-subject-title">Mock exams</h2>
+          <p class="page-header__subtitle">Timed CBT simulations scoped to your active subject. Negative marking: none.</p>
         </div>
       </div>
       <div id="mocks-pane-body" class="pl-dash-grid">
-        <div class="card"><div class="card-body"><h3>Full 100-Mark CBT</h3><p>50 MCQs &middot; 2 marks each &middot; weighted by ICAI section split.</p><button type="button" class="btn btn-primary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_50')">Launch Full Mock</button></div></div>
-        <div class="card"><div class="card-body"><h3>Extended 70-Question CBT</h3><p>70 MCQs for deeper stamina &amp; mixed-chapter endurance.</p><button type="button" class="btn btn-secondary" onclick="app.startMockTest(app.currentSet || 'A', 'full_mock_70')">Launch 70Q Mock</button></div></div>
-        <div class="card"><div class="card-body"><h3>Quick 25-Question Blitz</h3><p>Fast 45-minute mock for daily speed calibration.</p><button type="button" class="btn btn-secondary" onclick="app.startMockTest(app.currentSet || 'A', 'quick_blitz')">Launch Quick Blitz</button></div></div>
+        <div class="card"><div class="card-body"><h3>Full 100-Mark Mock exam</h3><p>50 MCQs &middot; 2 marks each &middot; weighted by ICAI section split.</p><button type="button" class="btn btn-primary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_50')">Start Mock exam</button></div></div>
+        <div class="card"><div class="card-body"><h3>Extended 70-Question Mock exam</h3><p>70 MCQs (140 marks) for mixed-chapter endurance.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_70')">Start Mock exam</button></div></div>
+        <div class="card"><div class="card-body"><h3>Quick 25-Question Blitz</h3><p>25 MCQs (50 marks) in 45 minutes for speed calibration.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'quick_blitz')">Start Mock exam</button></div></div>
       </div>
+      <div id="mocks-dynamic-section" style="margin-top:var(--ds-space-5)"></div>
     </section>
 
     <!-- =========================================================================

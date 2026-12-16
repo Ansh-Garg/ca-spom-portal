@@ -242,7 +242,7 @@ function DashboardCommandCentre({ data, subject }) {
       {/* Quick Actions */}
       <div className="pl-quick-bar">
         <div className="pl-quick-group">
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.app?.startMockTest?.(window.app?.currentSet || 'A', 'full_mock_50')}>Full Mock (50M)</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.app?.showTab?.('mocks')}>Mock exams</button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Drill</button>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.plFeatures?.openReviewQueue?.()}>Review Queue</button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openNotesDrawer?.()}>My Notes</button>
