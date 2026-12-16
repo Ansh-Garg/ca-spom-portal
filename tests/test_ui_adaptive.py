@@ -100,6 +100,16 @@ def run_ui_tests():
             # 4. Practice & Mock checks across viewports (including 1920x1080 + Set lock)
             page.evaluate("app.showTab('practice'); app.startPracticeSession('mixed', 5);")
             page.wait_for_selector("#practice-options-container .option-item", state="visible", timeout=15000)
+            for lw, lh in [(390, 844), (1440, 900)]:
+                page.set_viewport_size({"width": lw, "height": lh})
+                time.sleep(0.2)
+                for hidden_sel in [".nav-links", "#pl-paper-bar", "#legacy-set-pills", "#mobile-bottom-nav", ".pl-cafinal-pop-wrap"]:
+                    if page.locator(hidden_sel).count() > 0:
+                        assert not page.locator(hidden_sel).first.is_visible(), f"{hidden_sel} visible during drill at {lw}x{lh}"
+                assert page.locator("#pl-locked-set-banner").is_visible(), f"Exam lock header missing during drill at {lw}x{lh}"
+                assert page.locator("#pl-locked-set-banner svg").count() >= 1, "SVG lock icon missing"
+            print("[PASS] Exam lock hides switcher/nav/bottom bar during drill at 390px and 1440px")
+            page.set_viewport_size({"width": 390, "height": 844})
             page.evaluate("app.switchSet('B')")
             assert page.evaluate("app.currentSet") == "A", "Set should be locked during active practice!"
             print("[PASS] Set switching blocked during active drill")
@@ -130,12 +140,16 @@ def run_ui_tests():
                 page.screenshot(path=f"docs/ui-checks/after_practice_{label}.png")
                 print(f"[PASS] Practice viewport {label} (overflow={overflow}px)")
 
-            # 5. Mock screen check at mobile (390x844) & desktop (1280x800)
+            # 5. Mock screen check at mobile (390x844) & desktop (1440x900)
             page.evaluate("app.startMockTest(app.currentSet || 'A', 'full_mock_50');")
             page.wait_for_selector("#curr-options-container .option-item", state="visible", timeout=15000)
-            for label, w, h in [("390x844", 390, 844), ("1280x800", 1280, 800)]:
+            for label, w, h in [("390x844", 390, 844), ("768x1024", 768, 1024), ("1440x900", 1440, 900)]:
                 page.set_viewport_size({"width": w, "height": h})
                 time.sleep(0.35)
+                for hidden_sel in [".nav-links", "#pl-paper-bar", "#legacy-set-pills", "#mobile-bottom-nav", ".pl-cafinal-pop-wrap"]:
+                    if page.locator(hidden_sel).count() > 0:
+                        assert not page.locator(hidden_sel).first.is_visible(), f"{hidden_sel} visible during mock at {label}"
+                assert page.locator("#pl-locked-set-banner").is_visible(), f"Exam lock header missing during mock at {label}"
                 overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                 assert overflow <= 2, f"Mock horizontal overflow {overflow}px at {label}"
                 page.screenshot(path=f"docs/ui-checks/after_mock_{label}.png")

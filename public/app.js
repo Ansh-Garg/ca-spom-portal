@@ -1661,9 +1661,38 @@ const app = {
     return Boolean((this.mockExam && this.mockExam.active) || practiceOpen);
   },
 
+  _lockedPaperName(lockedSet) {
+    if (window.plSubjectCtx) {
+      const s = window.plSubjectCtx.getSubjects().find(x => (x.legacy_set || '').toUpperCase() === String(lockedSet || '').toUpperCase() || Number(x.id) === Number(lockedSet));
+      if (s && s.name) return s.name;
+    }
+    return String(lockedSet || 'A').toUpperCase() === 'B'
+      ? 'Strategic Cost & Performance Mgmt'
+      : 'Corporate & Economic Laws';
+  },
+
+  toggleActiveExamStar() {
+    const q = (this.mockExam && this.mockExam.active)
+      ? this.mockExam.questions?.[this.mockExam.currentIndex]
+      : this.practiceState?.questions?.[this.practiceState.currentIndex];
+    if (q && q.id) {
+      this.toggleBookmark(q.id).then(() => this.syncExamSetLock()).catch(() => {});
+    }
+  },
+
+  reportActiveExamQuestion() {
+    const q = (this.mockExam && this.mockExam.active)
+      ? this.mockExam.questions?.[this.mockExam.currentIndex]
+      : this.practiceState?.questions?.[this.practiceState.currentIndex];
+    if (q && q.id && window.plFeatures?.openReportModal) {
+      window.plFeatures.openReportModal(q.id);
+    }
+  },
+
   syncExamSetLock() {
     const active = this.isTestActive();
-    const lockedSet = (this.mockExam && this.mockExam.active)
+    const isMock = Boolean(this.mockExam && this.mockExam.active);
+    const lockedSet = isMock
       ? (this.mockExam.set || this.currentSet)
       : (this.practiceState && this.practiceState.set) || this.currentSet;
     try {
@@ -1671,22 +1700,56 @@ const app = {
       else sessionStorage.removeItem('pl_active_test_set');
     } catch (e) {}
 
-    const setSel = document.querySelector('.set-selector');
-    const navTabs = document.querySelector('.nav-tabs');
-    if (setSel) setSel.style.display = active ? 'none' : '';
-    if (navTabs) navTabs.style.display = active ? 'none' : '';
+    document.body.classList.toggle('exam-locked', active);
+    ['.nav-links', '#pl-paper-bar', '.pl-paper-bar', '#legacy-set-pills', '.pl-cafinal-pop-wrap', '#mobile-bottom-nav', '.brand', '.nav-right-actions'].forEach(sel => {
+      document.querySelectorAll(sel).forEach(el => {
+        if (active) {
+          el.dataset.prevDisplay = el.style.display || '';
+          el.style.display = 'none';
+        } else {
+          el.style.display = el.dataset.prevDisplay || '';
+        }
+      });
+    });
 
     let lockEl = document.getElementById('pl-locked-set-banner');
     if (active) {
       if (!lockEl) {
         lockEl = document.createElement('div');
         lockEl.id = 'pl-locked-set-banner';
-        lockEl.style.cssText = 'display:flex;align-items:center;gap:10px;padding:6px 12px;border-radius:8px;background:var(--ds-surface-2,#f1f5f9);border:1px solid var(--ds-border,#cbd5e1);font-size:13px;font-weight:700';
-        const header = document.querySelector('header .header-inner, header');
-        if (header) header.appendChild(lockEl);
+        lockEl.className = 'exam-lock-bar';
+        const navContainer = document.querySelector('#app-shell .nav-wrapper, #app-shell .navbar');
+        if (navContainer) navContainer.appendChild(lockEl);
       }
+      const qIdx = isMock ? (this.mockExam.currentIndex || 0) : (this.practiceState.currentIndex || 0);
+      const qTot = isMock ? (this.mockExam.questions?.length || 0) : (this.practiceState.questions?.length || 0);
+      const currQ = isMock ? this.mockExam.questions?.[qIdx] : this.practiceState.questions?.[qIdx];
+      const isBm = Boolean(currQ && this.bookmarkedList?.some(b => b.id === currQ.id));
+      const timerTxt = isMock ? (document.getElementById('mock-timer-display')?.textContent || '') : '';
+      const paperTitle = this._lockedPaperName(lockedSet);
+
       lockEl.style.display = 'flex';
-      lockEl.innerHTML = `<span aria-label="Locked Paper">🔒 Paper: Set ${lockedSet} (Locked)</span><button type="button" class="ui-btn ui-btn--ghost" style="min-height:36px;padding:0 10px" onclick="app.exitActiveTestFromLock()">Exit</button>`;
+      lockEl.innerHTML = `
+        <div class="exam-lock-left">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="app.exitActiveTestFromLock()" aria-label="Exit test">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
+            <span>Exit</span>
+          </button>
+          <span class="exam-lock-paper" aria-label="Locked Paper">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span class="exam-lock-paper-name">${paperTitle}</span>
+          </span>
+        </div>
+        <div class="exam-lock-right">
+          <span class="badge badge-neutral" id="exam-lock-progress">Q ${qIdx + 1} / ${qTot}</span>
+          ${isMock && timerTxt ? `<span class="badge badge-info" id="exam-lock-timer">${timerTxt}</span>` : ''}
+          <button type="button" class="btn btn-ghost btn-sm" id="exam-lock-star-btn" aria-label="${isBm ? 'Remove star' : 'Star question'}" onclick="app.toggleActiveExamStar()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="${isBm ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" id="exam-lock-menu-btn" aria-label="Question options" onclick="app.reportActiveExamQuestion()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>
+          </button>
+        </div>`;
     } else if (lockEl) {
       lockEl.style.display = 'none';
     }
@@ -1694,10 +1757,11 @@ const app = {
 
   exitActiveTestFromLock() {
     if (this.mockExam && this.mockExam.active) {
+      if (!confirm('Leave this running mock exam? Your current responses will remain paused until submitted.')) return;
       this.mockExam.active = false;
       clearInterval(this.mockExam.timerInterval);
       this.syncExamSetLock();
-      this.showTab('mock');
+      this.showTab('mocks');
     } else {
       this.exitPracticeSession();
     }
@@ -3278,11 +3342,10 @@ const app = {
       this.practiceState.isAnswerChecked = false;
       document.body.classList.remove('modal-open');
       document.body.style.overflow = '';
-      if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
-      try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
-
       document.getElementById('practice-selector-view').style.display = 'none';
       document.getElementById('practice-quiz-view').style.display = 'block';
+      if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
+      try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
 
       const modeBadge = document.getElementById('practice-mode-badge');
       if (modeBadge) {
@@ -3302,6 +3365,7 @@ const app = {
       }
 
       this.renderPracticeQuestion();
+    if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
       if (this.practiceState.sessionId) {
         this._prefetchPracticeReveals(this.practiceState.sessionId);
       }
@@ -3693,6 +3757,7 @@ const app = {
     if (this.practiceState.currentIndex < this.practiceState.questions.length - 1) {
       this.practiceState.currentIndex++;
       this.renderPracticeQuestion();
+    if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
       document.getElementById('practice-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } else {
       this.finishPracticeSession();
@@ -3704,6 +3769,7 @@ const app = {
     if (this.practiceState.currentIndex < this.practiceState.questions.length - 1) {
       this.practiceState.currentIndex++;
       this.renderPracticeQuestion();
+    if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
     } else {
       this.finishPracticeSession();
     }
@@ -3713,6 +3779,7 @@ const app = {
     if (this.practiceState.currentIndex > 0) {
       this.practiceState.currentIndex--;
       this.renderPracticeQuestion();
+    if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
     }
   },
 
@@ -4118,6 +4185,7 @@ const app = {
     if (prevBtn) prevBtn.disabled = this.mockExam.currentIndex === 0;
 
     this.updatePaletteActiveButton();
+    if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
   },
 
   selectMockOption(letter) {

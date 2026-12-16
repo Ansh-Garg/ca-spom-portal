@@ -916,3 +916,45 @@ body.modal-open {
   padding: 4px 0;
   font-size: var(--ds-text-xs);
 }
+
+/* Slim Exam Lock Header Bar */
+body.exam-locked .nav-links,
+body.exam-locked #pl-paper-bar,
+body.exam-locked .pl-paper-bar,
+body.exam-locked #legacy-set-pills,
+body.exam-locked .pl-cafinal-pop-wrap,
+body.exam-locked #mobile-bottom-nav,
+body.exam-locked .brand,
+body.exam-locked .nav-right-actions {
+  display: none !important;
+}
+.exam-lock-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  gap: var(--ds-space-2);
+  min-height: 48px;
+}
+.exam-lock-left,
+.exam-lock-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+  min-width: 0;
+}
+.exam-lock-paper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ds-text-sm);
+  font-weight: 700;
+  color: var(--ds-text);
+  min-width: 0;
+}
+.exam-lock-paper-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 42vw;
+}
