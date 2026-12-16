@@ -36,9 +36,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261216a">
-  <link rel="stylesheet" href="design-system.css?v=20261216a">
-  <link rel="stylesheet" href="adaptive.css?v=20261216a">
+  <link rel="stylesheet" href="styles.css?v=20261216b">
+  <link rel="stylesheet" href="design-system.css?v=20261216b">
+  <link rel="stylesheet" href="adaptive.css?v=20261216b">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -292,188 +292,11 @@
           <button type="button" class="ui-btn ui-btn--ghost" onclick="localStorage.setItem('pl_google_nudge_dismissed','1'); document.getElementById('google-nudge-banner').style.display='none'">Dismiss</button>
         </div>
       </div>
-      <div id="pl-dashboard-enhanced"></div>
-      <!-- Editorial Hero Header -->
-      <div class="hero-card">
-        <div class="hero-tag">CA Final SPOM &middot; 0 Negative Marking &middot; 50% Passing</div>
-        <h1 class="hero-title">
-          CA Final SPOM <span class="hero-highlight" id="hero-set-title">Set A · Corporate &amp; Economic Laws</span>
-        </h1>
-        <p class="hero-desc">
-          Focused SPOM practice, 100-mark CBT mocks, and spaced revision. <a href="#" onclick="plOverlayMgr.open(document.getElementById('pl-about-modal')); return false;" style="color:var(--ds-primary);font-weight:600">About</a>
-        </p>
-
-        <div class="hero-stats-row">
-          <div class="stat-item">
-            <span class="stat-value" id="stat-total-q">0</span>
-            <span class="stat-label">Verified MCQs</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-value" id="stat-offline-recalls">34</span>
-            <span class="stat-label">Offline Exam Recalls</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-value" id="stat-high-priority-topics">20</span>
-            <span class="stat-label">High-Priority Topics</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-value" id="stat-weightage-badge">70M + 30M</span>
-            <span class="stat-label">Section Allocation</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-value">50%</span>
-            <span class="stat-label">Qualifying Cutoff</span>
-          </div>
-          <div class="stat-item">
-            <span class="stat-value" id="stat-pass-rate">50.0%</span>
-            <span class="stat-label">Mock Pass Rate</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Subtle Syllabus & Amendment Note -->
-      <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 0.9rem 1.25rem; margin-bottom: 2rem; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
-        <div>
-          <span style="font-weight: 600; font-size: 0.9rem;" id="syllabus-scheme-title">
-            ICAI New Scheme 2024–2025
-          </span>
-          <span style="font-size: 0.85rem; color: var(--text-muted); margin-left: 0.5rem;" id="syllabus-scheme-notes">
-            Applicable for May 2024 / Nov 2024 / May 2025 / Nov 2025 examinations.
-          </span>
-        </div>
-        <span class="badge primary" id="syllabus-cutoff-badge">Verified Law</span>
-      </div>
-
-      <!-- Exam Readiness Index & Passing Probability Gauge -->
-      <div class="readiness-card" id="exam-readiness-widget" style="margin-bottom: 2rem;">
-        <div class="readiness-header">
-          <div>
-            <div class="readiness-kicker">Intelligent Diagnostic Engine</div>
-            <h2 class="readiness-title">SPOM Exam Readiness & Passing Probability</h2>
-          </div>
-          <div id="readiness-badge" class="badge">Calculating...</div>
-        </div>
-
-        <div class="readiness-grid">
-          <!-- Readiness Gauge & Probability -->
-          <div class="readiness-metric-box">
-            <div class="readiness-dial">
-              <span class="readiness-score-num" id="readiness-score-value">--</span>
-              <span class="readiness-score-denom">/100</span>
-            </div>
-            <div class="readiness-prob-wrap">
-              <div class="readiness-prob-label">Estimated Passing Chance</div>
-              <div class="readiness-prob-value" id="readiness-prob-val">--%</div>
-              <div class="readiness-prob-sub">Qualifying Standard: 50 Marks • 0 Negative Marking</div>
-            </div>
-          </div>
-
-          <!-- Readiness Breakdown Metrics -->
-          <div class="readiness-stats-col">
-            <div class="readiness-stat-item">
-              <span class="readiness-stat-num" id="readiness-seen-count">0</span>
-              <span class="readiness-stat-lbl">Questions Attempted</span>
-            </div>
-            <div class="readiness-stat-item">
-              <span class="readiness-stat-num" id="readiness-mastered-count" style="color: var(--success, #2e7d32);">0</span>
-              <span class="readiness-stat-lbl">Mastered In Bank</span>
-            </div>
-            <div class="readiness-stat-item">
-              <span class="readiness-stat-num" id="readiness-accuracy-rate">0%</span>
-              <span class="readiness-stat-lbl">Overall Accuracy</span>
-            </div>
-            <div class="readiness-stat-item">
-              <span class="readiness-stat-num" id="readiness-active-mistakes" style="color: var(--danger, #9e2a2b);">0</span>
-              <span class="readiness-stat-lbl">Unresolved Mistakes</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Algorithmic Recommendation Diagnosis -->
-        <div class="readiness-diagnosis" id="readiness-diagnosis-box">
-          <div class="readiness-diag-icon">🎯</div>
-          <div class="readiness-diag-body" id="readiness-diagnosis-text">
-            Analyze your preparation readiness by taking chapter drills and official mock examinations.
-          </div>
-        </div>
-      </div>
-
-      <!-- Quick Limits, Penalties & Formulas Search Widget -->
-      <div class="limits-search-widget card" style="margin-bottom: 2rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 0.75rem;">
-          <div>
-            <h3 class="card-title" style="font-size: 1.05rem; margin-bottom: 0.2rem;">Quick Limits, Penalties & Formulas Finder</h3>
-            <p class="card-desc" style="font-size: 0.85rem; margin: 0;">Instant statutory thresholds, penalty amounts, CIRP timelines, and costing formulas across all chapters.</p>
-          </div>
-          <span class="badge primary">Fast Recall</span>
-        </div>
-        <div style="position: relative;">
-          <input type="search" id="dashboard-limits-search" class="form-control" placeholder="Search e.g. 'FCRA', 'Small Company', 'CIRP', 'Throughput', 'Woman Director'..." oninput="app.onLiveLimitsSearch(this.value, 'dashboard')">
-        </div>
-        <div id="dashboard-limits-results" style="display: none; margin-top: 1rem;"></div>
-      </div>
-
-      <!-- Today's Study Priorities Box -->
-      <div class="study-today-card" id="study-today-box">
-        <div class="study-today-header">
-          <h3 class="study-today-title">Today's Study Priorities</h3>
-          <span class="badge">Recommended Focus</span>
-        </div>
-        <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;">
-          Prioritized unrevised topics based on exam recall frequency and faculty recommendations, plus weak chapters with active mistakes:
-        </p>
-        <div id="study-today-items-container">
-          <div style="color: var(--text-dim); font-size: 0.9rem;">Loading daily study recommendations...</div>
-        </div>
-      </div>
-
-      <!-- Quick Exam Launchpad -->
-      <div class="grid-2" style="margin-bottom: 2.5rem;">
-        <div class="card">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
-            <h3 class="card-title">Official 100 Marks Mock</h3>
-            <span class="badge primary">TCS iON CBT</span>
-          </div>
-          <p class="card-desc" style="margin-bottom: 1.25rem;">
-            Full 50 questions examination (2 marks each = 100 marks) with 180-minute countdown timer, section tabs (Part I & Part II), and dynamic option shuffling.
-          </p>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; font-size: 0.85rem; color: var(--text-muted);">
-            <span>180 Minutes • Zero Negative Marking</span>
-            <span>Passing: 50 / 100</span>
-          </div>
-          <button class="btn btn-primary btn-block" onclick="app.startMockTest(app.currentSet, 'full_mock_50')">
-            Launch Official 100M Mock →
-          </button>
-        </div>
-
-        <div class="card">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
-            <h3 class="card-title">Power Blitz Mock</h3>
-            <span class="badge">Speed Drill</span>
-          </div>
-          <p class="card-desc" style="margin-bottom: 1.25rem;">
-            25 questions (50 marks) in a focused 45-minute sprint. Ideal for testing recall precision and time management under pressure.
-          </p>
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; font-size: 0.85rem; color: var(--text-muted);">
-            <span>45 Minutes • Section-balanced</span>
-            <span>25 Questions</span>
-          </div>
-          <button class="btn btn-secondary btn-block" onclick="app.startMockTest(app.currentSet, 'quick_blitz')">
-            Launch Power Blitz (45m) →
-          </button>
-        </div>
-      </div>
-
-      <!-- Syllabus Weightage Overview -->
-      <div class="card">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.5rem;">
-          <h3 class="card-title">
-            Set <span class="current-set-label">A</span> · Official Chapter Weightage
-          </h3>
-          <span class="badge" id="section-split-badge">Part I: 70 Marks | Part II: 30 Marks</span>
-        </div>
-        <div id="chapters-weightage-container" class="grid-2">
-          <!-- Populated by JS -->
+      <div id="pl-dashboard-enhanced">
+        <div class="pl-dash-grid">
+          <div class="card"><div class="card-body"><div class="skeleton" style="height:108px"></div></div></div>
+          <div class="card"><div class="card-body"><div class="skeleton" style="height:108px"></div></div></div>
+          <div class="card"><div class="card-body"><div class="skeleton" style="height:108px"></div></div></div>
         </div>
       </div>
     </section>
@@ -2004,9 +1827,9 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="dist/src/react-app.js?v=20261216a"></script>
-  <script src="app.js?v=20261216a"></script>
-  <script src="features.js?v=20261216a"></script>
+  <script src="dist/src/react-app.js?v=20261216b"></script>
+  <script src="app.js?v=20261216b"></script>
+  <script src="features.js?v=20261216b"></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

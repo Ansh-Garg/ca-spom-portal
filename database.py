@@ -6002,7 +6002,7 @@ def admin_list_users(search="", limit=50, offset=0):
                    (SELECT COUNT(*) FROM sessions s WHERE s.user_id = u.user_id) AS sessions_count,
                    (SELECT MAX(ae.created_at) FROM attempt_events ae WHERE ae.user_id = u.user_id) AS last_activity_at,
                    (SELECT ae.mode FROM attempt_events ae WHERE ae.user_id = u.user_id ORDER BY ae.created_at DESC LIMIT 1) AS last_mode,
-                   (SELECT ae.set_name FROM attempt_events ae WHERE ae.user_id = u.user_id ORDER BY ae.created_at DESC LIMIT 1) AS last_set
+                   (SELECT m.set_name FROM attempt_events ae LEFT JOIN mcqs m ON m.id = ae.question_id WHERE ae.user_id = u.user_id ORDER BY ae.created_at DESC LIMIT 1) AS last_set
             FROM users u
             WHERE 1=1
         """
@@ -6217,7 +6217,14 @@ def admin_get_user_detail(target_user_id):
         cursor.execute("SELECT id, actor_handle, action, reason, created_at FROM admin_audit_log WHERE target_type = 'user' AND target_id = ? ORDER BY id DESC LIMIT 10", (target_user_id,))
         audits = [dict(r) for r in cursor.fetchall()]
         cursor.execute(
-            "SELECT question_id, set_name, mode, is_correct, confidence, time_spent_sec, created_at FROM attempt_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 12",
+            """
+            SELECT ae.question_id, COALESCE(m.set_name, 'A') AS set_name, ae.mode, ae.is_correct,
+                   ae.confidence, ae.time_taken_sec AS time_spent_sec, ae.created_at
+            FROM attempt_events ae
+            LEFT JOIN mcqs m ON m.id = ae.question_id
+            WHERE ae.user_id = ?
+            ORDER BY ae.created_at DESC LIMIT 12
+            """,
             (target_user_id,),
         )
         recent_events = [dict(r) for r in cursor.fetchall()]
