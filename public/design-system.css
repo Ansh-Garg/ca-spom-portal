@@ -958,3 +958,53 @@ body.exam-locked .nav-right-actions {
   white-space: nowrap;
   max-width: 42vw;
 }
+
+/* Mock Palette 2x2 Chip Grid & 1440x720 No-Scroll Exam Footer */
+.palette-legend {
+  display: grid !important;
+  grid-template-columns: repeat(2, 1fr) !important;
+  gap: 6px !important;
+  margin-bottom: 10px;
+}
+.palette-legend .legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--rad-sm);
+  background: var(--ds-surface-2);
+  font-size: 12px;
+}
+@media (min-width: 1024px) {
+  body.exam-locked .container,
+  body.exam-locked .main-content {
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+  }
+  #tab-mock.active .exam-layout {
+    max-height: calc(100vh - 92px);
+    align-items: start;
+  }
+  #tab-mock.active .exam-main {
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 0 !important;
+    height: calc(100vh - 184px) !important;
+    max-height: calc(100vh - 184px) !important;
+    overflow: hidden !important;
+  }
+  #tab-mock.active .exam-sidebar {
+    max-height: calc(100vh - 108px) !important;
+    overflow-y: auto !important;
+  }
+  #tab-mock.active .exam-body {
+    flex: 1 1 0 !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding: 12px 18px !important;
+  }
+  #tab-mock.active .exam-footer {
+    flex-shrink: 0;
+    padding: 10px 18px;
+  }
+}

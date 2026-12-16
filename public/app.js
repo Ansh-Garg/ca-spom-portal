@@ -1855,8 +1855,7 @@ const app = {
     } else if (this.activeTab === 'plan') {
       this.loadPlanTab();
     } else if (this.activeTab === 'mocks') {
-      const mt = document.getElementById('mocks-subject-title');
-      if (mt) mt.textContent = `Mock Exams · ${subj?.name || ''}`;
+      this.loadMocksTab();
     }
   },
 
@@ -1916,13 +1915,51 @@ const app = {
       this.fetchQuestionBankCoverage();
       this.renderChapterSelectionGrid();
     } else if (tabName === 'mocks') {
-      const mt = document.getElementById('mocks-subject-title');
-      const subj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : null;
-      if (mt && subj) mt.textContent = `Mock Exams · ${subj.name}`;
+      this.loadMocksTab();
     } else if (tabName === 'progress') {
       this.loadProgressTab();
     } else if (tabName === 'plan') {
       this.loadPlanTab();
+    }
+  },
+
+  async loadMocksTab() {
+    const subj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : { id: 1, name: 'Active Subject' };
+    const mt = document.getElementById('mocks-subject-title');
+    if (mt) mt.textContent = `Mock exams · ${subj.name}`;
+    const host = document.getElementById('mocks-dynamic-section');
+    if (!host) return;
+    host.innerHTML = '<div class="skeleton" style="height:100px"></div>';
+    try {
+      const res = await this.apiFetch(`/api/v1/dashboard?${this.subjectQueryParam()}`);
+      const d = await res.json();
+      const s = (d && d.data) || {};
+      const recent = s.recent_attempts || [];
+      const recHtml = `
+        <div class="card" style="margin-bottom:var(--ds-space-4)">
+          <div class="card-body" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+            <div>
+              <span class="badge badge-info">Recommended Mock exam</span>
+              <h3 style="margin:6px 0 4px">Full 100-Mark CBT (${subj.name})</h3>
+              <p style="margin:0;font-size:13px;color:var(--ds-text-muted)">50 questions &middot; 100 marks &middot; Negative marking: none</p>
+            </div>
+            <button type="button" class="btn btn-primary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_50')">Review instructions &amp; Start</button>
+          </div>
+        </div>`;
+      const listHtml = recent.length
+        ? `<div class="card"><div class="card-header"><strong>Recent Mock exams</strong></div><div class="card-body">${recent.map(a => `
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--ds-border)">
+              <div>
+                <strong>${a.mode === 'quick_blitz' ? 'Quick Blitz' : 'Full Mock exam'}</strong>
+                <span class="badge ${a.passed ? 'badge-success' : 'badge-neutral'}">${a.score}/${a.max_marks} (${a.percentage}%)</span>
+                <div style="font-size:12px;color:var(--ds-text-muted)">${String(a.attempted_at || '').slice(0, 10)}</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="plFeatures.openMockAnalytics(${a.id})">Review</button>
+            </div>`).join('')}</div></div>`
+        : `<div class="empty-state"><p>No mock exams completed yet for ${subj.name}. Start with the Quick 25-Question Blitz or Full 100-Mark Mock exam above.</p></div>`;
+      host.innerHTML = recHtml + listHtml;
+    } catch (e) {
+      host.innerHTML = '<div class="empty-state"><p>Could not load recent mocks.</p></div>';
     }
   },
 
@@ -4138,7 +4175,7 @@ const app = {
     if (totalQNum) totalQNum.textContent = this.mockExam.questions.length;
 
     const currQMarks = document.getElementById('curr-q-marks');
-    if (currQMarks) currQMarks.textContent = `[Marks: ${q.marks || 2} | Negative: 0]`;
+    if (currQMarks) currQMarks.textContent = `${q.marks || 2} marks`;
 
     const currQChapter = document.getElementById('curr-q-chapter');
     if (currQChapter) currQChapter.textContent = `${q.section_group} · ${q.chapter_code}`;

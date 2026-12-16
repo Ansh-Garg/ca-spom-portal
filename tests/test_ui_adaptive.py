@@ -154,13 +154,16 @@ def run_ui_tests():
             # 5. Mock screen check at mobile (390x844) & desktop (1440x900)
             page.evaluate("app.startMockTest(app.currentSet || 'A', 'full_mock_50');")
             page.wait_for_selector("#curr-options-container .option-item", state="visible", timeout=15000)
-            for label, w, h in [("390x844", 390, 844), ("768x1024", 768, 1024), ("1440x900", 1440, 900)]:
+            for label, w, h in [("390x844", 390, 844), ("768x1024", 768, 1024), ("1440x720", 1440, 720), ("1440x900", 1440, 900)]:
                 page.set_viewport_size({"width": w, "height": h})
                 time.sleep(0.35)
                 for hidden_sel in [".nav-links", "#pl-paper-bar", "#legacy-set-pills", "#mobile-bottom-nav", ".pl-cafinal-pop-wrap"]:
                     if page.locator(hidden_sel).count() > 0:
                         assert not page.locator(hidden_sel).first.is_visible(), f"{hidden_sel} visible during mock at {label}"
                 assert page.locator("#pl-locked-set-banner").is_visible(), f"Exam lock header missing during mock at {label}"
+                if w == 1440 and h == 720:
+                    sn_box = page.locator("#btn-save-next").bounding_box()
+                    assert sn_box and (sn_box["y"] + sn_box["height"]) <= 720, f"Mock Save & Next below fold at 1440x720: {sn_box}"
                 overflow = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
                 assert overflow <= 2, f"Mock horizontal overflow {overflow}px at {label}"
                 page.screenshot(path=f"docs/ui-checks/after_mock_{label}.png")

@@ -964,24 +964,34 @@
 
     openMockPreTest(setName = 'A', mode = 'full_mock_50') {
       const sName = setName || window.app?.currentSet || 'A';
-      const isBlitz = mode === 'quick_blitz';
-      const modal = this._ensureModal('pl-pretest-modal', `Pre-Test Instructions · Paper Set ${sName}`, `
+      const subjName = window.app?._lockedPaperName?.(sName) || `Set ${sName}`;
+      const meta = mode === 'quick_blitz'
+        ? { title: 'Quick 25-Question Blitz', q: 25, marks: 50, dur: '45 minutes' }
+        : (mode === 'full_mock_70'
+          ? { title: 'Extended 70-Question Mock exam', q: 70, marks: 140, dur: '126 minutes' }
+          : { title: 'Full 100-Mark Mock exam', q: 50, marks: 100, dur: '90 minutes' });
+      const modal = this._ensureModal('pl-pretest-modal', `Pre-Test Instructions · ${meta.title}`, `
         <div style="font-size:14px;line-height:1.6">
           <div class="pl-dash-grid" style="margin-bottom:12px">
-            <div class="ui-card"><strong>Paper</strong><div>Set ${sName}</div></div>
-            <div class="ui-card"><strong>Duration</strong><div>${isBlitz ? '45 Minutes' : '180 Minutes'}</div></div>
-            <div class="ui-card"><strong>Marking Scheme</strong><div>2 marks per MCQ · 0 Negative Marking · 50% Pass</div></div>
+            <div class="ui-card"><strong>Paper</strong><div>${subjName}</div></div>
+            <div class="ui-card"><strong>Marks &amp; Duration</strong><div>${meta.marks} marks (${meta.q} Qs) &middot; ${meta.dur}</div></div>
+            <div class="ui-card"><strong>Marking Scheme</strong><div>2 marks per MCQ &middot; Negative marking: none &middot; 50% Pass</div></div>
+          </div>
+          <div class="palette-legend" style="margin-bottom:12px">
+            <div class="legend-item"><div class="legend-dot" style="background: var(--cbt-answered, #16a34a);"></div><span>Answered</span></div>
+            <div class="legend-item"><div class="legend-dot" style="background: var(--cbt-not-answered, #dc2626);"></div><span>Not Answered</span></div>
+            <div class="legend-item"><div class="legend-dot" style="background: var(--cbt-review, #7c3aed);"></div><span>Marked Review</span></div>
+            <div class="legend-item"><div class="legend-dot" style="background: var(--cbt-not-visited, #94a3b8);"></div><span>Not Visited</span></div>
           </div>
           <ul>
-            <li>The Paper (Set ${sName}) is locked for the duration of this test.</li>
+            <li>The Paper (${subjName}) is locked for the duration of this Mock exam.</li>
             <li>Answers are scored on the server upon submission.</li>
-            <li>System Check: Browser timer &amp; local draft recovery ready.</li>
           </ul>
           <label class="ui-toggle" style="margin:10px 0">
             <input type="checkbox" id="pl-pretest-ack">
-            <span>I have read the instructions and am ready to begin.</span>
+            <span>I have read the instructions</span>
           </label>
-          <button type="button" id="pl-pretest-start-btn" class="ui-btn ui-btn--primary" style="width:100%" disabled>Start Mock Exam</button>
+          <button type="button" id="pl-pretest-start-btn" class="ui-btn ui-btn--primary" style="width:100%" disabled>Start Mock exam</button>
         </div>
       `);
       const ack = modal.querySelector('#pl-pretest-ack');
