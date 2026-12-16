@@ -917,6 +917,45 @@ body.modal-open {
   font-size: var(--ds-text-xs);
 }
 
+.modal-overlay,
+.ui-modal-backdrop {
+  z-index: 2250 !important;
+}
+
+.landing-footer-links a {
+  color: var(--ds-text-muted);
+  text-decoration: none;
+  font-size: var(--ds-text-xs);
+  transition: color 150ms ease;
+}
+.landing-footer-links a:hover {
+  color: var(--ds-text);
+  text-decoration: underline;
+}
+
+/* Utility Classes (reduces inline styles in HTML) */
+.u-p-3 { padding: 0.75rem; }
+.u-m-0 { margin: 0; }
+.u-mb-3 { margin-bottom: 0.75rem; }
+.u-mb-4 { margin-bottom: 1rem; }
+.u-mb-6 { margin-bottom: 1.5rem; }
+.u-mb-8 { margin-bottom: 2rem; }
+.u-mt-3 { margin-top: 0.75rem; }
+.u-mt-5 { margin-top: 1.25rem; }
+.u-flex-center { display: flex; align-items: center; gap: 0.5rem; }
+.u-flex-wrap { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.u-flex-between { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.u-flex-between-start { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem; }
+.u-grid-2-sm { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.u-btn-full { width: 100%; justify-content: center; }
+.u-label-sm { font-weight: 600; margin-bottom: 0.35rem; display: block; }
+.u-muted-desc { font-size: 0.85rem; color: var(--ds-text-muted); margin-bottom: 0.75rem; }
+.u-kicker-xs { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ds-text-muted); margin-bottom: 0.25rem; }
+.u-stat-box { background: var(--ds-surface-2); padding: 0.85rem; border-radius: var(--rad-md); text-align: center; border: 1px solid var(--ds-border); }
+.u-surface-row { background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--rad-sm); padding: 0.85rem 1rem; margin-bottom: 0.9rem; }
+.u-settings-pane { display: none; padding-top: 14px; }
+.u-skel-h108 { height: 108px; }
+
 /* Slim Exam Lock Header Bar */
 body.exam-locked .nav-links,
 body.exam-locked #pl-paper-bar,

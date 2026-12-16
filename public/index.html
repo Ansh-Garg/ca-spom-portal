@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en-IN" data-theme="light">
 <head>
   <meta charset="UTF-8">
   <script>
@@ -31,9 +31,8 @@
   <meta name="twitter:card" content="summary">
   <meta name="theme-color" content="#F7F5F0" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#141210" media="(prefers-color-scheme: dark)">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="preload" href="/fonts/plus-jakarta-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
   <link rel="stylesheet" href="styles.css?v=20261216b">
@@ -223,7 +222,7 @@
   <!-- Legacy Data One-Time Claim Banner -->
   <div id="legacy-claim-banner" class="legacy-claim-banner" style="display: none;">
     <span>We found previous progress on this device (past mocks &amp; mistakes). Claim it into your account?</span>
-    <div style="display: flex; gap: 0.5rem;">
+    <div class="u-flex-center">
       <button type="button" class="btn btn-primary btn-sm" onclick="app.resolveLegacyClaim(true)">Claim Progress</button>
       <button type="button" class="btn btn-secondary btn-sm" onclick="app.resolveLegacyClaim(false)">Keep Archived</button>
     </div>
@@ -263,14 +262,14 @@
       </ul>
 
       <div class="nav-right-actions">
-        <button class="btn-icon" id="nav-settings-btn" title="Settings" onclick="plFeatures.openSettingsModal()" aria-label="Settings">⚙</button>
+        <button class="btn-icon" id="nav-settings-btn" title="Settings" onclick="plFeatures.openSettingsModal()" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
         <button class="user-workspace-pill" id="workspace-pill" onclick="plFeatures.openSettingsModal('account')" title="Account, Google Sign-In & Multi-Device Sync">
           <img id="nav-user-avatar" class="nav-user-avatar" src="" alt="" style="display: none;">
           <span class="user-status-dot" id="nav-user-dot"></span>
           <span class="user-id-text" id="user-id-display">Guest</span>
         </button>
         <button class="btn-icon" id="theme-toggle" title="Toggle Theme" onclick="app.toggleTheme()" aria-label="Toggle Theme">
-          <span id="theme-icon">☀️</span>
+          <span id="theme-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg></span>
         </button>
       </div>
     </div>
@@ -287,16 +286,16 @@
     <section id="tab-home" class="tab-pane active">
       <div id="google-nudge-banner" class="ui-card" style="display:none;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap">
         <span>You've studied 3+ sessions as a Guest. Link Google in Settings to back up across devices.</span>
-        <div style="display:flex;gap:8px">
+        <div class="u-flex-wrap">
           <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.openSettingsModal('account')">Link Google</button>
           <button type="button" class="ui-btn ui-btn--ghost" onclick="localStorage.setItem('pl_google_nudge_dismissed','1'); document.getElementById('google-nudge-banner').style.display='none'">Dismiss</button>
         </div>
       </div>
       <div id="pl-dashboard-enhanced">
         <div class="pl-dash-grid">
-          <div class="card"><div class="card-body"><div class="skeleton" style="height:108px"></div></div></div>
-          <div class="card"><div class="card-body"><div class="skeleton" style="height:108px"></div></div></div>
-          <div class="card"><div class="card-body"><div class="skeleton" style="height:108px"></div></div></div>
+          <div class="card"><div class="card-body"><div class="skeleton u-skel-h108"></div></div></div>
+          <div class="card"><div class="card-body"><div class="skeleton u-skel-h108"></div></div></div>
+          <div class="card"><div class="card-body"><div class="skeleton u-skel-h108"></div></div></div>
         </div>
       </div>
     </section>
@@ -305,28 +304,28 @@
          TAB 2: REVISION HANDBOOK & TOPIC PRIORITIES
          ========================================================================= -->
     <section id="tab-handbook" class="tab-pane">
-      <div class="card" style="margin-bottom: 1.5rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+      <div class="card u-mb-6">
+        <div class="u-flex-between">
           <div>
             <h2 class="card-title">Quick Revision Handbook & Topic Priorities</h2>
             <p class="card-desc">
               Distilled summaries, statutory limits, and comparison tables designed for efficient revision.
             </p>
           </div>
-          <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
-            <div style="min-width: 220px;">
+          <div class="u-flex-wrap">
+            <div class="u-m-0">
               <select id="handbook-chapter-select" class="form-control" onchange="app.loadHandbookContent()">
                 <!-- Populated dynamically -->
               </select>
             </div>
             <button class="btn btn-secondary btn-sm" onclick="app.printHandbookSheet()" title="Print or save PDF revision notes">
-              <span style="margin-right: 4px;">🖨️</span> Print Revision Notes
+              <span class="u-m-0">🖨️</span> Print Revision Notes
             </button>
           </div>
         </div>
 
         <!-- Handbook Sub-Tabs -->
-        <div class="handbook-nav-tabs" style="margin-top: 1.25rem;">
+        <div class="handbook-nav-tabs u-mt-5">
           <button class="handbook-tab-btn active" id="hb-tab-summary" onclick="app.switchHandbookCategory('summary')">Chapter Summary</button>
           <button class="handbook-tab-btn" id="hb-tab-limits" onclick="app.switchHandbookCategory('formulas_limits')">Limits & Formulas</button>
           <button class="handbook-tab-btn" id="hb-tab-flashcards" onclick="app.switchHandbookCategory('flashcards')">🃏 Flashcards Deck</button>
@@ -336,14 +335,14 @@
         </div>
 
         <!-- Quick Limits Search in Handbook -->
-        <div style="margin-top: 1rem;">
+        <div class="u-mt-3">
           <input type="search" id="handbook-search-input" class="form-control" placeholder="Quickly search limits, penalties, sections across all chapters..." oninput="app.onLiveLimitsSearch(this.value, 'handbook')">
         </div>
       </div>
 
       <!-- Handbook Content Renderer -->
       <div id="handbook-content-renderer" class="card">
-        <div style="color: var(--text-dim); padding: 2rem; text-align: center;">Loading handbook content...</div>
+        <div class="u-text-center u-text-muted">Loading handbook content...</div>
       </div>
     </section>
 
@@ -353,8 +352,8 @@
     <section id="tab-practice" class="tab-pane">
       <!-- Practice Selector View -->
       <div id="practice-selector-view">
-        <div class="card" style="margin-bottom: 1.5rem;">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem;">
+        <div class="card u-mb-6">
+          <div class="u-flex-wrap">
             <div>
               <h2 class="card-title">Practice Drills</h2>
               <p class="card-desc">
@@ -370,13 +369,13 @@
         <!-- Testing Centre Sub-Navigation Bar -->
         <div class="testing-centre-subtabs">
           <button type="button" class="testing-subtab-btn active" id="btn-subtab-coverage" onclick="app.switchTestingSubtab('coverage')">
-            <span>📊</span> Question Bank Coverage & Mastery Hub
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> Question Bank Coverage &amp; Mastery Hub
           </button>
           <button type="button" class="testing-subtab-btn" id="btn-subtab-chapters" onclick="app.switchTestingSubtab('chapters')">
-            <span>📚</span> Chapter & Multi-Chapter Studio
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> Chapter &amp; Multi-Chapter Studio
           </button>
           <button type="button" class="testing-subtab-btn" id="btn-subtab-presets" onclick="app.switchTestingSubtab('presets')">
-            <span>🎯</span> 100M Mock & Targeted Modes
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg> Targeted Practice Modes
           </button>
         </div>
 
@@ -386,25 +385,25 @@
         <div id="testing-view-coverage" class="testing-subtab-pane">
           <!-- Coverage Header & Progress Meter Card -->
           <div class="coverage-progress-wrapper">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1rem;">
+            <div class="u-flex-wrap u-mb-3">
               <div>
-                <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                <div class="u-flex-wrap u-mb-3">
                   <span class="badge primary" id="coverage-set-badge">Set A · Law</span>
-                  <h3 style="margin: 0; font-size: 1.2rem; font-weight: 700;">Question Bank Coverage</h3>
+                  <h3 class="u-fw-600">Question Bank Coverage</h3>
                 </div>
-                <p style="margin: 0; font-size: 0.88rem; color: var(--text-muted);">
-                  Size of Question Bank: <strong id="coverage-total-bank" style="color: var(--text-main);">206 High-Yield MCQs</strong>. Track your progress across unseen questions, repeat errors, and mastered topics.
+                <p class="u-text-muted">
+                  Size of Question Bank: <strong id="coverage-total-bank" class="u-m-0">206 High-Yield MCQs</strong>. Track your progress across unseen questions, repeat errors, and mastered topics.
                 </p>
               </div>
-              <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
-                <div style="text-align: right;">
-                  <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim);">Bank Coverage</div>
-                  <div id="coverage-pct-headline" style="font-size: 1.4rem; font-weight: 700; font-family: var(--font-serif); color: var(--text-main);">
+              <div class="u-flex-wrap">
+                <div class="u-m-0">
+                  <div class="u-text-muted">Bank Coverage</div>
+                  <div id="coverage-pct-headline" class="u-fw-600">
                     34.0%
                   </div>
                 </div>
-                <div style="font-size: 0.82rem; color: var(--text-muted); border-left: 1px solid var(--border-subtle); padding-left: 0.75rem;">
-                  <span id="coverage-attempted-stat" style="font-weight: 600; color: var(--text-main);">70</span> of <span id="coverage-total-stat">206</span> Attempted
+                <div class="u-text-muted">
+                  <span id="coverage-attempted-stat" class="u-fw-600">70</span> of <span id="coverage-total-stat">206</span> Attempted
                 </div>
               </div>
             </div>
@@ -419,23 +418,23 @@
             <!-- Legend with counts and percentages -->
             <div class="coverage-legend">
               <div class="coverage-legend-item">
-                <span class="coverage-dot" style="background: #3B6B50;"></span>
+                <span class="coverage-dot u-m-0"></span>
                 <span><strong>Mastered:</strong> <span id="leg-mastered-count">35</span> (<span id="leg-mastered-pct">17.0%</span>)</span>
               </div>
               <div class="coverage-legend-item">
-                <span class="coverage-dot" style="background: #C46868;"></span>
+                <span class="coverage-dot u-m-0"></span>
                 <span><strong>Needs Practice:</strong> <span id="leg-wrong-count">36</span> (<span id="leg-wrong-pct">17.5%</span>)</span>
               </div>
               <div class="coverage-legend-item">
-                <span class="coverage-dot" style="background: #9E9A90;"></span>
+                <span class="coverage-dot u-m-0"></span>
                 <span><strong>Never Attempted:</strong> <span id="leg-unseen-count">136</span> (<span id="leg-unseen-pct">66.0%</span>)</span>
               </div>
             </div>
           </div>
 
           <!-- 4 Interactive Cohort Blocks -->
-          <div style="margin-bottom: 0.75rem;">
-            <div style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); font-weight: 600; margin-bottom: 0.5rem;">
+          <div class="u-mb-3">
+            <div class="u-fw-600 u-mb-3 u-text-muted">
               Select a Question Cohort to Practice or Test:
             </div>
           </div>
@@ -444,17 +443,17 @@
             <!-- 1. Never Attempted -->
             <div class="cohort-card selected" id="card-cohort-never_attempted" onclick="app.selectCoverageCohort('never_attempted')">
               <div>
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
+                <div class="u-flex-between-start">
                   <span class="badge" id="cohort-badge-never_attempted">Unseen Pool</span>
                 </div>
-                <div class="cohort-count-display" id="cohort-count-never_attempted" style="color: var(--text-main);">136</div>
+                <div class="cohort-count-display u-m-0" id="cohort-count-never_attempted">136</div>
                 <div class="cohort-title">Never Attempted</div>
                 <div class="cohort-desc">
                   Fresh, untouched questions you have never seen or answered. Drill these to achieve 100% question bank coverage.
                 </div>
               </div>
               <div>
-                <span style="font-size: 0.75rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
+                <span class="u-fw-600 u-text-muted">
                   <span id="cohort-pct-never_attempted">66.0%</span> of Question Bank
                 </span>
               </div>
@@ -463,17 +462,17 @@
             <!-- 2. Wrong Many Times / Needs Practice -->
             <div class="cohort-card" id="card-cohort-wrong_many_times" onclick="app.selectCoverageCohort('wrong_many_times')">
               <div>
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
+                <div class="u-flex-between-start">
                   <span class="badge danger" id="cohort-badge-wrong_many_times">Needs Practice</span>
                 </div>
-                <div class="cohort-count-display" id="cohort-count-wrong_many_times" style="color: var(--danger);">36</div>
+                <div class="cohort-count-display u-m-0" id="cohort-count-wrong_many_times">36</div>
                 <div class="cohort-title">Wrong Many Times</div>
                 <div class="cohort-desc">
                   High-risk questions where you made repeat errors or last answered incorrectly. Drill to eliminate tricky exam traps.
                 </div>
               </div>
               <div>
-                <span style="font-size: 0.75rem; font-weight: 600; color: var(--danger); text-transform: uppercase;">
+                <span class="u-fw-600">
                   Active Mistakes & Traps
                 </span>
               </div>
@@ -482,17 +481,17 @@
             <!-- 3. Correct Many Times / Mastered -->
             <div class="cohort-card" id="card-cohort-correct_many_times" onclick="app.selectCoverageCohort('correct_many_times')">
               <div>
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
+                <div class="u-flex-between-start">
                   <span class="badge success" id="cohort-badge-correct_many_times">Mastered</span>
                 </div>
-                <div class="cohort-count-display" id="cohort-count-correct_many_times" style="color: var(--success);">35</div>
+                <div class="cohort-count-display u-m-0" id="cohort-count-correct_many_times">35</div>
                 <div class="cohort-title">Correct Many Times</div>
                 <div class="cohort-desc">
                   Questions answered correctly with proven conceptual accuracy. Quick sprint review to retain peak recall before exams.
                 </div>
               </div>
               <div>
-                <span style="font-size: 0.75rem; font-weight: 600; color: var(--success); text-transform: uppercase;">
+                <span class="u-fw-600">
                   Proven Accuracy
                 </span>
               </div>
@@ -501,17 +500,17 @@
             <!-- 4. Questions Attempted (All) -->
             <div class="cohort-card" id="card-cohort-attempted" onclick="app.selectCoverageCohort('attempted')">
               <div>
-                <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.5rem;">
+                <div class="u-flex-between-start">
                   <span class="badge primary" id="cohort-badge-attempted">Cumulative Pool</span>
                 </div>
-                <div class="cohort-count-display" id="cohort-count-attempted" style="color: var(--accent-gold);">70</div>
+                <div class="cohort-count-display u-m-0" id="cohort-count-attempted">70</div>
                 <div class="cohort-title">Questions Attempted</div>
                 <div class="cohort-desc">
                   The complete cumulative pool of all questions tested so far across your CBT mocks and practice sessions.
                 </div>
               </div>
               <div>
-                <span style="font-size: 0.75rem; font-weight: 600; color: var(--text-dim); text-transform: uppercase;">
+                <span class="u-fw-600 u-text-muted">
                   <span id="cohort-pct-attempted">34.0%</span> Covered So Far
                 </span>
               </div>
@@ -520,21 +519,21 @@
 
           <!-- Active Cohort Test Launcher Console -->
           <div class="cohort-launch-console" id="cohort-launch-console">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
+            <div class="u-flex-wrap u-mb-3">
               <div>
-                <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                <div class="u-flex-wrap u-mb-3">
                   <span class="badge primary" id="active-cohort-badge">Selected Cohort</span>
-                  <h4 style="margin: 0; font-size: 1.1rem; font-weight: 700;" id="active-cohort-title">
+                  <h4 id="active-cohort-title" class="u-fw-600">
                     Never Attempted (Unseen Questions)
                   </h4>
                 </div>
-                <p style="margin: 0; font-size: 0.88rem; color: var(--text-muted);" id="active-cohort-subtitle">
+                <p id="active-cohort-subtitle" class="u-text-muted">
                   Configure and launch a practice drill or timed mock on the selected 136 questions.
                 </p>
               </div>
-              <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <span style="font-size: 0.82rem; color: var(--text-dim);">Available in Pool:</span>
-                <span class="badge primary" id="active-cohort-available-count" style="font-size: 0.9rem; font-weight: 700;">136 MCQs</span>
+              <div class="u-flex-center">
+                <span class="u-muted-desc">Available in Pool:</span>
+                <span class="badge primary u-fw-600" id="active-cohort-available-count">136 MCQs</span>
               </div>
             </div>
 
@@ -572,11 +571,11 @@
           </div>
 
           <!-- Chapter Coverage Breakdown Accordion / Grid -->
-          <div class="card" style="margin-bottom: 2rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+          <div class="card u-mb-8">
+            <div class="u-flex-wrap u-mb-3">
               <div>
-                <h4 style="margin: 0; font-size: 1.05rem; font-weight: 700;">Chapter-by-Chapter Bank Coverage</h4>
-                <p style="margin: 0; font-size: 0.82rem; color: var(--text-muted);">
+                <h4 class="u-fw-600">Chapter-by-Chapter Bank Coverage</h4>
+                <p class="u-text-muted">
                   Examine your progress across individual syllabus modules and target chapters with unattempted questions.
                 </p>
               </div>
@@ -585,7 +584,7 @@
               </button>
             </div>
             <div id="chapter-coverage-details-container" style="display: none;">
-              <div id="chapter-coverage-list" style="border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden;">
+              <div id="chapter-coverage-list" class="u-m-0">
                 <!-- Populated dynamically via renderCoverageHub() -->
               </div>
             </div>
@@ -596,19 +595,19 @@
              SUBTAB 2: CHAPTER & COMBINATION TESTING STUDIO
              ========================================================================= -->
         <div id="testing-view-chapters" class="testing-subtab-pane" style="display: none;">
-          <div class="card" id="chapter-selection-card" style="margin-bottom: 2rem; border: 1px solid var(--border-subtle); background: var(--bg-surface);">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.25rem;">
+          <div class="card u-mb-3" id="chapter-selection-card">
+            <div class="u-flex-wrap u-mb-3">
               <div>
-                <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem;">
+                <div class="u-flex-wrap u-mb-3">
                   <span class="badge primary">Chapter Selection</span>
-                  <h3 class="card-title" style="margin-bottom: 0; font-size: 1.15rem;">Chapter & Multi-Chapter Testing Studio</h3>
+                  <h3 class="card-title u-mb-3">Chapter & Multi-Chapter Testing Studio</h3>
                 </div>
-                <p class="card-desc" style="margin-bottom: 0; font-size: 0.88rem;">
+                <p class="card-desc u-mb-3">
                   Select any individual chapter or combine multiple chapters to test your core focus areas, high-weightage topics, or customized combinations.
                 </p>
               </div>
               <!-- Quick Selection Presets -->
-              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center;">
+              <div class="u-flex-wrap">
                 <button type="button" class="btn btn-secondary btn-sm" onclick="app.selectAllChapters(true)">Select All</button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="app.selectSectionChapters('Part I')">Part I Only</button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="app.selectSectionChapters('Part II')">Part II Only</button>
@@ -618,18 +617,18 @@
             </div>
 
             <!-- Test Mode & Launch Control Bar (Top-of-section for immediate action) -->
-            <div style="background: var(--bg-elevated); padding: 1.1rem 1.35rem; margin-bottom: 1.25rem; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
-              <div style="display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap;">
+            <div class="u-flex-wrap u-mb-3">
+              <div class="u-flex-wrap">
                 <div>
-                  <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); margin-bottom: 0.25rem;">Selected Coverage</div>
-                  <div id="chapter-selection-count-label" style="font-weight: 600; color: var(--text-main); font-size: 0.92rem;">
+                  <div class="u-kicker-xs">Selected Coverage</div>
+                  <div id="chapter-selection-count-label" class="u-fw-600">
                     0 Chapters Selected (0 MCQs)
                   </div>
                 </div>
-                <div style="width: 1px; height: 32px; background: var(--border-subtle);"></div>
+                <div class="u-m-0"></div>
                 <div>
-                  <label for="custom-test-count" style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); display: block; margin-bottom: 0.25rem;">Questions Count</label>
-                  <select id="custom-test-count" class="form-input" style="padding: 0.35rem 0.75rem; font-size: 0.85rem; width: auto; background: var(--bg-surface);">
+                  <label for="custom-test-count" class="u-mb-3 u-text-muted">Questions Count</label>
+                  <select id="custom-test-count" class="form-input u-m-0">
                     <option value="10" selected>10 Questions (Sprint)</option>
                     <option value="20">20 Questions</option>
                     <option value="35">35 Questions</option>
@@ -639,7 +638,7 @@
                 </div>
               </div>
 
-              <div style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+              <div class="u-flex-wrap">
                 <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCustomChapterDrill()" id="btn-custom-drill">
                   Start Practice drill &rarr;
                 </button>
@@ -647,8 +646,8 @@
             </div>
 
             <!-- Dynamic Chapter Selection Grid -->
-            <div id="chapter-select-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 0.75rem; max-height: 420px; overflow-y: auto; padding-right: 0.25rem;">
-              <div style="grid-column: 1 / -1; padding: 2rem; text-align: center; color: var(--text-muted);">
+            <div id="chapter-select-grid" class="u-grid-auto">
+              <div class="u-text-center u-text-muted">
                 Loading chapters for testing...
               </div>
             </div>
@@ -659,16 +658,16 @@
              SUBTAB 3: TARGETED PRACTICE DRILLS & 100M MOCK
              ========================================================================= -->
         <div id="testing-view-presets" class="testing-subtab-pane" style="display: none;">
-          <h4 style="margin-bottom: 1rem; font-size: 0.95rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted);">
+          <h4 class="u-mb-3 u-text-muted">
             Targeted Practice Drills (10 Exam Modes)
           </h4>
 
-          <div class="grid-3" style="margin-bottom: 2rem;">
+          <div class="grid-3 u-mb-8">
             <div class="practice-mode-card" onclick="app.startPracticeSession('important')">
               <div>
                 <div class="practice-mode-icon">★</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">High-Priority Topics</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">High-Priority Topics</h4>
+                <p class="u-muted-desc">
                   Questions exclusively from topics scoring 85–100 on the exam intelligence model.
                 </p>
               </div>
@@ -678,8 +677,8 @@
             <div class="practice-mode-card" onclick="app.startPracticeSession('icai')">
               <div>
                 <div class="practice-mode-icon">🏛</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">ICAI BoS & TYK</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">ICAI BoS & TYK</h4>
+                <p class="u-muted-desc">
                   Official ICAI study material, Test Your Knowledge questions, and Case Study booklet.
                 </p>
               </div>
@@ -689,8 +688,8 @@
             <div class="practice-mode-card" onclick="app.startPracticeSession('student_recall')">
               <div>
                 <div class="practice-mode-icon">●</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">Student Exam Recalls</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">Student Exam Recalls</h4>
+                <p class="u-muted-desc">
                   Actual questions reported by students from TCS iON test center appointments.
                 </p>
               </div>
@@ -700,8 +699,8 @@
             <div class="practice-mode-card" onclick="app.startPracticeSession('faculty_picked')">
               <div>
                 <div class="practice-mode-icon">◆</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">Faculty Recommended</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">Faculty Recommended</h4>
+                <p class="u-muted-desc">
                   Curated problems highlighted by CA Harsh Gupta & CA Sankalp Kanstiya.
                 </p>
               </div>
@@ -711,8 +710,8 @@
             <div class="practice-mode-card" onclick="app.openChapterPracticeModal()">
               <div>
                 <div class="practice-mode-icon">§</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">Chapter-Wise Drill</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">Chapter-Wise Drill</h4>
+                <p class="u-muted-desc">
                   Drill into any individual chapter (Directors, Board Meetings, FEMA, Throughput, TP).
                 </p>
               </div>
@@ -722,8 +721,8 @@
             <div class="practice-mode-card" onclick="app.startPracticeSession('mixed')">
               <div>
                 <div class="practice-mode-icon">⚄</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">Mixed Syllabus Drill</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">Mixed Syllabus Drill</h4>
+                <p class="u-muted-desc">
                   Random questions across all chapters to test rapid cross-syllabus agility.
                 </p>
               </div>
@@ -733,8 +732,8 @@
             <div class="practice-mode-card" onclick="app.startPracticeSession('weak_area')">
               <div>
                 <div class="practice-mode-icon">▲</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">Weak Area Practice</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">Weak Area Practice</h4>
+                <p class="u-muted-desc">
                   Focuses automatically on chapters where you previously made errors.
                 </p>
               </div>
@@ -743,9 +742,9 @@
 
             <div class="practice-mode-card" onclick="app.startPracticeSession('mixed', 10)">
               <div>
-                <div class="practice-mode-icon">⏱</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">10-Question Sprint</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <div class="practice-mode-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
+                <h4 class="u-label-sm">10-Question Sprint</h4>
+                <p class="u-muted-desc">
                   Fast, concise 10-question sprint for quick review between study sessions.
                 </p>
               </div>
@@ -755,8 +754,8 @@
             <div class="practice-mode-card" onclick="app.startPracticeSession('case_scenarios')">
               <div>
                 <div class="practice-mode-icon">▤</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">Integrated Case Scenarios</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">Integrated Case Scenarios</h4>
+                <p class="u-muted-desc">
                   Multi-part case scenarios testing practical application of legal and costing frameworks.
                 </p>
               </div>
@@ -766,8 +765,8 @@
             <div class="practice-mode-card" onclick="app.startPracticeSession('adaptive')">
               <div>
                 <div class="practice-mode-icon">◈</div>
-                <h4 style="font-weight: 600; margin-bottom: 0.35rem;">Adaptive Practice</h4>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 0.75rem;">
+                <h4 class="u-label-sm">Adaptive Practice</h4>
+                <p class="u-muted-desc">
                   Smart selection weighting previously unattempted and failed questions.
                 </p>
               </div>
@@ -788,8 +787,8 @@
 
         <div class="card" id="practice-card">
           <div class="question-meta-bar">
-            <strong id="practice-q-counter" style="font-size: 0.9rem;">Question 1 of 10</strong>
-            <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <strong id="practice-q-counter" class="u-m-0">Question 1 of 10</strong>
+            <div class="u-flex-center">
               <span class="badge badge-neutral" id="practice-q-marks">2 marks</span>
               <button type="button" class="bookmark-star-btn" id="practice-star-btn" onclick="app.togglePracticeBookmark()" title="Star question" aria-label="Star question">★</button>
             </div>
@@ -798,17 +797,17 @@
           <!-- Practice Case Scenario Banner -->
           <div id="practice-case-box" class="case-scenario-box" style="display: none; margin-top: 1.25rem; margin-bottom: 1.25rem;">
             <div class="case-scenario-header" onclick="app.toggleCaseScenario('practice-case-box')">
-              <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                <span class="case-badge-icon">📋</span>
-                <h5 style="margin: 0; font-size: 0.92rem;">Case Scenario Context</h5>
-                <span class="badge primary" style="font-size: 0.68rem; text-transform: uppercase;">Comprehensive Scenario</span>
+              <div class="u-flex-wrap">
+                <span class="case-badge-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
+                <h5 class="u-m-0">Case Scenario Context</h5>
+                <span class="badge primary u-m-0">Comprehensive Scenario</span>
               </div>
               <button type="button" class="case-toggle-btn" aria-label="Toggle Case Scenario">
                 <span class="case-toggle-text">Tap to Toggle</span>
                 <span class="case-toggle-arrow">▾</span>
               </button>
             </div>
-            <p id="practice-case-text" style="font-size: 0.95rem; line-height: 1.65; color: var(--text-secondary); white-space: pre-line; margin: 0;"></p>
+            <p id="practice-case-text" class="u-m-0"></p>
           </div>
 
           <div class="question-text" id="practice-q-text">
@@ -820,14 +819,14 @@
           </div>
 
           <!-- Confidence & Report Bar -->
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px" id="practice-meta-controls">
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-              <span style="font-size:12px;color:var(--ds-text-muted)">Confidence:</span>
+          <div id="practice-meta-controls" class="u-flex-wrap u-mt-3">
+            <div class="u-flex-wrap">
+              <span class="u-m-0">Confidence:</span>
               <button type="button" class="ui-badge" onclick="window._plConfidence='Sure'; document.querySelectorAll('#practice-meta-controls .ui-badge').forEach(b=>b.classList.remove('ui-badge--success')); this.classList.add('ui-badge--success')">Sure</button>
               <button type="button" class="ui-badge" onclick="window._plConfidence='Unsure'; document.querySelectorAll('#practice-meta-controls .ui-badge').forEach(b=>b.classList.remove('ui-badge--success')); this.classList.add('ui-badge--success')">Unsure</button>
               <button type="button" class="ui-badge" onclick="window._plConfidence='Guess'; document.querySelectorAll('#practice-meta-controls .ui-badge').forEach(b=>b.classList.remove('ui-badge--success')); this.classList.add('ui-badge--success')">Guess</button>
             </div>
-            <button type="button" class="ui-btn ui-btn--ghost" style="min-height:36px;font-size:12px" onclick="plFeatures.openReportModal(app.practiceState?.questions?.[app.practiceState.currentIndex]?.id)">⚑ Report problem</button>
+            <button type="button" class="ui-btn ui-btn--ghost u-tap-44" onclick="plFeatures.openReportModal(app.practiceState?.questions?.[app.practiceState.currentIndex]?.id)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg> Report problem</button>
           </div>
 
           <!-- Solution & Rationale Panel -->
@@ -837,28 +836,28 @@
                 <span id="practice-result-pill" class="badge success">✓ Correct · 2 marks</span>
                 <span id="practice-oneline-answer" class="practice-oneline-answer"></span>
               </div>
-              <button type="button" id="btn-practice-why" class="ui-btn ui-btn--secondary" style="min-height:36px;padding:0 12px" onclick="const w=document.getElementById('practice-feedback-why'); if(w) w.style.display='block'; this.style.display='none';">Why?</button>
+              <button type="button" id="btn-practice-why" class="ui-btn ui-btn--secondary u-m-0" onclick="const w=document.getElementById('practice-feedback-why'); if(w) w.style.display='block'; this.style.display='none';">Why?</button>
             </div>
             <div id="practice-feedback-why" class="practice-feedback-why">
-              <p id="practice-explanation-text" style="font-size: 0.92rem; margin-bottom: 1rem; line-height: 1.6;"></p>
-              <div id="practice-options-breakdown" style="margin-bottom: 1rem;">
+              <p id="practice-explanation-text" class="u-mb-3"></p>
+              <div id="practice-options-breakdown" class="u-mb-4">
                 <!-- Populated by JS -->
               </div>
-              <div id="practice-section-ref" style="font-weight: 600; color: var(--accent-gold); font-size: 0.88rem;"></div>
+              <div id="practice-section-ref" class="u-fw-600"></div>
               <div id="practice-exam-tip" class="exam-trap-box"></div>
             </div>
           </div>
 
           <!-- Sticky Bottom Bar on Phones (Single Primary Forward Action) -->
           <div class="practice-sticky-bar" id="practice-sticky-bar">
-            <button type="button" class="ui-btn ui-btn--secondary" style="flex:0 0 auto;padding:0 14px;white-space:nowrap" onclick="app.prevPracticeQuestion()" aria-label="Previous question">&larr; Back</button>
-            <button type="button" class="ui-btn ui-btn--secondary" style="flex:1" onclick="app.skipPracticeQuestion()">Skip</button>
-            <button type="button" class="ui-btn ui-btn--primary" style="flex:2" id="btn-practice-primary-mobile" onclick="plFeatures.handleMobilePracticePrimary()">Check Answer</button>
+            <button type="button" class="ui-btn ui-btn--secondary u-m-0" onclick="app.prevPracticeQuestion()" aria-label="Previous question">&larr; Back</button>
+            <button type="button" class="ui-btn ui-btn--secondary u-m-0" onclick="app.skipPracticeQuestion()">Skip</button>
+            <button type="button" class="ui-btn ui-btn--primary u-m-0" id="btn-practice-primary-mobile" onclick="plFeatures.handleMobilePracticePrimary()">Check Answer</button>
           </div>
 
-          <div id="practice-desktop-actions" style="display: flex; justify-content: space-between; margin-top: 1.5rem; align-items: center;">
+          <div id="practice-desktop-actions" class="u-flex-wrap u-mt-3">
             <button class="btn btn-secondary btn-sm" id="btn-practice-prev" onclick="app.prevPracticeQuestion()">← Previous</button>
-            <div style="display: flex; gap: 0.5rem;">
+            <div class="u-flex-center">
               <button class="btn btn-outline btn-sm" id="btn-practice-check" onclick="app.checkPracticeAnswer()">Check Answer</button>
               <button class="btn btn-primary btn-sm" id="btn-practice-next" onclick="app.nextPracticeQuestion()">Next Question →</button>
             </div>
@@ -878,18 +877,18 @@
           <div class="exam-header">
             <div class="exam-header-left">
               <span class="exam-subject-badge" id="exam-badge-set">SET A · CORPORATE & ECONOMIC LAWS</span>
-              <div style="font-size: 0.82rem; color: var(--text-muted);" id="exam-mode-indicator">
+              <div class="u-muted-desc" id="exam-mode-indicator">
                 100 Marks Official CBT Mock
               </div>
             </div>
             <div class="exam-header-right">
               <button type="button" class="mobile-palette-toggle-btn" id="btn-mobile-palette-toggle" onclick="app.toggleMobilePalette()" aria-label="Open Question Palette">
-                <span class="palette-btn-icon">▦</span>
+                <span class="palette-btn-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
                 <span class="palette-btn-text">Palette</span>
                 <span class="palette-count-pill" id="mobile-palette-badge">0/50</span>
               </button>
               <div class="exam-timer" id="exam-timer-display" title="Remaining Time">
-                <span class="timer-icon">⏱</span>
+                <span class="timer-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>
                 <span id="timer-text">180:00</span>
               </div>
             </div>
@@ -912,26 +911,26 @@
           <div class="exam-body">
             <div id="exam-case-box" class="case-scenario-box" style="display: none; margin-bottom: 1.25rem;">
               <div class="case-scenario-header" onclick="app.toggleCaseScenario('exam-case-box')">
-                <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-                  <span class="case-badge-icon">📋</span>
-                  <h5 style="margin: 0; font-size: 0.92rem;">Case Scenario Context</h5>
-                  <span class="badge primary" style="font-size: 0.68rem; text-transform: uppercase;">Comprehensive Scenario</span>
+                <div class="u-flex-wrap">
+                  <span class="case-badge-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
+                  <h5 class="u-m-0">Case Scenario Context</h5>
+                  <span class="badge primary u-m-0">Comprehensive Scenario</span>
                 </div>
                 <button type="button" class="case-toggle-btn" aria-label="Toggle Case Scenario">
                   <span class="case-toggle-text">Tap to Toggle</span>
                   <span class="case-toggle-arrow">▾</span>
                 </button>
               </div>
-              <p id="exam-case-text" style="font-size: 0.95rem; line-height: 1.65; color: var(--text-secondary); white-space: pre-line; margin: 0;"></p>
+              <p id="exam-case-text" class="u-m-0"></p>
             </div>
 
             <div class="question-meta-bar">
-              <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+              <div class="u-flex-wrap">
                 <strong>Question <span id="curr-q-num">1</span></strong> of <span id="total-q-num">50</span>
                 <span class="badge primary" id="curr-q-chapter">Directors</span>
                 <span class="badge" id="curr-q-source">Offline Recall</span>
               </div>
-              <div style="display: flex; align-items: center; gap: 0.5rem;">
+              <div class="u-flex-center">
                 <button class="bookmark-star-btn" id="curr-q-star-btn" onclick="app.toggleCurrentBookmark()" title="Star question">
                   ★
                 </button>
@@ -979,7 +978,7 @@
             <span class="handle-bar"></span>
           </div>
           <div class="sidebar-title">
-            <div style="display: flex; align-items: center; gap: 0.5rem;">
+            <div class="u-flex-center">
               <span>Question Palette</span>
               <span class="badge" id="palette-count-summary">0/50</span>
             </div>
@@ -988,19 +987,19 @@
 
           <div class="palette-legend">
             <div class="legend-item">
-              <div class="legend-dot" style="background: var(--cbt-answered);"></div>
+              <div class="legend-dot u-m-0"></div>
               <span>Answered</span>
             </div>
             <div class="legend-item">
-              <div class="legend-dot" style="background: var(--cbt-not-answered);"></div>
+              <div class="legend-dot u-m-0"></div>
               <span>Not Answered</span>
             </div>
             <div class="legend-item">
-              <div class="legend-dot" style="background: var(--cbt-review);"></div>
+              <div class="legend-dot u-m-0"></div>
               <span>Marked Review</span>
             </div>
             <div class="legend-item">
-              <div class="legend-dot" style="background: var(--cbt-not-visited);"></div>
+              <div class="legend-dot u-m-0"></div>
               <span>Not Visited</span>
             </div>
           </div>
@@ -1024,7 +1023,7 @@
     <section id="tab-result" class="tab-pane">
       <div id="result-status-card" class="result-header-card passed">
         <div class="result-status-title" id="res-status-title">QUALIFIED</div>
-        <p id="res-status-subtitle" style="font-size: 0.95rem; color: var(--text-muted);">
+        <p id="res-status-subtitle" class="u-text-muted">
           You scored above the mandatory 50% ICAI SPOM passing benchmark.
         </p>
         <div class="result-score-big" id="res-score-display">76 / 100</div>
@@ -1062,9 +1061,9 @@
       </div>
 
       <!-- Section Breakdown -->
-      <div class="grid-2" style="margin-bottom: 2rem;">
+      <div class="grid-2 u-mb-8">
         <div class="card">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div class="u-flex-wrap">
             <strong id="res-sec1-label">Part I: Corporate Laws (70 Marks)</strong>
             <span class="badge primary" id="res-sec1-badge">0 / 70 (0.0%)</span>
           </div>
@@ -1074,7 +1073,7 @@
         </div>
 
         <div class="card">
-          <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div class="u-flex-wrap">
             <strong id="res-sec2-label">Part II: Economic Laws (30 Marks)</strong>
             <span class="badge primary" id="res-sec2-badge">0 / 30 (0.0%)</span>
           </div>
@@ -1085,9 +1084,9 @@
       </div>
 
       <!-- Action Row -->
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+      <div class="u-flex-wrap u-mb-3">
         <h3 class="card-title">Solution Review</h3>
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <div class="u-flex-wrap">
           <button class="btn btn-secondary btn-sm" id="btn-rev-all" onclick="app.filterReview('all')">All (<span id="rev-filter-all">50</span>)</button>
           <button class="btn btn-secondary btn-sm" id="btn-rev-correct" onclick="app.filterReview('correct')">Correct (<span id="rev-filter-correct">0</span>)</button>
           <button class="btn btn-secondary btn-sm" id="btn-rev-incorrect" onclick="app.filterReview('incorrect')">Incorrect (<span id="rev-filter-incorrect">0</span>)</button>
@@ -1106,15 +1105,15 @@
          TAB 6: MY MISTAKES BOOK & STARRED QUESTIONS
          ========================================================================= -->
     <section id="tab-mistakes" class="tab-pane">
-      <div class="card" style="margin-bottom: 1.5rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
+      <div class="card u-mb-6">
+        <div class="u-flex-between">
           <div>
             <h2 class="card-title">My Mistakes Book & Revision Tracker</h2>
             <p class="card-desc">
               Incorrect answers are automatically captured here for spaced revision. Track questions from <strong>Unrevised</strong> to <strong>Reviewed</strong> to <strong>Mastered</strong>.
             </p>
           </div>
-          <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+          <div class="u-flex-wrap">
             <button class="btn btn-secondary btn-sm active" id="mb-filter-all" onclick="app.filterMistakes('all')">All Mistakes</button>
             <button class="btn btn-secondary btn-sm" id="mb-filter-unrevised" onclick="app.filterMistakes('Unrevised')">Unrevised</button>
             <button class="btn btn-secondary btn-sm" id="mb-filter-reviewed" onclick="app.filterMistakes('Reviewed')">Reviewed</button>
@@ -1126,7 +1125,7 @@
 
       <div id="mistakes-list-container">
         <!-- Populated by JS -->
-        <div style="text-align: center; color: var(--text-dim); padding: 3rem;">No mistakes logged yet. Take a practice drill or mock test.</div>
+        <div class="u-text-center u-text-muted">No mistakes logged yet. Take a practice drill or mock test.</div>
       </div>
     </section>
 
@@ -1145,7 +1144,7 @@
         <div class="card"><div class="card-body"><h3>Extended 70-Question Mock exam</h3><p>70 MCQs (140 marks) for mixed-chapter endurance.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_70')">Start Mock exam</button></div></div>
         <div class="card"><div class="card-body"><h3>Quick 25-Question Blitz</h3><p>25 MCQs (50 marks) in 45 minutes for speed calibration.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'quick_blitz')">Start Mock exam</button></div></div>
       </div>
-      <div id="mocks-dynamic-section" style="margin-top:var(--ds-space-5)"></div>
+      <div id="mocks-dynamic-section" class="u-mt-3"></div>
     </section>
 
     <!-- =========================================================================
@@ -1161,7 +1160,7 @@
           <button type="button" class="btn btn-secondary" onclick="app.showTab('handbook')">Open Revision Handbook</button>
         </div>
       </div>
-      <div id="progress-pane-body"><div class="skeleton" style="height:140px"></div></div>
+      <div id="progress-pane-body"><div class="skeleton u-m-0"></div></div>
     </section>
 
     <!-- =========================================================================
@@ -1177,7 +1176,7 @@
           <button type="button" class="btn btn-primary" onclick="plFeatures.startTodaySession()">Start Today's Session</button>
         </div>
       </div>
-      <div id="plan-pane-body"><div class="skeleton" style="height:140px"></div></div>
+      <div id="plan-pane-body"><div class="skeleton u-m-0"></div></div>
     </section>
 
     <!-- =========================================================================
@@ -1188,22 +1187,22 @@
         <!-- Bulk Upload Box -->
         <div class="card">
           <h3 class="card-title">Bulk Upload MCQs (CSV / JSON)</h3>
-          <p class="card-desc" style="margin-bottom: 1.25rem;">
+          <p class="card-desc u-mb-4">
             Import multiple MCQs into the SQLite database with automatic validation of fields and answer keys.
           </p>
 
           <div class="file-dropzone" onclick="document.getElementById('bulk-file-input').click()">
             <div class="dropzone-icon">↓</div>
-            <h4 style="font-weight: 600; font-size: 0.95rem;">Select or Drag CSV / JSON File</h4>
-            <p style="font-size: 0.82rem; color: var(--text-muted); margin-top: 0.25rem;">
+            <h4 class="u-fw-600">Select or Drag CSV / JSON File</h4>
+            <p class="u-mt-3 u-text-muted">
               Strict schema format
             </p>
             <input type="file" id="bulk-file-input" style="display: none;" accept=".csv,.json" onchange="app.handleBulkFileUpload(event)">
           </div>
 
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.25rem;">
-            <span style="font-size: 0.82rem; color: var(--text-dim);">Download templates:</span>
-            <div style="display: flex; gap: 0.5rem;">
+          <div class="u-flex-wrap u-mt-3">
+            <span class="u-muted-desc">Download templates:</span>
+            <div class="u-flex-center">
               <a href="/api/template/csv" download class="btn btn-secondary btn-sm">Sample CSV</a>
               <a href="/api/template/json" download class="btn btn-secondary btn-sm">Sample JSON</a>
             </div>
@@ -1215,12 +1214,12 @@
         <!-- Single MCQ Builder Form -->
         <div class="card">
           <h3 class="card-title">Create Single MCQ</h3>
-          <p class="card-desc" style="margin-bottom: 1.25rem;">
+          <p class="card-desc u-mb-4">
             Add a question with section references, options rationale, and exam trap tips.
           </p>
 
           <form id="create-mcq-form" onsubmit="app.handleCreateMCQ(event)">
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+            <div class="u-grid-2-sm">
               <div class="form-group">
                 <label class="form-label">Set</label>
                 <select id="new-mcq-set" class="form-control" onchange="app.updateChapterDropdownForForm()">
@@ -1236,7 +1235,7 @@
               </div>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+            <div class="u-grid-2-sm">
               <div class="form-group">
                 <label class="form-label">Topic</label>
                 <input type="text" id="new-mcq-topic" class="form-control" placeholder="e.g. Quorum for Board Meeting" required>
@@ -1256,7 +1255,7 @@
               <textarea id="new-mcq-question" class="form-control" placeholder="Type question..." required></textarea>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+            <div class="u-grid-2-sm">
               <div class="form-group">
                 <label class="form-label">Option A</label>
                 <input type="text" id="new-mcq-opt-a" class="form-control" required>
@@ -1275,7 +1274,7 @@
               </div>
             </div>
 
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+            <div class="u-grid-2-sm">
               <div class="form-group">
                 <label class="form-label">Correct Option</label>
                 <select id="new-mcq-correct" class="form-control">
@@ -1309,26 +1308,26 @@
       </div>
 
       <!-- Question Bank Directory -->
-      <div class="card" style="margin-top: 2rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 1rem;">
+      <div class="card u-mt-3">
+        <div class="u-flex-wrap u-mb-3">
           <h3 class="card-title">Question Bank Directory</h3>
-          <div style="display: flex; gap: 0.75rem;">
-            <input type="text" id="qb-search-input" class="form-control" placeholder="Search questions..." style="width: 240px;" oninput="app.filterQBTable()">
+          <div class="u-flex-wrap">
+            <input type="text" id="qb-search-input" class="form-control u-m-0" placeholder="Search questions..." oninput="app.filterQBTable()">
             <button class="btn btn-secondary btn-sm" onclick="app.loadQBTable()">Refresh</button>
           </div>
         </div>
 
-        <div style="overflow-x: auto;">
+        <div class="u-m-0">
           <table style="width: 100%; border-collapse: collapse; font-size: 0.88rem;" id="qb-table">
             <thead>
-              <tr style="border-bottom: 1px solid var(--border-subtle); text-align: left; color: var(--text-dim);">
-                <th style="padding: 0.75rem;">ID</th>
-                <th style="padding: 0.75rem;">Set</th>
-                <th style="padding: 0.75rem;">Source</th>
-                <th style="padding: 0.75rem;">Topic</th>
-                <th style="padding: 0.75rem;">Question</th>
-                <th style="padding: 0.75rem;">Ans</th>
-                <th style="padding: 0.75rem;">Action</th>
+              <tr class="u-text-muted">
+                <th class="u-p-3">ID</th>
+                <th class="u-p-3">Set</th>
+                <th class="u-p-3">Source</th>
+                <th class="u-p-3">Topic</th>
+                <th class="u-p-3">Question</th>
+                <th class="u-p-3">Ans</th>
+                <th class="u-p-3">Action</th>
               </tr>
             </thead>
             <tbody id="qb-table-body">
@@ -1339,8 +1338,8 @@
       </div>
 
       <!-- Research Audit Log -->
-      <div class="card" style="margin-top: 2rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 1rem;">
+      <div class="card u-mt-3">
+        <div class="u-flex-wrap u-mb-3">
           <div>
             <h3 class="card-title">Research Records & Ingestion Log</h3>
             <p class="card-desc">Verified sources from ICAI BoS Knowledge Portal, student community recalls, and faculty marathons.</p>
@@ -1348,7 +1347,7 @@
           <button class="btn btn-secondary btn-sm" onclick="app.openResearchModal()">+ Ingest Source / URL</button>
         </div>
 
-        <div style="overflow-x: auto;">
+        <div class="u-m-0">
           <table class="handbook-table">
             <thead>
               <tr>
@@ -1376,18 +1375,18 @@
     <div class="modal-content">
       <h3 class="modal-title">Confirm Submission</h3>
       <div class="modal-body">
-        <p style="margin-bottom: 1rem;">Are you ready to submit your test for scoring? Here is your attempt summary:</p>
-        <div style="background: var(--bg-elevated); padding: 1rem; border-radius: var(--radius-md); font-size: 0.92rem;">
-          <div style="display: flex; justify-content: space-between; margin-bottom: 0.4rem;">
+        <p class="u-mb-4">Are you ready to submit your test for scoring? Here is your attempt summary:</p>
+        <div class="u-m-0">
+          <div class="u-flex-wrap u-mb-3">
             <span>Total Questions:</span> <strong id="modal-total-count">50</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 0.4rem; color: var(--success);">
+          <div class="u-flex-wrap u-mb-3">
             <span>Answered:</span> <strong id="modal-answered-count">0</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; margin-bottom: 0.4rem; color: var(--danger);">
+          <div class="u-flex-wrap u-mb-3">
             <span>Not Answered:</span> <strong id="modal-unanswered-count">50</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; color: var(--text-muted);">
+          <div class="u-flex-wrap u-text-muted">
             <span>Marked for Review:</span> <strong id="modal-review-count">0</strong>
           </div>
         </div>
@@ -1401,11 +1400,11 @@
 
   <!-- Research Source Ingestion Modal -->
   <div class="modal-overlay" id="research-ingest-modal">
-    <div class="modal-content" style="max-width: 560px;">
+    <div class="modal-content u-m-0">
       <h3 class="modal-title">Log Research Record</h3>
       <div class="modal-body">
         <form id="research-ingest-form" onsubmit="app.handleResearchIngest(event)">
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+          <div class="u-grid-2-sm">
             <div class="form-group">
               <label class="form-label">Set</label>
               <select id="res-ingest-set" class="form-control">
@@ -1443,7 +1442,7 @@
             <label class="form-label">Extracted Topics</label>
             <input type="text" id="res-ingest-topics" class="form-control" placeholder="e.g. Sec 186(2) loans, Independent Director cooling">
           </div>
-          <div class="modal-actions" style="margin-top: 1.25rem;">
+          <div class="modal-actions u-mt-5">
             <button type="button" class="btn btn-secondary" onclick="app.closeResearchModal()">Cancel</button>
             <button type="submit" class="btn btn-primary">Save Record</button>
           </div>
@@ -1454,36 +1453,36 @@
 
   <!-- Practice Drill Completion Summary Modal -->
   <div class="modal-overlay" id="practice-complete-modal">
-    <div class="modal-content" style="max-width: 520px;">
-      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.75rem;">
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap u-mb-3">
         <span class="badge primary">Practice Completed</span>
-        <span style="font-size: 0.82rem; color: var(--text-dim);" id="practice-complete-time">Time: 4m 12s</span>
+        <span class="u-muted-desc" id="practice-complete-time">Time: 4m 12s</span>
       </div>
-      <h3 class="modal-title" id="practice-complete-title" style="margin-bottom: 0.25rem;">Drill Performance Summary</h3>
-      <p style="font-size: 0.88rem; color: var(--text-muted); margin-bottom: 1.25rem;" id="practice-complete-subtitle">
+      <h3 class="modal-title u-mb-3" id="practice-complete-title">Drill Performance Summary</h3>
+      <p id="practice-complete-subtitle" class="u-mb-3 u-text-muted">
         Performance evaluation across all tested questions in this drill.
       </p>
 
-      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; margin-bottom: 1.25rem;">
-        <div style="background: var(--bg-elevated); padding: 0.85rem; border-radius: var(--radius-md); text-align: center; border: 1px solid var(--border-subtle);">
-          <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); margin-bottom: 0.25rem;">Score</div>
-          <div style="font-size: 1.25rem; font-weight: 700; color: var(--text-main);" id="practice-complete-score">0 / 20</div>
+      <div class="u-grid-auto u-mb-3">
+        <div class="u-stat-box">
+          <div class="u-kicker-xs">Score</div>
+          <div id="practice-complete-score" class="u-fw-600">0 / 20</div>
         </div>
-        <div style="background: var(--bg-elevated); padding: 0.85rem; border-radius: var(--radius-md); text-align: center; border: 1px solid var(--border-subtle);">
-          <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); margin-bottom: 0.25rem;">Accuracy</div>
-          <div style="font-size: 1.25rem; font-weight: 700; color: var(--accent-gold);" id="practice-complete-pct">0%</div>
+        <div class="u-stat-box">
+          <div class="u-kicker-xs">Accuracy</div>
+          <div id="practice-complete-pct" class="u-fw-600">0%</div>
         </div>
-        <div style="background: var(--bg-elevated); padding: 0.85rem; border-radius: var(--radius-md); text-align: center; border: 1px solid var(--border-subtle);">
-          <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-dim); margin-bottom: 0.25rem;">Correct / Total</div>
-          <div style="font-size: 1.25rem; font-weight: 700; color: var(--success);" id="practice-complete-ratio">0 / 10</div>
+        <div class="u-stat-box">
+          <div class="u-kicker-xs">Correct / Total</div>
+          <div id="practice-complete-ratio" class="u-fw-600">0 / 10</div>
         </div>
       </div>
 
-      <div id="practice-complete-notes" style="background: var(--bg-surface); padding: 0.85rem 1rem; border-radius: var(--radius-md); border-left: 3px solid var(--accent-gold); font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1.5rem; line-height: 1.5;">
+      <div id="practice-complete-notes" class="u-mb-3 u-text-muted">
         Incorrect questions have been automatically catalogued in <strong>My Mistakes Book</strong> for spaced revision.
       </div>
 
-      <div class="modal-actions" style="display: flex; gap: 0.75rem; justify-content: flex-end; flex-wrap: wrap;">
+      <div class="modal-actions u-flex-wrap">
         <button class="btn btn-secondary" onclick="app.closePracticeCompleteModal(); app.showTab('mistakes');">
           Open Mistakes Book
         </button>
@@ -1499,84 +1498,84 @@
 
   <!-- Account, Google Sign-In & Guest Login Modal -->
   <div class="modal-overlay" id="workspace-modal">
-    <div class="modal-content" style="max-width: 520px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.75rem;">
-        <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <span style="font-size: 1.25rem;">👤</span>
-          <h3 class="modal-title" style="margin: 0; font-size: 1.15rem;">Account, Login &amp; Multi-Device Sync</h3>
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap u-mb-3">
+        <div class="u-flex-center">
+          <span class="u-m-0">👤</span>
+          <h3 class="modal-title u-m-0">Account, Login &amp; Multi-Device Sync</h3>
         </div>
-        <button class="btn-icon" onclick="app.closeWorkspaceModal()" title="Close" style="font-size: 1.25rem; line-height: 1;">&times;</button>
+        <button class="btn-icon u-m-0" onclick="app.closeWorkspaceModal()" title="Close">&times;</button>
       </div>
 
-      <div class="modal-body" style="margin-bottom: 1rem;">
+      <div class="modal-body u-mb-4">
         <!-- Active Profile Summary -->
         <div class="account-status-card" id="account-status-card">
-          <div style="display: flex; align-items: center; gap: 0.75rem; min-width: 0;">
+          <div class="u-flex-wrap">
             <img id="modal-user-avatar" class="account-avatar" src="" alt="" style="display: none;">
             <div id="modal-user-fallback-avatar" class="account-avatar-placeholder">G</div>
-            <div style="min-width: 0;">
-              <div style="font-weight: 700; font-size: 0.95rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="modal-user-name">Guest Student</div>
-              <div style="font-size: 0.78rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="modal-user-email">ID: guest...</div>
+            <div class="u-m-0">
+              <div id="modal-user-name" class="u-fw-600">Guest Student</div>
+              <div id="modal-user-email" class="u-text-muted">ID: guest...</div>
             </div>
           </div>
-          <span class="badge primary" id="modal-auth-badge" style="font-size: 0.7rem; flex-shrink: 0;">Guest</span>
+          <span class="badge primary u-m-0" id="modal-auth-badge">Guest</span>
         </div>
 
         <!-- Active Unique ID / Handle Copy Box -->
-        <div style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.75rem 0.95rem; margin-bottom: 0.9rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
-            <span style="font-size: 0.72rem; text-transform: uppercase; color: var(--text-dim); letter-spacing: 0.05em; font-weight: 600;" id="active-handle-label">Your Unique Guest ID</span>
-            <button type="button" class="btn btn-secondary btn-sm" style="padding: 0.15rem 0.5rem; font-size: 0.72rem;" onclick="app.copyWorkspaceId()">Copy</button>
+        <div class="u-mb-3">
+          <div class="u-flex-wrap u-mb-3">
+            <span id="active-handle-label" class="u-fw-600 u-text-muted">Your Unique Guest ID</span>
+            <button type="button" class="btn btn-secondary btn-sm u-m-0" onclick="app.copyWorkspaceId()">Copy</button>
           </div>
-          <div style="font-family: monospace; font-size: 0.88rem; font-weight: 700; color: var(--primary); word-break: break-all; background: var(--bg-elevated); padding: 0.45rem 0.65rem; border-radius: 4px;" id="workspace-id-full">
+          <div id="workspace-id-full" class="u-fw-600">
             guest...
           </div>
         </div>
 
         <!-- Unique @Username Editor (For Google Users — Discord / LinkedIn Style) -->
         <div id="username-customize-section" style="display: none; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.85rem 1rem; margin-bottom: 0.9rem;">
-          <label for="custom-username-input" style="font-size: 0.78rem; font-weight: 700; color: var(--text-main); display: block; margin-bottom: 0.25rem;">
+          <label for="custom-username-input" class="u-fw-600 u-mb-3">
             Unique @Username (Discord / LinkedIn Handle)
           </label>
-          <p style="font-size: 0.74rem; color: var(--text-muted); margin-bottom: 0.5rem; line-height: 1.4;">
+          <p class="u-mb-3 u-text-muted">
             Use your unique handle to log in or reference your profile across devices (3–24 chars: a-z, 0-9, _ or .).
           </p>
           <div class="sync-input-row">
-            <input type="text" id="custom-username-input" class="form-input" placeholder="e.g. future_ca" style="font-family: monospace; font-size: 0.82rem; padding: 0.4rem 0.6rem;">
+            <input type="text" id="custom-username-input" class="form-input u-m-0" placeholder="e.g. future_ca">
             <button type="button" class="btn btn-primary btn-sm" onclick="app.updateCustomUsername()">Save @Handle</button>
           </div>
         </div>
 
         <!-- Set / Update Password Section (Secures Guest ID & Enables Cross-Device Login) -->
-        <div id="set-password-section" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.85rem 1rem; margin-bottom: 0.9rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.25rem;">
-            <span style="font-size: 0.82rem; font-weight: 700; color: var(--text-main);" id="password-section-title">Set a Password to Save &amp; Protect Progress</span>
-            <span class="badge warning" id="password-status-badge" style="font-size: 0.68rem;">Not Set</span>
+        <div id="set-password-section" class="u-surface-row">
+          <div class="u-flex-wrap u-mb-3">
+            <span id="password-section-title" class="u-fw-600">Set a Password to Save &amp; Protect Progress</span>
+            <span class="badge warning u-m-0" id="password-status-badge">Not Set</span>
           </div>
-          <p style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 0.6rem; line-height: 1.4;" id="password-section-desc">
+          <p id="password-section-desc" class="u-mb-3 u-text-muted">
             Set a password for your unique ID so only you can restore your progress on another phone or computer.
           </p>
-          <div class="sync-input-row" style="margin-bottom: 0.4rem;">
-            <input type="password" id="account-password-input" class="form-input" placeholder="New password (min 8 chars)" style="font-size: 0.82rem; padding: 0.4rem 0.6rem;">
+          <div class="sync-input-row u-mb-3">
+            <input type="password" id="account-password-input" class="form-input u-m-0" placeholder="New password (min 8 chars)">
             <button type="button" class="btn btn-primary btn-sm" onclick="app.saveAccountPassword()">Save Password</button>
           </div>
         </div>
 
         <!-- Google Sign-In Section (Shown when in Guest Mode) -->
-        <div id="google-signin-section" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.85rem 1rem; margin-bottom: 0.9rem;">
-          <div style="font-size: 0.84rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.25rem;">
+        <div id="google-signin-section" class="u-surface-row">
+          <div class="u-fw-600 u-mb-3">
             Sign in with Google
           </div>
-          <p style="font-size: 0.76rem; color: var(--text-muted); margin-bottom: 0.6rem; line-height: 1.4;">
+          <p class="u-mb-3 u-text-muted">
             Link a Google account to automatically receive a unique <code>@username</code> and sync across all devices.
           </p>
 
-          <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.76rem; color: var(--text-main); margin-bottom: 0.65rem; cursor: pointer;">
+          <label class="u-flex-wrap u-mb-3">
             <input type="checkbox" id="merge-guest-checkbox" checked>
             <span>Merge my current guest progress into my Google account</span>
           </label>
 
-          <div id="google-btn-container" style="display: flex; justify-content: center; min-height: 40px;"></div>
+          <div id="google-btn-container" class="u-flex-wrap"></div>
           <div id="google-not-configured-box" style="display: none;">
             <button type="button" class="google-fallback-btn" onclick="app.showGoogleSetupInfo()">
               <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
@@ -1590,38 +1589,38 @@
 
         <!-- Google Signed-In Actions (Shown when signed in with Google) -->
         <div id="google-signedin-actions" style="display: none; margin-bottom: 0.9rem;">
-          <button type="button" class="btn btn-secondary btn-sm" style="width: 100%; justify-content: center;" onclick="app.signOutToGuest()">
+          <button type="button" class="btn btn-secondary btn-sm u-btn-full" onclick="app.signOutToGuest()">
             Sign Out (Switch to Guest Mode)
           </button>
         </div>
 
         <!-- Login with Existing Guest ID / @Username + Password, OR Create New Guest -->
-        <div id="guest-sync-restore-box" style="background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 0.85rem 1rem; margin-bottom: 0.9rem;">
-          <div style="font-size: 0.82rem; font-weight: 700; color: var(--text-main); margin-bottom: 0.35rem;">
+        <div id="guest-sync-restore-box" class="u-surface-row">
+          <div class="u-fw-600 u-mb-3">
             Log In from Another Device (Guest ID or @Username)
           </div>
-          <div style="display: flex; flex-direction: column; gap: 0.45rem; margin-bottom: 0.65rem;">
-            <input type="text" id="guest-sync-input" class="form-input" placeholder="Guest ID (e.g. guest48291) or @username" style="font-family: monospace; font-size: 0.82rem; padding: 0.42rem 0.6rem;">
+          <div class="u-flex-wrap u-mb-3">
+            <input type="text" id="guest-sync-input" class="form-input u-m-0" placeholder="Guest ID (e.g. guest48291) or @username">
             <div class="sync-input-row">
-              <input type="password" id="login-password-input" class="form-input" placeholder="Password (if set)" style="font-size: 0.82rem; padding: 0.42rem 0.6rem;">
+              <input type="password" id="login-password-input" class="form-input u-m-0" placeholder="Password (if set)">
               <button type="button" class="btn btn-primary btn-sm" onclick="app.loginWithCredentials()">Log In</button>
             </div>
           </div>
 
-          <div style="border-top: 1px dashed var(--border-subtle); padding-top: 0.65rem;">
-            <div style="font-size: 0.76rem; font-weight: 600; color: var(--text-muted); margin-bottom: 0.4rem;">
+          <div class="u-m-0">
+            <div class="u-fw-600 u-mb-3 u-text-muted">
               Or Create a Brand New Guest Account (<code>guest#####</code>)
             </div>
             <div class="sync-input-row">
-              <input type="password" id="new-guest-password-input" class="form-input" placeholder="Set password (optional)" style="font-size: 0.8rem; padding: 0.4rem 0.6rem;">
+              <input type="password" id="new-guest-password-input" class="form-input u-m-0" placeholder="Set password (optional)">
               <button type="button" class="btn btn-secondary btn-sm" onclick="app.startNewGuestSession()">New Guest ID</button>
             </div>
           </div>
         </div>
 
-        <div style="border-top: 1px solid var(--border-subtle); padding-top: 0.85rem;">
-          <h4 style="font-size: 0.85rem; font-weight: 600; margin-bottom: 0.3rem; color: var(--text-main);">Reset Current Progress</h4>
-          <p style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.65rem; line-height: 1.4;">
+        <div class="u-m-0">
+          <h4 class="u-fw-600 u-mb-3">Reset Current Progress</h4>
+          <p class="u-mb-3 u-text-muted">
             Clear mock attempts, Mistakes Book, bookmarks, and flashcards for this account only.
           </p>
           <button class="btn btn-secondary" style="border-color: rgba(220, 53, 69, 0.4); color: #dc3545; width: 100%; font-size: 0.82rem; justify-content: center;" onclick="app.resetUserWorkspace()">
@@ -1645,7 +1644,7 @@
       <div>
         <strong data-brand-name>PrepLedger</strong> · <span data-brand-descriptor>CA Final SPOM practice and mocks</span> · <span class="version-tag">v2.0</span>
       </div>
-      <div style="display: flex; gap: 1rem; flex-wrap: wrap;">
+      <div class="u-flex-wrap">
         <a href="/privacy" onclick="app.openLegalModal('privacy'); return false;">Privacy Policy</a>
         <a href="/terms" onclick="app.openLegalModal('terms'); return false;">Terms of Use</a>
         <a href="/disclaimer" onclick="app.openLegalModal('disclaimer'); return false;">Disclaimer</a>
@@ -1659,10 +1658,10 @@
 
   <!-- Dedicated Auth Screen Modal (/login, /signup, /choose-id, /recover) -->
   <div class="modal-overlay" id="auth-screen-modal" role="dialog" aria-modal="true" aria-labelledby="auth-modal-title" onclick="if(event.target===this && document.getElementById('auth-pane-choose-id')?.style.display==='none') app.closeAuthScreen()">
-    <div class="modal-content" style="max-width: 420px;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.9rem;">
-        <h3 class="modal-title" id="auth-modal-title" style="margin: 0; font-size: 1.2rem;">Sign in</h3>
-        <button type="button" class="btn-icon" id="auth-modal-close-btn" onclick="app.closeAuthScreen()" aria-label="Close" style="font-size: 1.25rem; min-width: 44px; min-height: 44px;">&times;</button>
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap u-mb-3">
+        <h3 class="modal-title u-m-0" id="auth-modal-title">Sign in</h3>
+        <button type="button" class="btn-icon u-tap-44" id="auth-modal-close-btn" onclick="app.closeAuthScreen()" aria-label="Close">&times;</button>
       </div>
 
       <!-- Auth Tabs (Login / Sign up) -->
@@ -1674,8 +1673,8 @@
 
       <!-- Pane 1: Login -->
       <div id="auth-pane-login">
-        <div id="auth-google-box" style="margin-bottom: 0.85rem;">
-          <div id="auth-google-btn" style="display: flex; justify-content: center; min-height: 42px;"></div>
+        <div id="auth-google-box" class="u-mb-3">
+          <div id="auth-google-btn" class="u-flex-wrap"></div>
           <div id="auth-google-fallback" style="display: none;">
             <button type="button" class="google-fallback-btn" onclick="app.showGoogleSetupInfo()">
               <span>Continue with Google</span>
@@ -1696,12 +1695,12 @@
             </div>
             <small id="login-caps-warn" class="caps-warn" style="display: none;">Caps Lock is ON</small>
           </div>
-          <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.82rem; margin-bottom: 0.9rem; cursor: pointer; color: var(--text-muted);">
+          <label class="u-flex-wrap u-mb-3 u-text-muted">
             <input type="checkbox" id="auth-login-remember" checked>
             <span>Keep me signed in (30 days)</span>
           </label>
           <p id="auth-login-error" class="form-error-msg" style="display: none;" role="alert"></p>
-          <button type="submit" id="auth-login-submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Log in</button>
+          <button type="submit" id="auth-login-submit" class="btn btn-primary u-btn-full">Log in</button>
         </form>
       </div>
 
@@ -1710,7 +1709,7 @@
         <div id="signup-form-step">
           <form onsubmit="app.submitGuestSignup(event)">
             <!-- Honeypot field -->
-            <input type="text" id="signup-hp" tabindex="-1" autocomplete="off" style="position: absolute; left: -9999px; opacity: 0;">
+            <input type="text" id="signup-hp" tabindex="-1" autocomplete="off" class="u-m-0">
             <div class="form-group">
               <label for="signup-name">Full name</label>
               <input type="text" id="signup-name" class="form-control" autocomplete="name" maxlength="50" minlength="2" placeholder="e.g. Aarav Sharma" oninput="const e=document.getElementById('auth-signup-error');if(e)e.style.display='none';" required>
@@ -1718,7 +1717,7 @@
             <div class="form-group">
               <label for="signup-guest-id">Guest ID</label>
               <div class="sync-input-row">
-                <input type="text" id="signup-guest-id" class="form-control" readonly style="font-family: monospace; font-weight: 700;">
+                <input type="text" id="signup-guest-id" class="form-control u-fw-600" readonly>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="app.regenerateSignupGuestId()" title="Generate another ID">Shuffle</button>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="app.copyTextValue(document.getElementById('signup-guest-id').value)">Copy</button>
               </div>
@@ -1730,42 +1729,42 @@
                 <button type="button" class="pw-toggle-btn" onclick="app.togglePwVisibility('signup-pw', this)">Show</button>
               </div>
               <div class="pw-strength-bar"><div id="signup-strength-fill"></div></div>
-              <small id="signup-strength-text" style="font-size: 0.74rem; color: var(--text-muted);"></small>
+              <small id="signup-strength-text" class="u-text-muted"></small>
               <small id="signup-caps-warn" class="caps-warn" style="display: none;">Caps Lock is ON</small>
             </div>
             <p id="auth-signup-error" class="form-error-msg" style="display: none;" role="alert"></p>
-            <button type="submit" id="auth-signup-submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Create Account</button>
+            <button type="submit" id="auth-signup-submit" class="btn btn-primary u-btn-full">Create Account</button>
           </form>
         </div>
 
         <!-- Step 2: Recovery Codes Shown Once -->
         <div id="signup-recovery-step" style="display: none;">
-          <h4 style="margin: 0 0 0.35rem 0;">Save your recovery codes</h4>
-          <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">Shown <strong>once</strong>. Save them to reset a forgotten password.</p>
+          <h4 class="u-m-0">Save your recovery codes</h4>
+          <p class="u-muted-desc">Shown <strong>once</strong>. Save them to reset a forgotten password.</p>
           <div id="recovery-codes-grid" class="recovery-codes-grid"></div>
-          <div style="display: flex; gap: 0.5rem; margin: 0.75rem 0;">
-            <button type="button" class="btn btn-secondary btn-sm" style="flex: 1; justify-content: center;" onclick="app.downloadRecoveryCodes()">Download .txt</button>
-            <button type="button" class="btn btn-secondary btn-sm" style="flex: 1; justify-content: center;" onclick="window.print()">Print</button>
+          <div class="u-flex-wrap">
+            <button type="button" class="btn btn-secondary btn-sm u-m-0" onclick="app.downloadRecoveryCodes()">Download .txt</button>
+            <button type="button" class="btn btn-secondary btn-sm u-m-0" onclick="window.print()">Print</button>
           </div>
-          <label style="display: flex; align-items: center; gap: 0.5rem; font-size: 0.82rem; margin-bottom: 0.85rem; cursor: pointer;">
+          <label class="u-flex-wrap u-mb-3">
             <input type="checkbox" id="recovery-ack-check" onchange="document.getElementById('recovery-continue-btn').disabled = !this.checked">
             <span>I saved my recovery codes</span>
           </label>
-          <button type="button" id="recovery-continue-btn" class="btn btn-primary" style="width: 100%; justify-content: center;" disabled onclick="app.finishGuestSignupFlow()">Continue</button>
+          <button type="button" id="recovery-continue-btn" class="btn btn-primary u-btn-full" disabled onclick="app.finishGuestSignupFlow()">Continue</button>
         </div>
       </div>
 
       <!-- Pane 3: Mandatory Choose Your Handle (First-time Google user) -->
       <div id="auth-pane-choose-id" style="display: none;">
-        <h4 style="margin: 0 0 0.35rem 0;">Choose your @handle</h4>
-        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">Letters, numbers, <code>.</code>, <code>_</code> or <code>-</code> (3–24 chars).</p>
+        <h4 class="u-m-0">Choose your @handle</h4>
+        <p class="u-muted-desc">Letters, numbers, <code>.</code>, <code>_</code> or <code>-</code> (3–24 chars).</p>
         <div class="form-group">
           <label for="choose-id-input">Handle</label>
           <input type="text" id="choose-id-input" class="form-control" placeholder="e.g. candidate_01" oninput="app.debouncedHandleCheck(this.value)">
-          <div id="choose-id-status" aria-live="polite" style="font-size: 0.78rem; margin-top: 0.35rem;"></div>
-          <div id="choose-id-suggestions" style="display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.4rem;"></div>
+          <div id="choose-id-status" aria-live="polite" class="u-mt-3"></div>
+          <div id="choose-id-suggestions" class="u-flex-wrap u-mt-3"></div>
         </div>
-        <button type="button" id="choose-id-submit" class="btn btn-primary" style="width: 100%; justify-content: center;" onclick="app.submitChooseId()">Continue</button>
+        <button type="button" id="choose-id-submit" class="btn btn-primary u-btn-full" onclick="app.submitChooseId()">Continue</button>
       </div>
 
       <!-- Pane 4: Password Recovery -->
@@ -1777,14 +1776,14 @@
           </div>
           <div class="form-group">
             <label for="recover-code">Recovery code</label>
-            <input type="text" id="recover-code" class="form-control" style="font-family: monospace;" placeholder="A1B2-C3D4" required>
+            <input type="text" id="recover-code" class="form-control u-m-0" placeholder="A1B2-C3D4" required>
           </div>
           <div class="form-group">
             <label for="recover-new-pw">New password (min 8 chars)</label>
             <input type="password" id="recover-new-pw" class="form-control" minlength="8" autocomplete="new-password" required>
           </div>
           <p id="auth-recover-msg" class="form-error-msg" style="display: none;"></p>
-          <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">Reset Password</button>
+          <button type="submit" class="btn btn-primary u-btn-full">Reset Password</button>
         </form>
       </div>
     </div>
@@ -1792,21 +1791,21 @@
 
   <!-- Legal & Policy Modal (Privacy, Terms, Disclaimer, Contact) -->
   <div class="modal-overlay" id="legal-modal" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title" onclick="if(event.target===this)app.closeLegalModal()">
-    <div class="modal-content" style="max-width: 680px; max-height: 86vh; overflow-y: auto;">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; border-bottom: 1px solid var(--border-subtle); padding-bottom: 0.65rem; gap: 0.75rem;">
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap u-mb-3">
         <div>
-          <h3 class="modal-title" id="legal-modal-title" style="margin: 0;">Privacy Policy</h3>
-          <span style="font-size: 0.75rem; color: var(--text-muted);">Effective: December 2026</span>
+          <h3 class="modal-title u-m-0" id="legal-modal-title">Privacy Policy</h3>
+          <span class="u-text-muted">Effective: December 2026</span>
         </div>
-        <button type="button" class="btn-icon" onclick="app.closeLegalModal()" aria-label="Close" style="font-size: 1.25rem; min-width: 44px; min-height: 44px;">&times;</button>
+        <button type="button" class="btn-icon u-tap-44" onclick="app.closeLegalModal()" aria-label="Close">&times;</button>
       </div>
-      <div class="ui-tabs" id="legal-modal-tabs" style="margin-bottom: 1rem;">
+      <div class="ui-tabs u-mb-4" id="legal-modal-tabs">
         <button type="button" class="ui-tab active" data-legal="privacy" onclick="app.openLegalModal('privacy')">Privacy Policy</button>
         <button type="button" class="ui-tab" data-legal="terms" onclick="app.openLegalModal('terms')">Terms of Use</button>
         <button type="button" class="ui-tab" data-legal="disclaimer" onclick="app.openLegalModal('disclaimer')">Disclaimer</button>
         <button type="button" class="ui-tab" data-legal="contact" onclick="app.openLegalModal('contact')">Contact</button>
       </div>
-      <div id="legal-modal-body" style="font-size: 0.9rem; line-height: 1.7; color: var(--text-main);"></div>
+      <div id="legal-modal-body" class="u-m-0"></div>
     </div>
   </div>
 
@@ -1817,9 +1816,9 @@
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
-    <div class="modal-content" style="max-width:680px;max-height:90dvh;overflow-y:auto">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <h3 style="margin:0">Account &amp; Study Settings</h3>
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap u-mb-3">
+        <h3 class="u-m-0">Account &amp; Study Settings</h3>
         <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()" aria-label="Close">&times;</button>
       </div>
       <div class="ui-tabs" id="pl-settings-tabs">
@@ -1830,24 +1829,24 @@
         <button type="button" class="ui-tab" data-tab="prefs" onclick="plFeatures.switchSettingsTab('prefs')">Preferences</button>
         <button type="button" class="ui-tab" data-tab="data" onclick="plFeatures.switchSettingsTab('data')">Data</button>
       </div>
-      <div class="pl-settings-pane" data-pane="profile" style="padding-top:14px">
+      <div class="pl-settings-pane u-m-0" data-pane="profile">
         <p>Handle: <strong id="set-prof-handle">@guest</strong> <span class="ui-badge" id="set-prof-type">Guest</span></p>
         <div class="ui-field"><label for="set-display-name">Display Name</label><input id="set-display-name" type="text"></div>
         <button type="button" class="ui-btn ui-btn--secondary" onclick="app.openWorkspaceModal()">Edit Handle / Workspace</button>
       </div>
-      <div class="pl-settings-pane" data-pane="account" style="display:none;padding-top:14px">
+      <div class="pl-settings-pane u-settings-pane" data-pane="account">
         <p>Link Google or manage your login method.</p>
         <button type="button" class="ui-btn ui-btn--primary" onclick="plOverlayMgr.closeTop(); app.openWorkspaceModal()">Open Account Linker</button>
         <button type="button" class="ui-btn ui-btn--ghost" onclick="app.signOutToGuest()">Log out</button>
       </div>
-      <div class="pl-settings-pane" data-pane="security" style="display:none;padding-top:14px">
+      <div class="pl-settings-pane u-settings-pane" data-pane="security">
         <p>Regenerate your 8 one-time recovery codes or update your password.</p>
         <button type="button" class="ui-btn ui-btn--secondary" onclick="app.openWorkspaceModal()">Manage Password</button>
       </div>
-      <div class="pl-settings-pane" data-pane="sessions" style="display:none;padding-top:14px">
+      <div class="pl-settings-pane u-settings-pane" data-pane="sessions">
         <div id="set-sessions-list">Loading sessions...</div>
       </div>
-      <div class="pl-settings-pane" data-pane="prefs" style="display:none;padding-top:14px">
+      <div class="pl-settings-pane u-settings-pane" data-pane="prefs">
         <form onsubmit="plFeatures.savePreferencesForm(event)">
           <div class="ui-field"><label for="pref-set">Default Subject</label><select id="pref-set"><option value="1">Corporate &amp; Economic Laws (SPOM Set A)</option><option value="2">Strategic Cost &amp; Performance Management (SPOM Set B)</option></select></div>
           <div class="ui-field"><label for="pref-attempt">Target Attempt</label><select id="pref-attempt"><option value="May 2027">May 2027</option><option value="Nov 2027">Nov 2027</option><option value="May 2028">May 2028</option></select></div>
@@ -1861,10 +1860,10 @@
           <button type="submit" class="ui-btn ui-btn--primary" style="width:100%;margin-top:12px">Save Preferences</button>
         </form>
       </div>
-      <div class="pl-settings-pane" data-pane="data" style="display:none;padding-top:14px">
+      <div class="pl-settings-pane u-settings-pane" data-pane="data">
         <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.exportUserJson()">Export All My Data (JSON)</button>
-        <hr style="margin:16px 0;border-color:var(--ds-border)">
-        <h4 style="color:var(--ds-danger);margin:0 0 8px">Delete Account Permanently</h4>
+        <hr class="u-m-0">
+        <h4 class="u-m-0">Delete Account Permanently</h4>
         <div class="ui-field"><label for="set-delete-confirm">Type your @handle to confirm</label><input id="set-delete-confirm" type="text" placeholder="your_handle"></div>
         <button type="button" class="ui-btn ui-btn--danger" onclick="plFeatures.confirmDeleteAccount()">Delete My Account</button>
       </div>
@@ -1873,12 +1872,12 @@
 
   <!-- First-Run 3-Step Onboarding Wizard -->
   <div class="modal-overlay" id="pl-onboarding-modal" role="dialog" aria-modal="true" aria-label="Study Setup">
-    <div class="modal-content" style="max-width:520px">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <h3 style="margin:0">Set up your CA Final Desk</h3>
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap u-mb-3">
+        <h3 class="u-m-0">Set up your CA Final Desk</h3>
         <span id="onb-step-badge" class="badge badge-info">Step 1 of 3</span>
       </div>
-      <p style="font-size:13px;color:var(--ds-text-muted);margin-top:0">Choose your attempt, subjects, and daily study goal. You can skip or change these anytime.</p>
+      <p class="u-mt-3">Choose your attempt, subjects, and daily study goal. You can skip or change these anytime.</p>
 
       <div id="onb-step-1" class="onb-step">
         <div class="ui-field"><label for="onb-exam-code">Target Exam</label><select id="onb-exam-code"><option value="CA_FINAL">CA Final</option></select></div>
@@ -1889,7 +1888,7 @@
       <div id="onb-step-2" class="onb-step" style="display:none">
         <div class="ui-field">
           <label>Select Your Subjects</label>
-          <div id="onb-subjects-list" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;padding:2px"></div>
+          <div id="onb-subjects-list" class="u-flex-wrap"></div>
         </div>
       </div>
 
@@ -1899,10 +1898,10 @@
         <div class="ui-field"><label for="onb-theme">Theme</label><select id="onb-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
       </div>
 
-      <div style="display:flex;gap:8px;margin-top:16px">
-        <button type="button" class="ui-btn ui-btn--ghost" style="flex:1" onclick="plFeatures.finishOnboarding(true)">Skip</button>
+      <div class="u-flex-wrap u-mt-3">
+        <button type="button" class="ui-btn ui-btn--ghost u-m-0" onclick="plFeatures.finishOnboarding(true)">Skip</button>
         <button type="button" id="onb-back-btn" class="ui-btn ui-btn--secondary" style="display:none;flex:1" onclick="plFeatures.onboardingStep(-1)">Back</button>
-        <button type="button" id="onb-next-btn" class="ui-btn ui-btn--primary" style="flex:2" onclick="plFeatures.onboardingStep(1)">Next</button>
+        <button type="button" id="onb-next-btn" class="ui-btn ui-btn--primary u-m-0" onclick="plFeatures.onboardingStep(1)">Next</button>
         <button type="button" id="onb-save-btn" class="ui-btn ui-btn--primary" style="display:none;flex:2" onclick="plFeatures.finishOnboarding(false)">Save &amp; Start</button>
       </div>
     </div>
@@ -1910,27 +1909,27 @@
 
   <!-- Report a Question Modal -->
   <div class="modal-overlay" id="pl-report-modal" role="dialog" aria-modal="true" aria-label="Report Question">
-    <div class="modal-content" style="max-width:440px">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <h3 style="margin:0">Report a Problem</h3>
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap">
+        <h3 class="u-m-0">Report a Problem</h3>
         <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()">&times;</button>
       </div>
-      <form onsubmit="plFeatures.submitQuestionReport(event)" style="margin-top:12px">
+      <form onsubmit="plFeatures.submitQuestionReport(event)" class="u-mt-3">
         <div class="ui-field"><label for="rep-reason">Issue</label><select id="rep-reason"><option value="wrong_key">Wrong answer key</option><option value="outdated_law">Outdated law / amendment</option><option value="typo">Typo / formatting</option><option value="duplicate">Duplicate question</option></select></div>
         <div class="ui-field"><label for="rep-details">Details (optional)</label><textarea id="rep-details" rows="3" placeholder="What should be fixed?"></textarea></div>
-        <button type="submit" class="ui-btn ui-btn--primary" style="width:100%">Submit Report</button>
+        <button type="submit" class="ui-btn ui-btn--primary u-btn-full">Submit Report</button>
       </form>
     </div>
   </div>
 
   <!-- Keyboard Shortcuts Cheat Sheet -->
   <div class="modal-overlay" id="pl-shortcuts-modal" role="dialog" aria-modal="true" aria-label="Keyboard Shortcuts">
-    <div class="modal-content" style="max-width:420px">
-      <div style="display:flex;justify-content:space-between;align-items:center">
-        <h3 style="margin:0">Keyboard Shortcuts</h3>
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap">
+        <h3 class="u-m-0">Keyboard Shortcuts</h3>
         <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()">&times;</button>
       </div>
-      <ul style="line-height:1.9;padding-left:18px;font-size:14px">
+      <ul class="u-m-0">
         <li><code>A / B / C / D</code> or <code>1-4</code>: Select option</li>
         <li><code>Enter</code>: Next / Save &amp; Next</li>
         <li><code>ArrowLeft</code>: Previous question</li>
@@ -1942,9 +1941,9 @@
 
   <!-- About, Methodology & Sources Modal -->
   <div class="modal-overlay" id="pl-about-modal" role="dialog" aria-modal="true" aria-label="About and Methodology">
-    <div class="modal-content" style="max-width:600px;max-height:88dvh;overflow-y:auto">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <h3 style="margin:0">About, Methodology &amp; Sources</h3>
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap u-mb-3">
+        <h3 class="u-m-0">About, Methodology &amp; Sources</h3>
         <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()" aria-label="Close">&times;</button>
       </div>
       <p><strong>PrepLedger</strong> is an independent study tool for CA Final SPOM (Set A &amp; Set B) and is not affiliated with ICAI.</p>
@@ -1955,9 +1954,9 @@
 
   <!-- Admin Panel Modal -->
   <div class="modal-overlay" id="pl-admin-modal" role="dialog" aria-modal="true" aria-label="Admin Console">
-    <div class="modal-content" style="max-width:780px;max-height:90dvh;overflow-y:auto">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <h3 style="margin:0">Admin Console</h3>
+    <div class="modal-content u-m-0">
+      <div class="u-flex-wrap u-mb-3">
+        <h3 class="u-m-0">Admin Console</h3>
         <button type="button" class="ui-btn ui-btn--ghost" onclick="plOverlayMgr.closeTop()">&times;</button>
       </div>
       <div id="pl-admin-panel-body"></div>
@@ -1985,7 +1984,7 @@
       <span class="bottom-nav-label">Mocks</span>
     </button>
     <button type="button" class="bottom-nav-item" id="bottom-nav-mistakes" onclick="app.showTab('mistakes')">
-      <div class="bottom-nav-icon" style="position: relative;">
+      <div class="bottom-nav-icon u-m-0">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
         <span class="bottom-nav-badge" id="bottom-mistakes-badge">0</span>
       </div>
