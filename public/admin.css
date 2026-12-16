@@ -112,3 +112,47 @@
   .adm-sidebar.open { display: flex; }
   .adm-menu-toggle { display: inline-flex; }
 }
+
+.adm-kebab-wrap {
+  position: relative;
+  display: inline-block;
+}
+.adm-kebab-btn {
+  min-width: 36px;
+  min-height: 36px;
+  border-radius: var(--rad-md);
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.adm-kebab-btn:hover { background: var(--ds-surface-2); }
+.adm-kebab-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  min-width: 196px;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--rad-md);
+  box-shadow: var(--sh-lg);
+  padding: 4px;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+}
+.adm-kebab-menu[hidden] { display: none; }
+.adm-kebab-menu button {
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-radius: var(--rad-sm, 6px);
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--ds-text);
+  cursor: pointer;
+}
+.adm-kebab-menu button:hover { background: var(--ds-surface-2); }
+.adm-kebab-menu button.is-danger { color: var(--ds-danger); }

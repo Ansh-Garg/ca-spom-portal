@@ -17,6 +17,34 @@
     try { return Number(n ?? 0).toLocaleString('en-IN'); } catch { return String(n ?? 0); }
   }
 
+  function fmtDateTime(val) {
+    if (!val) return '—';
+    try {
+      const s = String(val).replace(' ', 'T');
+      const d = new Date(s.endsWith('Z') || s.includes('+') ? s : `${s}Z`);
+      if (Number.isNaN(d.getTime())) return String(val).slice(0, 16);
+      return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return String(val).slice(0, 16);
+    }
+  }
+
+  function fmtRel(val) {
+    if (!val) return 'Never';
+    try {
+      const s = String(val).replace(' ', 'T');
+      const d = new Date(s.endsWith('Z') || s.includes('+') ? s : `${s}Z`);
+      const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
+      if (Number.isNaN(diffSec) || diffSec < 0) return fmtDateTime(val);
+      if (diffSec < 60) return 'Just now';
+      if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+      if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+      return `${Math.floor(diffSec / 86400)}d ago`;
+    } catch {
+      return String(val).slice(0, 10);
+    }
+  }
+
   let _stepUpResolver = null;
 
   async function api(url, opts = {}) {
@@ -209,46 +237,63 @@
           <button type="submit" class="ui-btn ui-btn--primary">Search</button>
           ${q ? `<button type="button" class="ui-btn ui-btn--secondary" onclick="adm.renderUsers(document.getElementById('adm-content'), '', 0)">Clear</button>` : ''}
         </form>
-        <div class="adm-table-wrap ui-card">
+        <div class="adm-table-wrap ui-card" style="overflow:visible">
           <table class="adm-table">
-            <thead><tr><th>Handle / ID</th><th>Role</th><th>Plan</th><th>Internal</th><th>Attempts</th><th>Actions</th></tr></thead>
+            <thead><tr><th>User</th><th>Role / Plan</th><th>Joined &amp; Last Login</th><th>Activity (What they're doing)</th><th style="width:52px;text-align:right">Actions</th></tr></thead>
             <tbody>
               ${rows.map(u => {
                 const uid = esc(u.user_id);
                 const role = (u.role || 'user').toLowerCase();
                 const plan = (u.plan_code || 'free').toLowerCase();
+                const activityLine = u.last_mode
+                  ? `${esc(u.last_mode)} · Set ${esc(u.last_set || 'A')} (${fmtRel(u.last_activity_at)})`
+                  : (u.sessions_count > 0 ? 'Signed in · idle' : 'No activity yet');
                 return `
                 <tr>
                   <td>
                     <button type="button" style="background:none;border:none;padding:0;color:var(--ds-primary);font-weight:700;cursor:pointer;text-align:left" onclick="adm.openUserDetail('${uid}')">@${esc(u.handle || u.user_id)}</button>
                     ${u.is_suspended ? '<span class="ui-badge ui-badge--danger">Suspended</span>' : ''}
-                    <br><span style="color:var(--ds-text-muted);font-size:12px">${esc(u.email || u.user_id)} &middot; ${esc(u.auth_type || 'guest')}</span>
+                    ${u.is_internal ? '<span class="ui-badge">Internal</span>' : ''}
+                    ${u.sessions_count > 0 ? `<span class="ui-badge ui-badge--success">${u.sessions_count} live</span>` : ''}
+                    <br><span style="color:var(--ds-text-muted);font-size:12px">${esc(u.display_name || '')}${u.display_name && u.email ? ' · ' : ''}${esc(u.email || u.user_id)} · ${esc(u.auth_type || 'guest')}</span>
                   </td>
                   <td>
-                    ${isOwner ? `
-                      <select class="adm-select" style="min-height:36px;padding:4px 8px" onchange="adm.changeRole('${uid}', this.value, '${esc(role)}', this)">
-                        <option value="user" ${role === 'user' ? 'selected' : ''}>user</option>
-                        <option value="admin" ${role === 'admin' ? 'selected' : ''}>admin</option>
-                        <option value="owner" ${role === 'owner' ? 'selected' : ''}>owner</option>
-                      </select>` : esc(role)}
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                      ${isOwner ? `
+                        <select class="adm-select" style="min-height:32px;padding:2px 6px;font-size:12px" aria-label="Role" onchange="adm.changeRole('${uid}', this.value, '${esc(role)}', this)">
+                          <option value="user" ${role === 'user' ? 'selected' : ''}>user</option>
+                          <option value="admin" ${role === 'admin' ? 'selected' : ''}>admin</option>
+                          <option value="owner" ${role === 'owner' ? 'selected' : ''}>owner</option>
+                        </select>` : `<span class="ui-badge">${esc(role)}</span>`}
+                      <select class="adm-select" style="min-height:32px;padding:2px 6px;font-size:12px" aria-label="Plan" onchange="adm.changePlan('${uid}', this.value, '${esc(plan)}', this)">
+                        <option value="free" ${plan === 'free' ? 'selected' : ''}>free</option>
+                        <option value="pro" ${plan === 'pro' ? 'selected' : ''}>pro</option>
+                      </select>
+                    </div>
                   </td>
-                  <td>
-                    <select class="adm-select" style="min-height:36px;padding:4px 8px" onchange="adm.changePlan('${uid}', this.value, '${esc(plan)}', this)">
-                      <option value="free" ${plan === 'free' ? 'selected' : ''}>free</option>
-                      <option value="pro" ${plan === 'pro' ? 'selected' : ''}>pro</option>
-                    </select>
+                  <td style="font-size:12px;line-height:1.5">
+                    <div><strong>Joined:</strong> ${fmtDateTime(u.created_at)}</div>
+                    <div style="color:var(--ds-text-muted)"><strong>Last login:</strong> ${fmtRel(u.last_login_at)}</div>
                   </td>
-                  <td>${u.is_internal ? 'Yes' : 'No'}</td>
-                  <td>${fmtIN(u.attempts_count)}</td>
-                  <td style="display:flex;gap:6px;flex-wrap:wrap">
-                    <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px" onclick="adm.toggleInternal('${uid}', ${!u.is_internal})">${u.is_internal ? 'Unmark Test' : 'Mark Test'}</button>
-                    <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px" onclick="adm.forceLogout('${uid}')">Force Logout</button>
-                    <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px" onclick="adm.forceReset('${uid}')">Force Reset</button>
-                    <button type="button" class="ui-btn ui-btn--danger" style="min-height:36px" onclick="adm.suspendUser('${uid}', ${!u.is_suspended})">${u.is_suspended ? 'Reactivate' : 'Suspend'}</button>
-                    <button type="button" class="ui-btn ui-btn--danger" style="min-height:36px" onclick="adm.deleteUser('${uid}')">Delete</button>
+                  <td style="font-size:12px;line-height:1.5">
+                    <div><strong>${fmtIN(u.attempts_count)}</strong> Qs &middot; <strong>${fmtIN(u.mocks_count || 0)}</strong> mocks</div>
+                    <div style="color:var(--ds-text-muted)">${activityLine}</div>
+                  </td>
+                  <td style="text-align:right;position:relative">
+                    <div class="adm-kebab-wrap">
+                      <button type="button" class="adm-kebab-btn" aria-haspopup="menu" aria-label="User actions for ${uid}" onclick="adm.toggleUserMenu(event, '${uid}')">&#8942;</button>
+                      <div class="adm-kebab-menu" id="adm-u-menu-${uid}" role="menu" hidden>
+                        <button type="button" role="menuitem" onclick="adm.closeUserMenus(); adm.openUserDetail('${uid}')">Inspect Activity &amp; Profile</button>
+                        <button type="button" role="menuitem" onclick="adm.closeUserMenus(); adm.toggleInternal('${uid}', ${!u.is_internal})">${u.is_internal ? 'Unmark Internal Test' : 'Mark Internal Test'}</button>
+                        <button type="button" role="menuitem" onclick="adm.closeUserMenus(); adm.forceLogout('${uid}')">Force Logout (${u.sessions_count || 0})</button>
+                        <button type="button" role="menuitem" onclick="adm.closeUserMenus(); adm.forceReset('${uid}')">Force Password Reset</button>
+                        <button type="button" role="menuitem" class="is-danger" onclick="adm.closeUserMenus(); adm.suspendUser('${uid}', ${!u.is_suspended})">${u.is_suspended ? 'Reactivate User' : 'Suspend User'}</button>
+                        <button type="button" role="menuitem" class="is-danger" onclick="adm.closeUserMenus(); adm.deleteUser('${uid}')">Delete User</button>
+                      </div>
+                    </div>
                   </td>
                 </tr>`;
-              }).join('') || '<tr><td colspan="6">No matching users found.</td></tr>'}
+              }).join('') || '<tr><td colspan="5">No matching users found.</td></tr>'}
             </tbody>
           </table>
         </div>
@@ -257,6 +302,19 @@
           <span style="font-size:13px;color:var(--ds-text-muted)">Showing ${rows.length ? this.userOffset + 1 : 0}&ndash;${this.userOffset + rows.length}</span>
           <button type="button" class="ui-btn ui-btn--secondary" ${rows.length < this.userLimit ? 'disabled' : ''} onclick="adm.renderUsers(document.getElementById('adm-content'), adm.userSearch, adm.userOffset + adm.userLimit)">Next &rarr;</button>
         </div>`;
+    },
+
+    closeUserMenus() {
+      document.querySelectorAll('.adm-kebab-menu').forEach(m => { m.hidden = true; });
+    },
+
+    toggleUserMenu(ev, uid) {
+      ev.stopPropagation();
+      const target = document.getElementById(`adm-u-menu-${uid}`);
+      if (!target) return;
+      const wasHidden = target.hidden;
+      this.closeUserMenus();
+      target.hidden = !wasHidden;
     },
 
     async changeRole(uid, newRole, oldRole, selectEl) {
@@ -326,13 +384,18 @@
         body.innerHTML = `<div class="ui-empty">${esc(res.error || 'Could not load user detail.')}</div>`;
         return;
       }
-      const { profile: p, identities, sessions, attempts, audits } = res.data;
+      const { profile: p, identities, sessions, attempts, audits, recent_events = [], active_practice, preferences = {} } = res.data;
       body.innerHTML = `
-        <div style="font-size:13px;margin-bottom:12px">
-          <strong>Name:</strong> ${esc(p.display_name || p.name || '-')} &middot;
-          <strong>Handle:</strong> @${esc(p.handle || p.user_id)} &middot;
-          <strong>Role:</strong> ${esc(p.role)} &middot;
-          <strong>Plan:</strong> ${esc(p.plan_code || 'free')}
+        <div style="font-size:13px;line-height:1.6;margin-bottom:12px">
+          <div><strong>Name:</strong> ${esc(p.display_name || p.name || '-')} &middot; <strong>Handle:</strong> @${esc(p.handle || p.user_id)}</div>
+          <div><strong>Role:</strong> ${esc(p.role)} &middot; <strong>Plan:</strong> ${esc(p.plan_code || 'free')} &middot; <strong>Auth:</strong> ${esc(p.auth_type || 'guest')}</div>
+          <div><strong>Created:</strong> ${fmtDateTime(p.created_at)} &middot; <strong>Last Login:</strong> ${fmtDateTime(p.last_login_at)} (${fmtRel(p.last_login_at)})</div>
+          <div><strong>Target Attempt:</strong> ${esc(preferences.target_attempt || 'Not set')} &middot; <strong>Daily Goal:</strong> ${fmtIN(preferences.daily_goal || 20)} Qs</div>
+        </div>
+        ${active_practice ? `<div class="ui-card" style="padding:8px 10px;margin-bottom:10px;font-size:12px"><strong>Active Practice Session:</strong> Set ${esc(active_practice.set_name)} (${esc(active_practice.mode)}) &middot; Q${(active_practice.current_index || 0) + 1} &middot; ${fmtRel(active_practice.updated_at)}</div>` : ''}
+        <h4 style="margin:10px 0 6px">Recent Question Activity (${recent_events.length})</h4>
+        <div style="font-size:12px;max-height:130px;overflow-y:auto;margin-bottom:10px">
+          ${recent_events.map(ev => `<div>${ev.is_correct ? '✓' : '✗'} Q#${ev.question_id} &middot; Set ${esc(ev.set_name)} (${esc(ev.mode)}) &middot; ${ev.time_spent_sec || 0}s &middot; ${fmtRel(ev.created_at)}</div>`).join('') || 'No question events yet.'}
         </div>
         <h4 style="margin:10px 0 6px">Linked Identities (${identities.length})</h4>
         <div style="font-size:13px;margin-bottom:10px">
@@ -340,7 +403,7 @@
         </div>
         <h4 style="margin:10px 0 6px">Active Sessions (${sessions.length})</h4>
         <div style="font-size:12px;color:var(--ds-text-muted);margin-bottom:10px">
-          ${sessions.map(s => `<div>#${s.id} &middot; ${esc(s.ip_address || '-')} &middot; expires ${esc(String(s.expires_at || '').slice(0, 19))}</div>`).join('') || 'No active sessions.'}
+          ${sessions.map(s => `<div>#${s.id} &middot; ${esc(s.ip_address || '-')} &middot; ${esc((s.user_agent || '').slice(0, 48))} &middot; expires ${fmtDateTime(s.expires_at)}</div>`).join('') || 'No active sessions.'}
         </div>
         <h4 style="margin:10px 0 6px">Recent Mock Attempts (${attempts.length})</h4>
         <div style="font-size:12px;margin-bottom:10px">
@@ -348,7 +411,7 @@
         </div>
         <h4 style="margin:10px 0 6px">Audit Trail (${audits.length})</h4>
         <div style="font-size:12px;color:var(--ds-text-muted)">
-          ${audits.map(au => `<div>${esc(String(au.created_at || '').slice(0, 19))} &middot; ${esc(au.actor_handle || '-')} &middot; <strong>${esc(au.action)}</strong> ${esc(au.reason || '')}</div>`).join('') || 'No audit events.'}
+          ${audits.map(au => `<div>${fmtDateTime(au.created_at)} &middot; ${esc(au.actor_handle || '-')} &middot; <strong>${esc(au.action)}</strong> ${esc(au.reason || '')}</div>`).join('') || 'No audit events.'}
         </div>`;
     },
 
@@ -732,5 +795,11 @@
   };
 
   window.adm = adm;
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.adm-kebab-wrap')) adm.closeUserMenus();
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') adm.closeUserMenus();
+  });
   adm.init();
 })();
