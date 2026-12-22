@@ -2607,6 +2607,21 @@ def run_server(port=PORT):
         except Exception as e:
             print(f"[seed_data] warning: {e}")
         try:
+            manifest_path = os.path.join(BASE_DIR, "data", "manifest.json")
+            if os.path.exists(manifest_path):
+                exp_mcqs = int(json.load(open(manifest_path, "r", encoding="utf-8")).get("counts", {}).get("mcqs", 0))
+                with database.db_conn() as conn:
+                    cur = conn.cursor()
+                    cur.execute("SELECT COUNT(*) AS c FROM mcqs")
+                    row = cur.fetchone()
+                    cur_mcqs = int(dict(row)["c"] if row else 0)
+                if cur_mcqs < exp_mcqs:
+                    from scripts.load_seed_data import load_all
+                    res = load_all(os.path.join(BASE_DIR, "data"))
+                    print(f"[seed-sync] Synced data/*.json into DB: {res}")
+        except Exception as e:
+            print(f"[seed-sync] warning: {e}")
+        try:
             seed_intelligence.seed_intelligence()
         except Exception as e:
             print(f"[seed_intelligence] warning: {e}")
