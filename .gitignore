@@ -11,5 +11,6 @@ backups/
 .env.local
 test-results/
 node_modules/
+docs/ui-checks/*.png
 
 
