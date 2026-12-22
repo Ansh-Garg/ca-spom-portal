@@ -688,8 +688,8 @@ const app = {
   },
 
   async _ensureAppBundlesLoaded() {
-    await this._loadScriptOnce('dist/src/react-app.js?v=20261222e', 'pl-react-bundle');
-    await this._loadScriptOnce('dist/features.js?v=20261222e', 'pl-features-bundle');
+    await this._loadScriptOnce('dist/src/react-app.js?v=20261222f', 'pl-react-bundle');
+    await this._loadScriptOnce('dist/features.js?v=20261222f', 'pl-features-bundle');
   },
 
   openAuthScreen(mode = 'login', preferred = null) {
@@ -1900,7 +1900,7 @@ const app = {
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
 
     // Update Top & Mobile Bottom Navigation Buttons
-    const navItems = ['home', 'handbook', 'practice', 'mocks', 'mistakes', 'progress', 'plan', 'studio'];
+    const navItems = ['home', 'handbook', 'practice', 'mocks', 'mistakes', 'progress', 'plan', 'study-room', 'studio'];
     navItems.forEach(item => {
       const btn = document.getElementById(`nav-${item}`);
       if (btn) btn.classList.toggle('active', item === tabName);
@@ -1941,6 +1941,18 @@ const app = {
       this.loadProgressTab();
     } else if (tabName === 'plan') {
       this.loadPlanTab();
+    } else if (tabName === 'study-room') {
+      this.loadStudyRoomTab();
+    }
+  },
+
+  loadStudyRoomTab() {
+    const host = document.getElementById('study-room-host');
+    if (!host) return;
+    if (window.plReact && window.plReact.renderStudyRoom) {
+      window.plReact.renderStudyRoom(host);
+    } else {
+      host.innerHTML = '<div class="empty-state"><p>Loading Study Room...</p><button type="button" class="btn btn-secondary btn-sm" onclick="app.loadStudyRoomTab()">Retry</button></div>';
     }
   },
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
+import StudyRoom, { StudyRoomAlarmWatcher } from './study-room/StudyRoom.jsx';
 
 const fmtIN = (n) => {
   try {
@@ -320,6 +321,7 @@ function DashboardCommandCentre({ data, subject }) {
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Drill</button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('mocks')}>Mocks</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('study-room')}>Study Room</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openReviewQueue?.()}>Review</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openNotesDrawer?.()}>Notes</button>
             {!isTouch && (
@@ -680,6 +682,7 @@ function GlobalOverlays() {
       { label: 'Unified Review Queue (Due + Mistakes + Starred)', hint: 'Revision', fn: () => { close(); window.plFeatures?.openReviewQueue?.(); } },
       { label: 'My Private Notes (Search & Export)', hint: 'Notes', fn: () => { close(); window.plFeatures?.openNotesDrawer?.(); } },
       { label: 'One-Page Revision Sheet (Print / PDF)', hint: 'Print', fn: () => { close(); window.plFeatures?.openRevisionSheet?.(); } },
+      { label: 'Open CA Final Study Room (Targets, Calendar, Pomodoro)', hint: 'Study Room', fn: () => { close(); window.app?.showTab?.('study-room'); } },
       { label: 'Open Mocks', hint: 'Navigate', fn: () => { close(); window.app?.showTab?.('mocks'); } },
       { label: 'Open Progress & Mastery', hint: 'Navigate', fn: () => { close(); window.app?.showTab?.('progress'); } },
       { label: 'Open Settings & Theme', hint: 'Settings', fn: () => { close(); window.plFeatures?.openSettingsPage?.('prefs'); } },
@@ -761,7 +764,12 @@ function mountShell() {
     ovHost.id = 'pl-react-overlay-host';
     document.body.appendChild(ovHost);
   }
-  _getRoot(ovHost).render(<GlobalOverlays />);
+  _getRoot(ovHost).render(
+    <>
+      <GlobalOverlays />
+      <StudyRoomAlarmWatcher />
+    </>
+  );
 }
 
 window.plReact = {
@@ -780,6 +788,10 @@ window.plReact = {
   renderPlan(hostEl, todayPlan) {
     if (!hostEl) return;
     _getRoot(hostEl).render(<PlanView todayPlan={todayPlan} />);
+  },
+  renderStudyRoom(hostEl) {
+    if (!hostEl) return;
+    _getRoot(hostEl).render(<StudyRoom />);
   },
   refreshPaperBar() {
     mountShell();

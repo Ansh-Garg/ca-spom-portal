@@ -1,0 +1,651 @@
+"""Repository layer for the CA Final Study Room.
+
+All user-scoped reads and writes support both SQLite and Neon Postgres via database.db_conn().
+Uses pure domain logic from app/domain/study_room.py.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
+from typing import Any
+
+import config
+from app.domain.study_room import (
+    compute_calendar_status,
+    compute_countdown_parts,
+    compute_next_revision_stage,
+    compute_study_streak,
+    compute_subject_summary,
+    validate_checklist_item,
+    validate_pomodoro_session,
+    validate_reminder,
+    validate_revision_item,
+    validate_target,
+)
+
+
+STUDY_ROOM_TABLES = (
+    "study_targets",
+    "study_checklist",
+    "study_reminders",
+    "study_sessions",
+    "study_revisions",
+)
+
+
+def ensure_schema(cursor: Any, pk_auto: str | None = None) -> None:
+    """Create Study Room tables and user_id indexes idempotently (Migration 008)."""
+    pk = pk_auto or ("SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT")
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS study_targets (
+        id {pk},
+        user_id TEXT NOT NULL,
+        subject_code TEXT NOT NULL DEFAULT 'GENERAL',
+        title TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        period TEXT NOT NULL DEFAULT 'daily',
+        target_date TEXT NOT NULL,
+        target_minutes INTEGER NOT NULL DEFAULT 60,
+        status TEXT NOT NULL DEFAULT 'pending',
+        completed_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_study_targets_user_date ON study_targets(user_id, target_date)")
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS study_checklist (
+        id {pk},
+        user_id TEXT NOT NULL,
+        subject_code TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'not_started',
+        target_date TEXT,
+        notes TEXT NOT NULL DEFAULT '',
+        chapter_code TEXT,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_study_checklist_user_subj ON study_checklist(user_id, subject_code)")
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS study_reminders (
+        id {pk},
+        user_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        subject_code TEXT NOT NULL DEFAULT 'GENERAL',
+        remind_time TEXT NOT NULL,
+        repeat_mode TEXT NOT NULL DEFAULT 'daily',
+        specific_date TEXT,
+        is_enabled INTEGER NOT NULL DEFAULT 1,
+        last_fired_date TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_study_reminders_user ON study_reminders(user_id)")
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS study_sessions (
+        id {pk},
+        user_id TEXT NOT NULL,
+        subject_code TEXT NOT NULL DEFAULT 'GENERAL',
+        mode TEXT NOT NULL DEFAULT 'focus',
+        duration_minutes INTEGER NOT NULL DEFAULT 25,
+        target_id INTEGER,
+        session_date TEXT NOT NULL,
+        completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_study_sessions_user_date ON study_sessions(user_id, session_date)")
+
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS study_revisions (
+        id {pk},
+        user_id TEXT NOT NULL,
+        subject_code TEXT NOT NULL DEFAULT 'FR',
+        topic_title TEXT NOT NULL,
+        stage INTEGER NOT NULL DEFAULT 1,
+        due_date TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'scheduled',
+        notes TEXT NOT NULL DEFAULT '',
+        last_completed_at TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_study_revisions_user_due ON study_revisions(user_id, due_date)")
+
+
+def _iso_row(row: Any) -> dict[str, Any]:
+    d = dict(row)
+    for k, v in list(d.items()):
+        if isinstance(v, (datetime, date)):
+            d[k] = v.isoformat()
+    return d
+
+
+def _get_mcq_progress_by_code(cursor: Any, user_id: str) -> dict[str, dict[str, int]]:
+    """Aggregate real single-source-of-truth MCQ mastery per subject code."""
+    cursor.execute("""
+        SELECT s.code AS code,
+               COUNT(DISTINCT m.id) AS total_mcqs,
+               COUNT(DISTINCT CASE WHEN qs.attempts > 0 THEN m.id END) AS attempted_mcqs,
+               COUNT(DISTINCT CASE WHEN qs.mastery = 'mastered' THEN m.id END) AS mastered_mcqs
+        FROM subjects s
+        LEFT JOIN mcqs m ON m.subject_id = s.id AND (m.visibility = 'global' OR m.visibility IS NULL)
+        LEFT JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?
+        GROUP BY s.code
+    """, (user_id,))
+    out: dict[str, dict[str, int]] = {}
+    for r in cursor.fetchall():
+        d = dict(r)
+        out[str(d["code"] or "").upper()] = {
+            "total_mcqs": int(d.get("total_mcqs") or 0),
+            "attempted_mcqs": int(d.get("attempted_mcqs") or 0),
+            "mastered_mcqs": int(d.get("mastered_mcqs") or 0),
+        }
+    return out
+
+
+def _get_daily_stats_active_dates(cursor: Any, user_id: str) -> set[str]:
+    try:
+        cursor.execute("SELECT stat_date FROM daily_stats WHERE user_id = ? AND questions_answered > 0", (user_id,))
+        return {str(dict(r).get("stat_date") or "")[:10] for r in cursor.fetchall()}
+    except Exception:
+        return set()
+
+
+def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
+    """Single aggregated read for the entire CA Final Study Room (zero N+1)."""
+    today_iso = date.today().isoformat()
+    prefs = database_mod.get_user_preferences(user_id)
+    subjects = database_mod.get_subjects(user_id=user_id)
+    exam_date = prefs.get("exam_date") or None
+
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+
+        cur.execute(
+            "SELECT * FROM study_targets WHERE user_id = ? ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, target_date ASC, id DESC",
+            (user_id,),
+        )
+        targets = [_iso_row(r) for r in cur.fetchall()]
+
+        cur.execute(
+            "SELECT * FROM study_checklist WHERE user_id = ? ORDER BY subject_code ASC, sort_order ASC, id ASC",
+            (user_id,),
+        )
+        checklist = [_iso_row(r) for r in cur.fetchall()]
+
+        cur.execute(
+            "SELECT * FROM study_reminders WHERE user_id = ? ORDER BY is_enabled DESC, remind_time ASC, id ASC",
+            (user_id,),
+        )
+        reminders = [_iso_row(r) for r in cur.fetchall()]
+        for rem in reminders:
+            rem["is_enabled"] = bool(rem.get("is_enabled"))
+
+        cur.execute(
+            "SELECT * FROM study_sessions WHERE user_id = ? ORDER BY completed_at DESC, id DESC LIMIT 200",
+            (user_id,),
+        )
+        sessions = [_iso_row(r) for r in cur.fetchall()]
+
+        cur.execute(
+            "SELECT * FROM study_revisions WHERE user_id = ? ORDER BY CASE status WHEN 'scheduled' THEN 0 ELSE 1 END, due_date ASC, stage ASC, id ASC",
+            (user_id,),
+        )
+        revisions = [_iso_row(r) for r in cur.fetchall()]
+
+        mcq_map = _get_mcq_progress_by_code(cur, user_id)
+        portal_active_dates = _get_daily_stats_active_dates(cur, user_id)
+
+        cur.execute("SELECT id, code, name, set_name, subject_id, weightage, order_seq FROM chapters ORDER BY order_seq ASC, id ASC")
+        db_chapters = [_iso_row(r) for r in cur.fetchall()]
+
+    calendar = compute_calendar_status(targets, sessions)
+
+    active_dates = set(portal_active_dates)
+    for t in targets:
+        if t.get("status") == "completed":
+            comp = str(t.get("completed_at") or t.get("target_date") or "")[:10]
+            if comp:
+                active_dates.add(comp)
+    for s in sessions:
+        if str(s.get("mode") or "focus") == "focus" and s.get("session_date"):
+            active_dates.add(str(s["session_date"])[:10])
+
+    streaks = compute_study_streak(active_dates, today_iso=today_iso)
+    countdown = compute_countdown_parts(exam_date, now_utc=datetime.now(timezone.utc))
+    subject_progress = compute_subject_summary(subjects, targets, checklist, sessions, mcq_progress_by_code=mcq_map)
+
+    today_focus_mins = sum(
+        int(s.get("duration_minutes") or 0)
+        for s in sessions
+        if s.get("mode") == "focus" and str(s.get("session_date") or "")[:10] == today_iso
+    )
+    today_focus_sessions = sum(
+        1 for s in sessions
+        if s.get("mode") == "focus" and str(s.get("session_date") or "")[:10] == today_iso
+    )
+    today_targets_done = sum(1 for t in targets if t.get("period") == "daily" and t.get("target_date") == today_iso and t.get("status") == "completed")
+    today_targets_total = sum(1 for t in targets if t.get("period") == "daily" and t.get("target_date") == today_iso)
+    revisions_due_today = sum(1 for r in revisions if r.get("status") == "scheduled" and str(r.get("due_date") or "")[:10] <= today_iso)
+
+    return {
+        "today": today_iso,
+        "exam_date": exam_date,
+        "target_attempt": prefs.get("target_attempt") or "",
+        "countdown": countdown,
+        "streaks": streaks,
+        "stats": {
+            "today_focus_minutes": today_focus_mins,
+            "today_focus_sessions": today_focus_sessions,
+            "today_targets_done": today_targets_done,
+            "today_targets_total": today_targets_total,
+            "revisions_due_today": revisions_due_today,
+            "total_targets": len(targets),
+            "completed_targets": sum(1 for t in targets if t.get("status") == "completed"),
+            "active_reminders": sum(1 for rem in reminders if rem.get("is_enabled")),
+        },
+        "subjects": subject_progress,
+        "db_chapters": db_chapters,
+        "targets": targets,
+        "calendar": calendar,
+        "checklist": checklist,
+        "reminders": reminders,
+        "sessions": sessions,
+        "revisions": revisions,
+    }
+
+
+def upsert_target(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    clean, err = validate_target(payload)
+    if err or not clean:
+        return None, err or "Invalid target."
+    item_id = payload.get("id")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    comp_at = now_iso if clean["status"] == "completed" else None
+
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        if item_id:
+            cur.execute("""
+                UPDATE study_targets
+                SET subject_code = ?, title = ?, notes = ?, period = ?, target_date = ?,
+                    target_minutes = ?, status = ?, completed_at = ?, updated_at = ?
+                WHERE id = ? AND user_id = ?
+            """, (
+                clean["subject_code"], clean["title"], clean["notes"], clean["period"],
+                clean["target_date"], clean["target_minutes"], clean["status"],
+                comp_at, now_iso, int(item_id), user_id,
+            ))
+            if cur.rowcount == 0:
+                return None, "Target not found."
+            tid = int(item_id)
+        else:
+            if config.IS_POSTGRES:
+                cur.execute("""
+                    INSERT INTO study_targets (user_id, subject_code, title, notes, period, target_date, target_minutes, status, completed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
+                """, (
+                    user_id, clean["subject_code"], clean["title"], clean["notes"], clean["period"],
+                    clean["target_date"], clean["target_minutes"], clean["status"], comp_at,
+                ))
+                tid = int(dict(cur.fetchone())["id"])
+            else:
+                cur.execute("""
+                    INSERT INTO study_targets (user_id, subject_code, title, notes, period, target_date, target_minutes, status, completed_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    user_id, clean["subject_code"], clean["title"], clean["notes"], clean["period"],
+                    clean["target_date"], clean["target_minutes"], clean["status"], comp_at,
+                ))
+                tid = int(cur.lastrowid)
+        conn.commit()
+        cur.execute("SELECT * FROM study_targets WHERE id = ? AND user_id = ?", (tid, user_id))
+        row = cur.fetchone()
+        return (_iso_row(row) if row else None), None
+
+
+def toggle_target(database_mod: Any, user_id: str, target_id: int) -> tuple[dict[str, Any] | None, str | None]:
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("SELECT status FROM study_targets WHERE id = ? AND user_id = ?", (int(target_id), user_id))
+        row = cur.fetchone()
+        if not row:
+            return None, "Target not found."
+        curr = str(dict(row).get("status") or "pending")
+        nxt = "pending" if curr == "completed" else "completed"
+        comp_at = now_iso if nxt == "completed" else None
+        cur.execute(
+            "UPDATE study_targets SET status = ?, completed_at = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+            (nxt, comp_at, now_iso, int(target_id), user_id),
+        )
+        conn.commit()
+        cur.execute("SELECT * FROM study_targets WHERE id = ? AND user_id = ?", (int(target_id), user_id))
+        updated = cur.fetchone()
+        return (_iso_row(updated) if updated else None), None
+
+
+def delete_target(database_mod: Any, user_id: str, target_id: int) -> bool:
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM study_targets WHERE id = ? AND user_id = ?", (int(target_id), user_id))
+        ok = cur.rowcount > 0
+        conn.commit()
+        return ok
+
+
+def upsert_checklist_item(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    clean, err = validate_checklist_item(payload)
+    if err or not clean:
+        return None, err or "Invalid topic."
+    item_id = payload.get("id")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        if item_id:
+            cur.execute("""
+                UPDATE study_checklist
+                SET subject_code = ?, title = ?, status = ?, target_date = ?, notes = ?, chapter_code = ?, updated_at = ?
+                WHERE id = ? AND user_id = ?
+            """, (
+                clean["subject_code"], clean["title"], clean["status"],
+                clean["target_date"], clean["notes"], clean["chapter_code"],
+                now_iso, int(item_id), user_id,
+            ))
+            if cur.rowcount == 0:
+                return None, "Checklist item not found."
+            cid = int(item_id)
+        else:
+            if config.IS_POSTGRES:
+                cur.execute("""
+                    INSERT INTO study_checklist (user_id, subject_code, title, status, target_date, notes, chapter_code)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
+                """, (
+                    user_id, clean["subject_code"], clean["title"], clean["status"],
+                    clean["target_date"], clean["notes"], clean["chapter_code"],
+                ))
+                cid = int(dict(cur.fetchone())["id"])
+            else:
+                cur.execute("""
+                    INSERT INTO study_checklist (user_id, subject_code, title, status, target_date, notes, chapter_code)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    user_id, clean["subject_code"], clean["title"], clean["status"],
+                    clean["target_date"], clean["notes"], clean["chapter_code"],
+                ))
+                cid = int(cur.lastrowid)
+        conn.commit()
+        cur.execute("SELECT * FROM study_checklist WHERE id = ? AND user_id = ?", (cid, user_id))
+        row = cur.fetchone()
+        return (_iso_row(row) if row else None), None
+
+
+def import_subject_chapters_to_checklist(database_mod: Any, user_id: str, subject_code: str) -> int:
+    """Import real DB chapters for a subject into the user's Study Room checklist (idempotent)."""
+    code = str(subject_code or "").strip().upper()
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("""
+            SELECT c.code, c.name, c.order_seq
+            FROM chapters c
+            LEFT JOIN subjects s ON s.id = c.subject_id
+            WHERE UPPER(COALESCE(s.code, c.set_name)) = ?
+               OR (UPPER(c.set_name) = 'A' AND ? = 'LAW_SPOM')
+               OR (UPPER(c.set_name) = 'B' AND ? = 'SCPM_SPOM')
+            ORDER BY c.order_seq ASC, c.id ASC
+        """, (code, code, code))
+        chapters = [dict(r) for r in cur.fetchall()]
+        if not chapters:
+            return 0
+        cur.execute("SELECT chapter_code, title FROM study_checklist WHERE user_id = ? AND subject_code = ?", (user_id, code))
+        existing_rows = [dict(r) for r in cur.fetchall()]
+        existing_codes = {str(r.get("chapter_code") or "").upper() for r in existing_rows if r.get("chapter_code")}
+        existing_titles = {str(r.get("title") or "").strip().lower() for r in existing_rows}
+
+        inserted = 0
+        for ch in chapters:
+            ch_code = str(ch.get("code") or "")
+            ch_name = str(ch.get("name") or ch_code).strip()
+            if ch_code.upper() in existing_codes or ch_name.lower() in existing_titles:
+                continue
+            cur.execute("""
+                INSERT INTO study_checklist (user_id, subject_code, title, status, chapter_code, sort_order)
+                VALUES (?, ?, ?, 'not_started', ?, ?)
+            """, (user_id, code, ch_name[:180], ch_code[:40], int(ch.get("order_seq") or 0)))
+            inserted += 1
+        conn.commit()
+        return inserted
+
+
+def bulk_add_checklist_items(database_mod: Any, user_id: str, subject_code: str, lines: list[str]) -> int:
+    """Add multiple user-supplied syllabus topics cleanly for any subject."""
+    inserted = 0
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        for idx, raw_title in enumerate(lines[:100]):
+            clean, err = validate_checklist_item({"subject_code": subject_code, "title": raw_title, "status": "not_started"})
+            if err or not clean:
+                continue
+            cur.execute("""
+                INSERT INTO study_checklist (user_id, subject_code, title, status, sort_order)
+                VALUES (?, ?, ?, 'not_started', ?)
+            """, (user_id, clean["subject_code"], clean["title"], idx))
+            inserted += 1
+        conn.commit()
+    return inserted
+
+
+def delete_checklist_item(database_mod: Any, user_id: str, item_id: int) -> bool:
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM study_checklist WHERE id = ? AND user_id = ?", (int(item_id), user_id))
+        ok = cur.rowcount > 0
+        conn.commit()
+        return ok
+
+
+def upsert_reminder(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    # Support quick mark-fired action
+    if payload.get("action") == "fired" and payload.get("id"):
+        today_iso = date.today().isoformat()
+        with database_mod.db_conn() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                "UPDATE study_reminders SET last_fired_date = ? WHERE id = ? AND user_id = ?",
+                (today_iso, int(payload["id"]), user_id),
+            )
+            conn.commit()
+            cur.execute("SELECT * FROM study_reminders WHERE id = ? AND user_id = ?", (int(payload["id"]), user_id))
+            row = cur.fetchone()
+            if not row:
+                return None, "Reminder not found."
+            d = _iso_row(row)
+            d["is_enabled"] = bool(d.get("is_enabled"))
+            return d, None
+
+    if payload.get("action") == "toggle" and payload.get("id"):
+        with database_mod.db_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT is_enabled FROM study_reminders WHERE id = ? AND user_id = ?", (int(payload["id"]), user_id))
+            row = cur.fetchone()
+            if not row:
+                return None, "Reminder not found."
+            nxt = 0 if bool(dict(row).get("is_enabled")) else 1
+            cur.execute("UPDATE study_reminders SET is_enabled = ? WHERE id = ? AND user_id = ?", (nxt, int(payload["id"]), user_id))
+            conn.commit()
+            cur.execute("SELECT * FROM study_reminders WHERE id = ? AND user_id = ?", (int(payload["id"]), user_id))
+            updated = cur.fetchone()
+            d = _iso_row(updated)
+            d["is_enabled"] = bool(d.get("is_enabled"))
+            return d, None
+
+    clean, err = validate_reminder(payload)
+    if err or not clean:
+        return None, err or "Invalid reminder."
+    item_id = payload.get("id")
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        if item_id:
+            cur.execute("""
+                UPDATE study_reminders
+                SET label = ?, subject_code = ?, remind_time = ?, repeat_mode = ?, specific_date = ?, is_enabled = ?
+                WHERE id = ? AND user_id = ?
+            """, (
+                clean["label"], clean["subject_code"], clean["remind_time"],
+                clean["repeat_mode"], clean["specific_date"], clean["is_enabled"],
+                int(item_id), user_id,
+            ))
+            if cur.rowcount == 0:
+                return None, "Reminder not found."
+            rid = int(item_id)
+        else:
+            if config.IS_POSTGRES:
+                cur.execute("""
+                    INSERT INTO study_reminders (user_id, label, subject_code, remind_time, repeat_mode, specific_date, is_enabled)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
+                """, (
+                    user_id, clean["label"], clean["subject_code"], clean["remind_time"],
+                    clean["repeat_mode"], clean["specific_date"], clean["is_enabled"],
+                ))
+                rid = int(dict(cur.fetchone())["id"])
+            else:
+                cur.execute("""
+                    INSERT INTO study_reminders (user_id, label, subject_code, remind_time, repeat_mode, specific_date, is_enabled)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    user_id, clean["label"], clean["subject_code"], clean["remind_time"],
+                    clean["repeat_mode"], clean["specific_date"], clean["is_enabled"],
+                ))
+                rid = int(cur.lastrowid)
+        conn.commit()
+        cur.execute("SELECT * FROM study_reminders WHERE id = ? AND user_id = ?", (rid, user_id))
+        row = cur.fetchone()
+        if not row:
+            return None, "Reminder not found."
+        d = _iso_row(row)
+        d["is_enabled"] = bool(d.get("is_enabled"))
+        return d, None
+
+
+def delete_reminder(database_mod: Any, user_id: str, reminder_id: int) -> bool:
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM study_reminders WHERE id = ? AND user_id = ?", (int(reminder_id), user_id))
+        ok = cur.rowcount > 0
+        conn.commit()
+        return ok
+
+
+def log_pomodoro_session(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    clean, err = validate_pomodoro_session(payload)
+    if err or not clean:
+        return None, err or "Invalid session."
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        if config.IS_POSTGRES:
+            cur.execute("""
+                INSERT INTO study_sessions (user_id, subject_code, mode, duration_minutes, target_id, session_date)
+                VALUES (?, ?, ?, ?, ?, ?)
+                RETURNING id
+            """, (
+                user_id, clean["subject_code"], clean["mode"],
+                clean["duration_minutes"], clean["target_id"], clean["session_date"],
+            ))
+            sid = int(dict(cur.fetchone())["id"])
+        else:
+            cur.execute("""
+                INSERT INTO study_sessions (user_id, subject_code, mode, duration_minutes, target_id, session_date)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                user_id, clean["subject_code"], clean["mode"],
+                clean["duration_minutes"], clean["target_id"], clean["session_date"],
+            ))
+            sid = int(cur.lastrowid)
+        conn.commit()
+        cur.execute("SELECT * FROM study_sessions WHERE id = ? AND user_id = ?", (sid, user_id))
+        row = cur.fetchone()
+        return (_iso_row(row) if row else None), None
+
+
+def upsert_revision_item(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    if payload.get("action") == "advance" and payload.get("id"):
+        today_iso = date.today().isoformat()
+        now_iso = datetime.now(timezone.utc).isoformat()
+        with database_mod.db_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT stage FROM study_revisions WHERE id = ? AND user_id = ?", (int(payload["id"]), user_id))
+            row = cur.fetchone()
+            if not row:
+                return None, "Revision item not found."
+            nxt_stage, nxt_due, nxt_status = compute_next_revision_stage(int(dict(row).get("stage") or 1), today_iso)
+            cur.execute("""
+                UPDATE study_revisions
+                SET stage = ?, due_date = ?, status = ?, last_completed_at = ?
+                WHERE id = ? AND user_id = ?
+            """, (nxt_stage, nxt_due, nxt_status, now_iso, int(payload["id"]), user_id))
+            conn.commit()
+            cur.execute("SELECT * FROM study_revisions WHERE id = ? AND user_id = ?", (int(payload["id"]), user_id))
+            updated = cur.fetchone()
+            return (_iso_row(updated) if updated else None), None
+
+    clean, err = validate_revision_item(payload)
+    if err or not clean:
+        return None, err or "Invalid revision item."
+    item_id = payload.get("id")
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        if item_id:
+            cur.execute("""
+                UPDATE study_revisions
+                SET subject_code = ?, topic_title = ?, stage = ?, due_date = ?, status = ?, notes = ?
+                WHERE id = ? AND user_id = ?
+            """, (
+                clean["subject_code"], clean["topic_title"], clean["stage"],
+                clean["due_date"], clean["status"], clean["notes"],
+                int(item_id), user_id,
+            ))
+            if cur.rowcount == 0:
+                return None, "Revision item not found."
+            rid = int(item_id)
+        else:
+            if config.IS_POSTGRES:
+                cur.execute("""
+                    INSERT INTO study_revisions (user_id, subject_code, topic_title, stage, due_date, status, notes)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
+                """, (
+                    user_id, clean["subject_code"], clean["topic_title"],
+                    clean["stage"], clean["due_date"], clean["status"], clean["notes"],
+                ))
+                rid = int(dict(cur.fetchone())["id"])
+            else:
+                cur.execute("""
+                    INSERT INTO study_revisions (user_id, subject_code, topic_title, stage, due_date, status, notes)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    user_id, clean["subject_code"], clean["topic_title"],
+                    clean["stage"], clean["due_date"], clean["status"], clean["notes"],
+                ))
+                rid = int(cur.lastrowid)
+        conn.commit()
+        cur.execute("SELECT * FROM study_revisions WHERE id = ? AND user_id = ?", (rid, user_id))
+        row = cur.fetchone()
+        return (_iso_row(row) if row else None), None
+
+
+def delete_revision_item(database_mod: Any, user_id: str, item_id: int) -> bool:
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM study_revisions WHERE id = ? AND user_id = ?", (int(item_id), user_id))
+        ok = cur.rowcount > 0
+        conn.commit()
+        return ok

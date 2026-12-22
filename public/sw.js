@@ -1,11 +1,11 @@
-const CACHE_NAME = 'prepledger-static-v20261222e';
+const CACHE_NAME = 'prepledger-static-v20261222f';
 const READONLY_CACHE = 'prepledger-readonly-v1';
 const STATIC_ASSETS = [
   '/',
-  '/dist/styles.css?v=20261222e',
-  '/dist/design-system.css?v=20261222e',
-  '/dist/adaptive.css?v=20261222e',
-  '/dist/app.js?v=20261222e',
+  '/dist/styles.css?v=20261222f',
+  '/dist/design-system.css?v=20261222f',
+  '/dist/adaptive.css?v=20261222f',
+  '/dist/app.js?v=20261222f',
   '/manifest.json',
   '/favicon.svg'
 ];

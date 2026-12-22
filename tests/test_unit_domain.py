@@ -17,6 +17,20 @@ from app.domain.permissions import has_permission, permissions_for_role, is_admi
 from app.domain.totp import generate_totp_secret, compute_totp_code, verify_totp_code, build_otpauth_uri
 
 
+from app.domain.study_room import (
+    validate_target,
+    validate_checklist_item,
+    validate_reminder,
+    validate_pomodoro_session,
+    validate_revision_item,
+    compute_next_revision_stage,
+    compute_calendar_status,
+    compute_study_streak,
+    compute_countdown_parts,
+    compute_subject_summary,
+)
+
+
 class TestDomainUnit(unittest.TestCase):
     def test_mastery_rules(self):
         self.assertEqual(compute_mastery(0, "incorrect", "Sure"), "needs_practice")
@@ -174,6 +188,88 @@ class TestDomainUnit(unittest.TestCase):
         self.assertEqual(len(code), 6)
         self.assertTrue(verify_totp_code(sec, code, for_time=1700000000))
         self.assertFalse(verify_totp_code(sec, "000000" if code != "000000" else "999999", for_time=1700000000))
+
+    def test_study_room_validation_and_helpers(self):
+        # Target validation
+        bad, err = validate_target({"title": "x", "period": "daily"})
+        self.assertIsNone(bad)
+        self.assertTrue(err)
+        ok, err = validate_target({"title": "Finish Ind AS 115", "period": "daily", "subject_code": "FR", "target_minutes": 90}, today_iso="2026-12-22")
+        self.assertIsNone(err)
+        self.assertEqual(ok["subject_code"], "FR")
+        self.assertEqual(ok["target_minutes"], 90)
+        self.assertEqual(ok["target_date"], "2026-12-22")
+
+        # Checklist + reminder + session + revision validation
+        ck, err = validate_checklist_item({"subject_code": "a", "title": "Directors", "status": "completed"})
+        self.assertIsNone(err)
+        self.assertEqual(ck["subject_code"], "LAW_SPOM")
+
+        rem, err = validate_reminder({"label": "Morning FR Block", "remind_time": "06:30", "repeat_mode": "daily"})
+        self.assertIsNone(err)
+        self.assertEqual(rem["remind_time"], "06:30")
+        self.assertIsNone(validate_reminder({"label": "Bad", "remind_time": "25:99"})[0])
+
+        sess, err = validate_pomodoro_session({"mode": "focus", "duration_minutes": 25, "subject_code": "AFM"}, today_iso="2026-12-22")
+        self.assertIsNone(err)
+        self.assertEqual(sess["duration_minutes"], 25)
+        self.assertIsNone(validate_pomodoro_session({"mode": "focus", "duration_minutes": 500})[0])
+
+        rev, err = validate_revision_item({"subject_code": "DT", "topic_title": "Capital Gains", "stage": 1}, today_iso="2026-12-22")
+        self.assertIsNone(err)
+        self.assertEqual(rev["stage"], 1)
+
+        # Next revision stage progression
+        self.assertEqual(compute_next_revision_stage(1, "2026-12-22"), (2, "2026-12-25", "scheduled"))
+        self.assertEqual(compute_next_revision_stage(2, "2026-12-25"), (3, "2027-01-01", "scheduled"))
+        self.assertEqual(compute_next_revision_stage(3, "2027-01-01"), (4, "2027-01-16", "scheduled"))
+        self.assertEqual(compute_next_revision_stage(4, "2027-01-16"), (4, "2027-01-16", "completed"))
+
+        # Calendar aggregation
+        cal = compute_calendar_status(
+            [
+                {"target_date": "2026-12-20", "status": "completed"},
+                {"target_date": "2026-12-21", "status": "completed"},
+                {"target_date": "2026-12-21", "status": "pending"},
+                {"target_date": "2026-12-22", "status": "pending"},
+            ],
+            [
+                {"session_date": "2026-12-20", "mode": "focus", "duration_minutes": 50},
+                {"session_date": "2026-12-22", "mode": "short_break", "duration_minutes": 5},
+            ],
+        )
+        self.assertEqual(cal["2026-12-20"]["status"], "complete")
+        self.assertEqual(cal["2026-12-20"]["focus_minutes"], 50)
+        self.assertEqual(cal["2026-12-21"]["status"], "partial")
+        self.assertEqual(cal["2026-12-22"]["status"], "planned")
+        self.assertEqual(cal["2026-12-22"]["focus_minutes"], 0)
+
+        # Study streak (today inactive but yesterday active preserves streak)
+        st = compute_study_streak({"2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"}, today_iso="2026-12-22")
+        self.assertEqual(st["current_streak"], 4)
+        self.assertEqual(st["longest_streak"], 4)
+        self.assertFalse(st["active_today"])
+
+        # Countdown
+        from datetime import datetime, timezone
+        cd = compute_countdown_parts("2027-05-02", now_utc=datetime(2026, 12, 22, 6, 0, tzinfo=timezone.utc))
+        self.assertTrue(cd["configured"])
+        self.assertFalse(cd["is_past"])
+        self.assertGreater(cd["days"], 120)
+
+        # Subject rollup
+        summary = compute_subject_summary(
+            [{"id": 3, "code": "FR", "name": "Financial Reporting", "paper_number": 1, "is_published": True, "mcq_count": 100}],
+            [{"subject_code": "FR", "status": "completed"}, {"subject_code": "FR", "status": "pending"}],
+            [{"subject_code": "FR", "status": "completed"}, {"subject_code": "FR", "status": "revised"}],
+            [{"subject_code": "FR", "mode": "focus", "duration_minutes": 45}],
+            {"FR": {"total_mcqs": 100, "attempted_mcqs": 50, "mastered_mcqs": 25}},
+        )
+        self.assertEqual(summary[0]["targets_completed"], 1)
+        self.assertEqual(summary[0]["checklist_pct"], 100)
+        self.assertEqual(summary[0]["focus_minutes"], 45)
+        self.assertEqual(summary[0]["mcq_pct"], 25)
+        self.assertEqual(summary[0]["overall_pct"], round((100 + 50 + 25) / 3))
 
 
 if __name__ == "__main__":

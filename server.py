@@ -642,6 +642,12 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": True, "subject_id": sid, "subject": subj, "data": chapters})
                 return
 
+        if path == "/api/study-room":
+            from app import study_room_repo
+            snap = study_room_repo.get_study_room_snapshot(database, user_id)
+            self.send_json({"success": True, "data": snap})
+            return
+
         if path in ("/api/dashboard/summary", "/api/v1/dashboard"):
             sid, set_name, _ = self._resolve_subject_from_query(query, path)
             ck = f"user:{user_id}:dash_v1:{sid}:{set_name}"
@@ -2421,6 +2427,111 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": ok})
             return
 
+        elif path.startswith("/api/study-room/"):
+            from app import study_room_repo
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            sub = path[len("/api/study-room/"):]
+            if sub == "targets":
+                item, err = study_room_repo.upsert_target(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=400)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
+            elif sub == "targets/toggle":
+                item, err = study_room_repo.toggle_target(database, user_id, int(data.get("id", 0)))
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=404)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
+            elif sub == "targets/delete":
+                ok = study_room_repo.delete_target(database, user_id, int(data.get("id", 0)))
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": ok})
+                return
+            elif sub == "checklist":
+                if data.get("action") == "import_chapters":
+                    cnt = study_room_repo.import_subject_chapters_to_checklist(database, user_id, data.get("subject_code", "FR"))
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "imported": cnt})
+                    return
+                if data.get("action") == "bulk_add":
+                    lines = data.get("lines") or []
+                    if isinstance(lines, str):
+                        lines = [ln.strip() for ln in lines.splitlines() if ln.strip()]
+                    cnt = study_room_repo.bulk_add_checklist_items(database, user_id, data.get("subject_code", "FR"), lines)
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "imported": cnt})
+                    return
+                item, err = study_room_repo.upsert_checklist_item(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=400)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
+            elif sub == "checklist/delete":
+                ok = study_room_repo.delete_checklist_item(database, user_id, int(data.get("id", 0)))
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": ok})
+                return
+            elif sub == "reminders":
+                item, err = study_room_repo.upsert_reminder(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=400)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
+            elif sub == "reminders/delete":
+                ok = study_room_repo.delete_reminder(database, user_id, int(data.get("id", 0)))
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": ok})
+                return
+            elif sub == "sessions":
+                item, err = study_room_repo.log_pomodoro_session(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=400)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
+            elif sub == "revisions":
+                item, err = study_room_repo.upsert_revision_item(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=400)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
+            elif sub == "revisions/delete":
+                ok = study_room_repo.delete_revision_item(database, user_id, int(data.get("id", 0)))
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": ok})
+                return
+            elif sub == "exam-date":
+                raw_date = str(data.get("exam_date") or "").strip()[:10]
+                if raw_date:
+                    try:
+                        datetime.strptime(raw_date, "%Y-%m-%d")
+                    except ValueError:
+                        self.send_json({"success": False, "error": "Exam date must be YYYY-MM-DD."}, status_code=400)
+                        return
+                prefs = database.save_user_preferences(user_id, {
+                    "exam_date": raw_date,
+                    "target_attempt": str(data.get("target_attempt") or "").strip()[:32],
+                })
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": True, "data": prefs})
+                return
+            self.send_json({"success": False, "error": "Unknown study-room action"}, status_code=404)
+            return
+
         elif path == "/api/user/preferences":
             data = self._read_json_body(body_bytes)
             if data is None:
@@ -2558,6 +2669,25 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         user_id = sess["user_id"]
         is_admin = bool(is_admin_role(profile.get("role")))
+
+        if path.startswith("/api/study-room/"):
+            from app import study_room_repo
+            parts = path.strip("/").split("/")
+            # Support DELETE /api/study-room/{resource}/{id}
+            if len(parts) == 4 and parts[3].isdigit():
+                res_name, item_id = parts[2], int(parts[3])
+                deleters = {
+                    "targets": study_room_repo.delete_target,
+                    "checklist": study_room_repo.delete_checklist_item,
+                    "reminders": study_room_repo.delete_reminder,
+                    "revisions": study_room_repo.delete_revision_item,
+                }
+                fn = deleters.get(res_name)
+                if fn:
+                    ok = fn(database, user_id, item_id)
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": ok})
+                    return
 
         if path == "/api/notes":
             note_id = query.get('id', [None])[0]

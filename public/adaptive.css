@@ -202,9 +202,9 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
     display: none;
   }
 
-  /* Case scenario collapsible on phones */
+  /* Case scenario scrollable and compact on phones so Option A stays visible above 400px */
   .case-scenario-box {
-    max-height: 35dvh;
+    max-height: 116px;
     overflow-y: auto;
   }
 

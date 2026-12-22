@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261222e">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261222e">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261222e">
+  <link rel="stylesheet" href="dist/styles.css?v=20261222f">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261222f">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261222f">
 </head>
 <body>
 
@@ -259,6 +259,7 @@
         <li><button class="nav-item-btn" id="nav-mistakes" onclick="app.showTab('mistakes')">Mistakes <span class="nav-count-badge" id="nav-mistakes-count">0</span></button></li>
         <li><button class="nav-item-btn" id="nav-progress" onclick="app.showTab('progress')">Progress</button></li>
         <li><button class="nav-item-btn" id="nav-plan" onclick="app.showTab('plan')">Plan</button></li>
+        <li><button class="nav-item-btn" id="nav-study-room" onclick="app.showTab('study-room')">Study Room</button></li>
         <li><button class="nav-item-btn" id="nav-handbook" style="display:none" onclick="app.showTab('handbook')">Handbook</button></li>
         <li><button class="nav-item-btn" id="nav-studio" style="display:none" onclick="app.showTab('studio')">Studio</button></li>
         <li><button class="nav-item-btn" id="nav-admin-btn" style="display:none" onclick="window.location.href='/admin'">Admin</button></li>
@@ -1189,10 +1190,18 @@
           <p class="page-header__subtitle">Daily blocks and high-yield chapters tailored to your attempt and goal.</p>
         </div>
         <div class="page-header__actions">
+          <button type="button" class="btn btn-secondary" onclick="app.showTab('study-room')">Open Study Room</button>
           <button type="button" class="btn btn-primary" onclick="plFeatures.startTodaySession()">Start Today's Session</button>
         </div>
       </div>
       <div id="plan-pane-body"><div class="skeleton u-m-0"></div></div>
+    </section>
+
+    <!-- =========================================================================
+         TAB 5E: CA FINAL STUDY ROOM (TARGETS, CALENDAR, POMODORO, ALARMS, SYLLABUS, REVISION)
+         ========================================================================= -->
+    <section id="tab-study-room" class="tab-pane">
+      <div id="study-room-host"><div class="skeleton u-m-0"></div></div>
     </section>
 
     <!-- =========================================================================
@@ -1801,7 +1810,7 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="dist/app.js?v=20261222e" defer></script>
+  <script src="dist/app.js?v=20261222f" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
