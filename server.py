@@ -957,65 +957,77 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     q_copy['section_title'] = sec_g if sec_g else f"Chapter Test · {q_copy.get('chapter_code', '')}"
                     combined.append(q_copy)
             else:
-                # Define section requirements
-                if set_name == 'A':
-                    # Part I: Corporate Laws (70 Marks), Part II: Economic Laws (30 Marks)
-                    part1_group = "Part I"
-                    part2_group = "Part II"
-                    if mode == 'quick_blitz':
-                        target_p1 = 17 # ~34 marks
-                        target_p2 = 8  # ~16 marks
-                    elif mode == 'full_mock_70':
-                        target_p1 = 49 # 70 marks mix
-                        target_p2 = 21 # 30 marks mix
-                    else: # Default 50 questions x 2 marks = 100 marks
-                        target_p1 = 35 # 35 x 2 = 70 Marks
-                        target_p2 = 15 # 15 x 2 = 30 Marks
-                else:
-                    # Set B: Part I: Cost Management (50M), Part II: Performance Management (50M)
-                    part1_group = "Part I"
-                    part2_group = "Part II"
-                    if mode == 'quick_blitz':
-                        target_p1 = 13
-                        target_p2 = 12
+                if set_name in ('A', 'B'):
+                    if set_name == 'A':
+                        part1_group = "Part I"
+                        part2_group = "Part II"
+                        if mode == 'quick_blitz':
+                            target_p1, target_p2 = 17, 8
+                        elif mode == 'full_mock_70':
+                            target_p1, target_p2 = 49, 21
+                        else:
+                            target_p1, target_p2 = 35, 15
                     else:
-                        target_p1 = 25 # 25 x 2 = 50 Marks
-                        target_p2 = 25 # 25 x 2 = 50 Marks
+                        part1_group = "Part I"
+                        part2_group = "Part II"
+                        if mode == 'quick_blitz':
+                            target_p1, target_p2 = 13, 12
+                        else:
+                            target_p1, target_p2 = 25, 25
 
-                all_p1 = database.get_mcqs(set_name=set_name, section_group=part1_group, random_order=True, user_id=user_id)
-                all_p2 = database.get_mcqs(set_name=set_name, section_group=part2_group, random_order=True, user_id=user_id)
+                    all_p1 = database.get_mcqs(set_name=set_name, section_group=part1_group, random_order=True, user_id=user_id)
+                    all_p2 = database.get_mcqs(set_name=set_name, section_group=part2_group, random_order=True, user_id=user_id)
 
-                if not all_p1 and not all_p2:
-                    self.send_json({"success": False, "error": f"No questions found for Set {set_name}"}, status_code=404)
-                    return
+                    if not all_p1 and not all_p2:
+                        self.send_json({"success": False, "error": f"No questions found for Set {set_name}"}, status_code=404)
+                        return
 
-                def pick_weighted(pool, count):
+                    def pick_weighted(pool, count):
+                        if not pool:
+                            return []
+                        chosen = []
+                        pool_copy = list(pool)
+                        random.shuffle(pool_copy)
+                        while len(chosen) < count:
+                            for item in pool_copy:
+                                if len(chosen) >= count:
+                                    break
+                                chosen.append(item)
+                        return chosen
+
+                    selected_p1 = pick_weighted(all_p1, target_p1)
+                    selected_p2 = pick_weighted(all_p2, target_p2)
+
+                    combined = []
+                    for q in selected_p1:
+                        q_copy = dict(q)
+                        q_copy['section_title'] = "Part I: Corporate Laws (70 Marks)" if set_name == 'A' else "Part I: Strategic Cost Management (50 Marks)"
+                        combined.append(q_copy)
+
+                    for q in selected_p2:
+                        q_copy = dict(q)
+                        q_copy['section_title'] = "Part II: Economic Laws (30 Marks)" if set_name == 'A' else "Part II: Strategic Performance Management (50 Marks)"
+                        combined.append(q_copy)
+                else:
+                    # CA Final Papers 1-6: draw from subject_id pool
+                    pool = database.get_mcqs(set_name=set_name, subject_id=subject_id, random_order=True, user_id=user_id)
                     if not pool:
-                        return []
+                        self.send_json({"success": False, "error": f"No questions found for {subj.get('name', set_name)}"}, status_code=404)
+                        return
+                    target_n = 25 if mode == 'quick_blitz' else (70 if mode == 'full_mock_70' else 50)
                     chosen = []
                     pool_copy = list(pool)
                     random.shuffle(pool_copy)
-                    while len(chosen) < count:
+                    while len(chosen) < target_n:
                         for item in pool_copy:
-                            if len(chosen) >= count:
+                            if len(chosen) >= target_n:
                                 break
                             chosen.append(item)
-                    return chosen
-
-                selected_p1 = pick_weighted(all_p1, target_p1)
-                selected_p2 = pick_weighted(all_p2, target_p2)
-
-                # Combine and assign section badges
-                combined = []
-                for q in selected_p1:
-                    q_copy = dict(q)
-                    q_copy['section_title'] = "Part I: Corporate Laws (70 Marks)" if set_name == 'A' else "Part I: Strategic Cost Management (50 Marks)"
-                    combined.append(q_copy)
-
-                for q in selected_p2:
-                    q_copy = dict(q)
-                    q_copy['section_title'] = "Part II: Economic Laws (30 Marks)" if set_name == 'A' else "Part II: Strategic Performance Management (50 Marks)"
-                    combined.append(q_copy)
+                    combined = []
+                    for q in chosen:
+                        q_copy = dict(q)
+                        q_copy['section_title'] = q_copy.get('section_group') or subj.get('name', set_name)
+                        combined.append(q_copy)
 
             duration = compute_cbt_duration_minutes(len(combined), mode)
             session_id, final_questions = database.create_server_mock_session(
@@ -2357,6 +2369,20 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             if ok:
                 _invalidate_global_cache()
             self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            return
+
+        elif path == "/api/admin/subject/publish":
+            if not self._require_permission("content.edit", sess, profile):
+                return
+            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            sid = int(data.get('subject_id', 0))
+            pub = bool(data.get('is_published', True))
+            ok = database.set_subject_published(sid, pub)
+            if ok:
+                _invalidate_global_cache()
+                _CACHE.invalidate_prefix("user:")
+                database.log_admin_audit(user_id, profile.get("handle"), "subject.publish", "subject", sid, after={"is_published": pub}, ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
+            self.send_json({"success": ok, "data": database.get_subjects(user_id=user_id)})
             return
 
         elif path == "/api/admin/report/resolve":

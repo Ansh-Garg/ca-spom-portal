@@ -425,19 +425,40 @@
     },
 
     async renderContent(host) {
-      const ov = await api('/api/admin/overview');
+      const [ov, subRes] = await Promise.all([api('/api/admin/overview'), api('/api/v1/subjects')]);
       const a = ov.data || {};
+      const subjects = subRes.data || [];
       const pending = a.pending_mcqs || [];
       const reports = a.open_reports || [];
       const dups = a.duplicate_mcqs || [];
       host.innerHTML = `
         <div class="ui-card" style="margin-bottom:14px">
+          <h3 style="margin-top:0">CA Final &amp; SPOM Papers (Publish Control)</h3>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px">
+            ${subjects.map(s => `
+              <div style="padding:10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm);display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div>
+                  <div style="font-weight:700;font-size:13px">${esc(s.code)} &middot; ${esc(s.name)}</div>
+                  <div style="font-size:12px;color:var(--ds-text-muted)">${s.mcq_count || 0} MCQs &middot; ${s.chapter_count || 0} chapters</div>
+                </div>
+                <button type="button" class="ui-btn ${s.is_published ? 'ui-btn--secondary' : 'ui-btn--primary'}" onclick="adm.toggleSubjectPublish(${s.id}, ${!s.is_published})">${s.is_published ? 'Published' : 'Publish'}</button>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+        <div class="ui-card" style="margin-bottom:14px">
           <h3 style="margin-top:0">Search &amp; Edit Question Bank</h3>
           <form class="adm-filter-bar" onsubmit="event.preventDefault(); adm.searchMcqs()">
             <select id="adm-mcq-set" class="adm-select">
-              <option value="">All Sets</option>
-              <option value="A">Set A</option>
-              <option value="B">Set B</option>
+              <option value="">All Papers</option>
+              <option value="A">Set A (Law SPOM)</option>
+              <option value="B">Set B (SCPM SPOM)</option>
+              <option value="FR">Paper 1 (FR)</option>
+              <option value="AFM">Paper 2 (AFM)</option>
+              <option value="AUDIT">Paper 3 (AUDIT)</option>
+              <option value="DT">Paper 4 (DT)</option>
+              <option value="IDT">Paper 5 (IDT)</option>
+              <option value="IBS">Paper 6 (IBS)</option>
             </select>
             <input id="adm-mcq-q" class="adm-input" style="flex:1;min-width:200px" placeholder="Search question text, topic, chapter, or ID...">
             <button type="submit" class="ui-btn ui-btn--primary">Search MCQs</button>
@@ -573,6 +594,12 @@
         document.getElementById('adm-detail-modal').hidden = true;
         this.searchMcqs();
       }
+    },
+
+    async toggleSubjectPublish(subjectId, isPublished) {
+      const r = await api('/api/admin/subject/publish', { method: 'POST', body: { subject_id: subjectId, is_published: isPublished } });
+      this.toast(r.success ? (isPublished ? 'Paper published.' : 'Paper unpublished.') : (r.error || 'Failed to update paper.'), r.success ? 'success' : 'error');
+      if (r.success) this.loadTab('content');
     },
 
     downloadBulkTemplate(fmt) {

@@ -3131,7 +3131,10 @@ const app = {
     // Header Badges & Headline Stats
     const setBadge = document.getElementById('coverage-set-badge');
     if (setBadge) {
-      setBadge.textContent = this.currentSet === 'A' ? 'Set A · Corporate & Economic Laws' : 'Set B · Strategic Cost & Performance Mgmt';
+      const activeSubj = window.plSubjectCtx?.getSubject?.();
+      setBadge.textContent = (activeSubj && activeSubj.name)
+        ? activeSubj.name
+        : (this.currentSet === 'A' ? 'Set A · Corporate & Economic Laws' : 'Set B · Strategic Cost & Performance Mgmt');
     }
 
     const totalBankEl = document.getElementById('coverage-total-bank');
@@ -4192,18 +4195,22 @@ const app = {
     const sec2Btn = document.getElementById('sec-tab-p2');
 
     if (setName === 'A') {
-      if (sec1Btn) sec1Btn.innerHTML = `Part I: Corp Laws (<span id="sec-count-p1">35</span>)`;
-      if (sec2Btn) sec2Btn.innerHTML = `Part II: Econ Laws (<span id="sec-count-p2">15</span>)`;
+      if (sec1Btn) { sec1Btn.style.display = ''; sec1Btn.innerHTML = `Part I: Corp Laws (<span id="sec-count-p1">35</span>)`; }
+      if (sec2Btn) { sec2Btn.style.display = ''; sec2Btn.innerHTML = `Part II: Econ Laws (<span id="sec-count-p2">15</span>)`; }
+    } else if (setName === 'B') {
+      if (sec1Btn) { sec1Btn.style.display = ''; sec1Btn.innerHTML = `Part I: Strategic Cost (<span id="sec-count-p1">25</span>)`; }
+      if (sec2Btn) { sec2Btn.style.display = ''; sec2Btn.innerHTML = `Part II: Perf Mgmt (<span id="sec-count-p2">25</span>)`; }
     } else {
-      if (sec1Btn) sec1Btn.innerHTML = `Part I: Strategic Cost (<span id="sec-count-p1">25</span>)`;
-      if (sec2Btn) sec2Btn.innerHTML = `Part II: Perf Mgmt (<span id="sec-count-p2">25</span>)`;
+      if (sec1Btn) sec1Btn.style.display = 'none';
+      if (sec2Btn) sec2Btn.style.display = 'none';
     }
 
     const badgeSet = document.getElementById('exam-badge-set');
     if (badgeSet) {
+      const activeSubj = window.plSubjectCtx?.getSubject?.();
       badgeSet.textContent = setName === 'A'
         ? "SET A · CORPORATE & ECONOMIC LAWS (100M)"
-        : "SET B · STRATEGIC COST & PERFORMANCE MGMT (100M)";
+        : (setName === 'B' ? "SET B · STRATEGIC COST & PERFORMANCE MGMT (100M)" : (activeSubj?.name || setName).toUpperCase());
     }
   },
 
@@ -4672,9 +4679,13 @@ const app = {
       if (this.currentSet === 'A') {
         if (p1Label) p1Label.textContent = "Part I: Corporate Laws (70 Marks)";
         if (p2Label) p2Label.textContent = "Part II: Economic Laws (30 Marks)";
-      } else {
+      } else if (this.currentSet === 'B') {
         if (p1Label) p1Label.textContent = "Part I: Strategic Cost Management (50 Marks)";
         if (p2Label) p2Label.textContent = "Part II: Strategic Performance Mgmt (50 Marks)";
+      } else {
+        const activeSubj = window.plSubjectCtx?.getSubject?.();
+        if (p1Label) p1Label.textContent = activeSubj?.name || "Section I";
+        if (p2Label) p2Label.textContent = "Additional Questions";
       }
 
       if (p1Badge) p1Badge.textContent = `${p1.score} / ${p1.max_marks} (${p1.percentage}%)`;

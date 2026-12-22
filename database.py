@@ -1382,7 +1382,7 @@ def get_study_today_recommendations(set_name='A', limit=5, user_id='default'):
 # =========================================================================
 
 def get_mcqs(set_name=None, chapter_code=None, source_tag=None, section_group=None, 
-             difficulty=None, verification_status=None, limit=None, random_order=False, user_id='default'):
+             difficulty=None, verification_status=None, limit=None, random_order=False, user_id='default', subject_id=None):
     conn = get_db_connection()
     cursor = conn.cursor()
     user_id = (user_id or 'default').strip()
@@ -1398,7 +1398,10 @@ def get_mcqs(set_name=None, chapter_code=None, source_tag=None, section_group=No
     """
     params = [user_id, user_id, user_id]
     
-    if set_name:
+    if subject_id is not None:
+        query += " AND (m.subject_id = ? OR UPPER(m.set_name) = UPPER(?))"
+        params.extend([int(subject_id), str(set_name or '')])
+    elif set_name:
         query += " AND m.set_name = ?"
         params.append(set_name.upper())
     if chapter_code and chapter_code != 'all':
@@ -1465,18 +1468,33 @@ def get_mcq_by_id(mcq_id, user_id='default'):
     return dict(row) if row else None
 
 def add_mcq(data, user_id=None, is_admin=False):
+    sid, resolved_code, subj_dict = resolve_subject_context(
+        subject_id=data.get('subject_id') or data.get('subject_code'),
+        set_param=data.get('set_name', 'A'),
+    )
     conn = get_db_connection()
     cursor = conn.cursor()
     
-    set_name = data.get('set_name', 'A').upper()
-    chapter_code = data.get('chapter_code', 'A_DIR')
+    set_name = resolved_code
+    chapter_code = (data.get('chapter_code') or f"{set_name}_GEN").strip()
     
-    section_group = data.get('section_group', '')
+    # Ensure chapter exists in chapters table so newly imported CA Final papers appear immediately
+    cursor.execute("SELECT id FROM chapters WHERE code = ?", (chapter_code,))
+    if not cursor.fetchone():
+        ch_name = (data.get('chapter_name') or data.get('topic') or chapter_code).strip()
+        cursor.execute(
+            "INSERT INTO chapters (code, name, set_name, weightage, subject_id) VALUES (?, ?, ?, ?, ?)",
+            (chapter_code, ch_name, set_name, int(data.get('weightage', 10) or 10), sid)
+        )
+
+    section_group = (data.get('section_group') or '').strip()
     if not section_group:
         if set_name == 'A':
             section_group = 'Part II: Economic Laws (30 Marks)' if chapter_code in ['A_FEMA', 'A_IBC', 'A_PMLA_FCRA', 'A_ARB'] else 'Part I: Corporate Laws (70 Marks)'
-        else:
+        elif set_name == 'B':
             section_group = 'Part II: Strategic Performance Management (50 Marks)' if chapter_code in ['B_PERF', 'B_EVA_DIV', 'B_TP', 'B_STD'] else 'Part I: Strategic Cost Management (50 Marks)'
+        else:
+            section_group = (subj_dict or {}).get('name') or set_name
 
     if is_admin:
         visibility = 'global'
@@ -1487,16 +1505,17 @@ def add_mcq(data, user_id=None, is_admin=False):
 
     cursor.execute("""
         INSERT INTO mcqs (
-            set_name, section_group, chapter_code, topic, subtopic, question, 
+            set_name, subject_id, section_group, chapter_code, topic, subtopic, question, 
             option_a, option_b, option_c, option_d, 
             correct_option, marks, explanation, section_ref, 
             exam_tip, source_tag, difficulty, is_case_study, case_scenario,
             why_incorrect_a, why_incorrect_b, why_incorrect_c, why_incorrect_d,
             source_url_or_ref, source_date, verification_status, is_outdated_law, amendment_notes,
             is_user_uploaded, created_by_user_id, visibility
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         set_name,
+        sid,
         section_group,
         chapter_code,
         data.get('topic', 'General').strip(),
@@ -6420,8 +6439,8 @@ def resolve_subject_context(subject_id=None, set_param=None):
             row = cursor.fetchone()
         if not row and set_param:
             sp = str(set_param).strip().upper()
-            target_code = "SCPM_SPOM" if sp == "B" else "LAW_SPOM"
-            cursor.execute("SELECT * FROM subjects WHERE code = ?", (target_code,))
+            target_code = "SCPM_SPOM" if sp == "B" else ("LAW_SPOM" if sp == "A" else sp)
+            cursor.execute("SELECT * FROM subjects WHERE UPPER(code) = ?", (target_code,))
             row = cursor.fetchone()
         if not row:
             cursor.execute("SELECT * FROM subjects WHERE is_published = 1 ORDER BY id ASC LIMIT 1")
@@ -6429,8 +6448,22 @@ def resolve_subject_context(subject_id=None, set_param=None):
         if not row:
             return 1, ("B" if str(set_param or "").upper() == "B" else "A"), {"id": 1, "code": "LAW_SPOM", "name": "Corporate & Economic Laws (SPOM Set A)", "is_published": 1}
         d = dict(row)
-        legacy_set = "B" if d.get("code") == "SCPM_SPOM" else "A"
+        code = (d.get("code") or "").upper()
+        legacy_set = "B" if code == "SCPM_SPOM" else ("A" if code == "LAW_SPOM" else code)
         return int(d["id"]), legacy_set, d
+    finally:
+        conn.close()
+
+
+def set_subject_published(subject_id, is_published):
+    """Toggle publication status for a CA Final / SPOM subject."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE subjects SET is_published = ? WHERE id = ?", (1 if is_published else 0, int(subject_id)))
+        ok = cursor.rowcount > 0
+        conn.commit()
+        return ok
     finally:
         conn.close()
 
