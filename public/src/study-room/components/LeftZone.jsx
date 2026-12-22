@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { fmtDateOrdinal, fmtNumIN } from '../utils.js';
 import { IconCheck, IconEdit, IconAlert } from '../icons.jsx';
 
@@ -39,7 +39,7 @@ function formatMilestoneDays(m) {
   return `${m.days_left} ${m.days_left === 1 ? 'day' : 'days'} left`;
 }
 
-export default function LeftZone({
+function LeftZone({
   examDate,
   targetAttempt,
   icaiSchedule,
@@ -196,3 +196,5 @@ export default function LeftZone({
     </aside>
   );
 }
+
+export default memo(LeftZone);

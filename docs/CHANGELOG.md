@@ -1,5 +1,10 @@
 # Changelog (`docs/CHANGELOG.md`)
 
+## 2026-12-22 — Efficiency Pass & Creative Top Navbar Hide/Show Toggle
+1. **Creative Top Navigation Toggle (`StudyRoom.jsx`, `design-system.css`, `SettingsDrawer.jsx`, `app/domain/personalization.py`):** Added a subtle top-centre floating notch handle (`.sr-nav-notch`) inside the chromeless Study Room with hover label expansion, click-to-pin/hide, `Alt+N` keyboard shortcut, and a server-synced Settings switch (`study_room_settings.show_top_nav`). When pinned, `.sr-desk` cleanly adjusts height to `calc(100dvh - 64px)` with zero overlap.
+2. **Backend & Network Efficiency (`server.py`, `app/study_room_repo.py`, `api.js`, `features.js`):** Deferred hidden Dashboard fetches on initial Study Room login (`0` wasted dashboard/stats/intelligence/readiness queries), added 5s per-user snapshot cache + 300s global chapters catalog cache, and added `X-Return-Snapshot: 1` single round-trip mutation responses (eliminating follow-up GET requests on every Study Room action).
+3. **Render Efficiency (`AdvancedCalendar.jsx`, `LeftZone.jsx`, `CentreZone.jsx`, `StudyRoom.jsx`):** Isolated the 1-second `LiveClock` into its own `React.memo` component so the calendar grid no longer re-renders every second, and memoized `LeftZone`, `CentreZone`, `AdvancedCalendar`, and action handlers. Bumped asset cache version to `20261222j`.
+
 ## 2026-12-22 — Complete Study Room Redesign (Chromeless 3-Zone Desk, Right Rail, Personalisation & Full Sync)
 1. **Default Landing & Chromeless Shell (`public/app.js`, `public/index.html`, `public/features.js`, `public/design-system.css`):** Set Study Room as the direct post-login landing view (`activeTab: 'study-room'`), removed the conventional top navigation bar, footer, and welcome overlays inside Study Room (`body.sr-workspace-active`), and introduced a compact fixed 52px extreme-right vertical navigation rail with hover tooltips and contextual slide-over tool drawers (`Overview`, `Calendar`, `Targets`, `Syllabus`, `Revision`, `Analytics`, `Settings`, plus quick Practice/Mocks/Mistakes portal links).
 2. **Three-Zone Desktop Layout (`1440×900` single viewport):**

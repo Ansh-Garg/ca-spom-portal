@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { studyRoomApi, loadCachedSnapshot } from './api.js';
 import { playChime, sendBrowserNotification } from './audio.js';
 import { todayISO, SUBJECT_LABEL_MAP, fmtDateOrdinal } from './utils.js';
@@ -160,45 +160,97 @@ export default function StudyRoom() {
 
   useEffect(() => {
     refresh(true);
-    return () => clearTimeout(syncedTimerRef.current);
+    return () => {
+      clearTimeout(syncedTimerRef.current);
+      document.body.classList.remove('sr-topnav-pinned');
+    };
   }, [refresh]);
+
+  const showTopNav = Boolean(data?.settings?.show_top_nav);
+
+  useEffect(() => {
+    document.body.classList.toggle('sr-topnav-pinned', showTopNav);
+  }, [showTopNav]);
+
+  const act = useCallback(async (fn, successMsg = null) => {
+    setSyncState('syncing');
+    try {
+      const res = await fn();
+      if (res && res.snapshot) {
+        setData(res.snapshot);
+      } else {
+        const fresh = await studyRoomApi.fetchSnapshot();
+        setData(fresh);
+      }
+      markSynced();
+      if (successMsg) window.app?.showToast?.(successMsg, 'success');
+      return res;
+    } catch (err) {
+      setSyncState('error');
+      window.app?.showToast?.(err.message || 'Sync failed. Please retry.', 'error');
+      throw err;
+    }
+  }, [markSynced]);
+
+  const toggleTopNav = useCallback(() => {
+    const next = !Boolean(data?.settings?.show_top_nav);
+    act(() => studyRoomApi.saveSettings({ show_top_nav: next }));
+  }, [act, data?.settings?.show_top_nav]);
 
   useEffect(() => {
     const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      const inField = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
       if (e.key === 'Escape') {
         if (editingMs) setEditingMs(null);
         else if (activeTool !== 'overview') setActiveTool('overview');
+      } else if (!inField && e.altKey && (e.key === 'n' || e.key === 'N')) {
+        e.preventDefault();
+        toggleTopNav();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editingMs, activeTool]);
+  }, [editingMs, activeTool, toggleTopNav]);
 
-  const toast = (msg, type = 'info') => window.app?.showToast?.(msg, type);
-
-  const act = async (fn, successMsg = null) => {
-    setSyncState('syncing');
-    try {
-      const res = await fn();
-      const fresh = await studyRoomApi.fetchSnapshot();
-      setData(fresh);
-      markSynced();
-      if (successMsg) toast(successMsg, 'success');
-      return res;
-    } catch (err) {
-      setSyncState('error');
-      toast(err.message || 'Sync failed. Please retry.', 'error');
-      throw err;
-    }
-  };
-
-  const openMilestoneEditor = (m) => {
+  const openMilestoneEditor = useCallback((m) => {
     setEditingMs(m);
     setMsTitle(m.title || '');
     setMsDate(m.target_date || '');
     setMsNotes(m.notes || '');
     setMsDone(Boolean(m.completed));
-  };
+  }, []);
+
+  const openSettingsDrawer = useCallback(() => setActiveTool('settings'), []);
+
+  const handlers = useMemo(() => ({
+    onSaveSettings: (patch) => act(() => studyRoomApi.saveSettings(patch)),
+    onToggleMilestone: (id) => act(() => studyRoomApi.toggleMilestone(id)),
+    onResetMilestones: () => act(() => studyRoomApi.resetMilestones(), 'Milestones reset'),
+    onLogSession: (payload) => act(() => studyRoomApi.logSession(payload)),
+    onSaveTarget: (payload) => act(() => studyRoomApi.upsertTarget(payload)),
+    onToggleTarget: (id) => act(() => studyRoomApi.toggleTarget(id)),
+    onDeleteTarget: (id) => act(() => studyRoomApi.deleteTarget(id)),
+    onUpsertChecklist: (payload) => act(() => studyRoomApi.upsertChecklist(payload)),
+    onImportChapters: async (code) => {
+      const r = await act(() => studyRoomApi.importChapters(code));
+      window.app?.showToast?.(r.imported ? `Imported ${r.imported} chapters` : 'No new chapters', 'info');
+    },
+    onBulkAdd: async (code, lines) => {
+      const r = await act(() => studyRoomApi.bulkAddChecklist(code, lines));
+      window.app?.showToast?.(`Added ${r.imported || 0} topics`, 'success');
+    },
+    onDeleteChecklist: (id) => act(() => studyRoomApi.deleteChecklist(id)),
+    onSaveRevision: (payload) => act(() => studyRoomApi.upsertRevision(payload)),
+    onAdvanceRevision: (id) => act(() => studyRoomApi.advanceRevision(id)),
+    onDeleteRevision: (id) => act(() => studyRoomApi.deleteRevision(id)),
+    onSaveReminder: (payload) => act(() => studyRoomApi.upsertReminder(payload)),
+    onToggleReminder: (id) => act(() => studyRoomApi.toggleReminder(id)),
+    onDeleteReminder: (id) => act(() => studyRoomApi.deleteReminder(id)),
+    onUpsertEvent: (payload) => act(() => studyRoomApi.upsertEvent(payload)),
+    onMoveEvent: (payload) => act(() => studyRoomApi.moveEvent(payload)),
+    onDeleteEvent: (id) => act(() => studyRoomApi.deleteEvent(id)),
+  }), [act]);
 
   const saveMilestone = async (e) => {
     e.preventDefault();
@@ -244,37 +296,24 @@ export default function StudyRoom() {
   }
 
   const snap = data || {};
-  const handlers = {
-    onSaveSettings: (patch) => act(() => studyRoomApi.saveSettings(patch)),
-    onToggleMilestone: (id) => act(() => studyRoomApi.toggleMilestone(id)),
-    onResetMilestones: () => act(() => studyRoomApi.resetMilestones(), 'Milestones reset'),
-    onLogSession: (payload) => act(() => studyRoomApi.logSession(payload)),
-    onSaveTarget: (payload) => act(() => studyRoomApi.upsertTarget(payload)),
-    onToggleTarget: (id) => act(() => studyRoomApi.toggleTarget(id)),
-    onDeleteTarget: (id) => act(() => studyRoomApi.deleteTarget(id)),
-    onUpsertChecklist: (payload) => act(() => studyRoomApi.upsertChecklist(payload)),
-    onImportChapters: async (code) => {
-      const r = await act(() => studyRoomApi.importChapters(code));
-      toast(r.imported ? `Imported ${r.imported} chapters` : 'No new chapters', 'info');
-    },
-    onBulkAdd: async (code, lines) => {
-      const r = await act(() => studyRoomApi.bulkAddChecklist(code, lines));
-      toast(`Added ${r.imported || 0} topics`, 'success');
-    },
-    onDeleteChecklist: (id) => act(() => studyRoomApi.deleteChecklist(id)),
-    onSaveRevision: (payload) => act(() => studyRoomApi.upsertRevision(payload)),
-    onAdvanceRevision: (id) => act(() => studyRoomApi.advanceRevision(id)),
-    onDeleteRevision: (id) => act(() => studyRoomApi.deleteRevision(id)),
-    onSaveReminder: (payload) => act(() => studyRoomApi.upsertReminder(payload)),
-    onToggleReminder: (id) => act(() => studyRoomApi.toggleReminder(id)),
-    onDeleteReminder: (id) => act(() => studyRoomApi.deleteReminder(id)),
-    onUpsertEvent: (payload) => act(() => studyRoomApi.upsertEvent(payload)),
-    onMoveEvent: (payload) => act(() => studyRoomApi.moveEvent(payload)),
-    onDeleteEvent: (id) => act(() => studyRoomApi.deleteEvent(id)),
-  };
 
   return (
     <div className="sr-desk" data-sync={syncState}>
+      {/* Creative floating top-centre notch to reveal / pin / hide the top navigation bar (Alt+N) */}
+      <button
+        type="button"
+        className={`sr-nav-notch${showTopNav ? ' is-pinned' : ''}`}
+        onClick={toggleTopNav}
+        aria-expanded={showTopNav}
+        aria-label={showTopNav ? 'Hide navigation bar' : 'Show navigation bar'}
+        title={showTopNav ? 'Hide navigation bar (Alt+N)' : 'Show navigation bar (Alt+N)'}
+      >
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {showTopNav ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
+        </svg>
+        <span className="sr-nav-notch-lbl">{showTopNav ? 'Hide bar' : 'Nav'}</span>
+      </button>
+
       {/* LEFT ZONE (30%): Countdown & Milestone Timeline */}
       <LeftZone
         examDate={snap.exam_date}
@@ -285,7 +324,7 @@ export default function StudyRoom() {
         settings={snap.settings}
         onToggleMilestone={handlers.onToggleMilestone}
         onEditMilestone={openMilestoneEditor}
-        onOpenSettings={() => setActiveTool('settings')}
+        onOpenSettings={openSettingsDrawer}
       />
 
       {/* CENTRE ZONE (38%): Pomodoro Focus Environment & Quote */}

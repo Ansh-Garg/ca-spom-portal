@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, memo } from 'react';
 import {
   SUBJECT_LABEL_MAP,
   fmtClock,
@@ -38,7 +38,31 @@ function getWeekStart(dt) {
   return copy;
 }
 
-export default function AdvancedCalendar({
+const LiveClock = memo(function LiveClock({ clockFormat, onToggleFormat }) {
+  const [nowTick, setNowTick] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNowTick(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="sr-live-clock">
+      <div>
+        <strong className="sr-live-time">{fmtClock(nowTick, clockFormat)}</strong>
+        <div className="sr-live-date">{fmtDateWithDayOrdinal(nowTick)}</div>
+      </div>
+      <button
+        type="button"
+        className="sr-micro-btn sr-micro-btn--outline"
+        onClick={onToggleFormat}
+        title="Toggle 12h / 24h clock"
+      >
+        {clockFormat.toUpperCase()}
+      </button>
+    </div>
+  );
+});
+
+function AdvancedCalendar({
   events = [],
   targets = [],
   revisions = [],
@@ -61,7 +85,6 @@ export default function AdvancedCalendar({
   const activeSubjects = useMemo(() => getActiveSubjectOptions(personalization), [personalization]);
   const activeCodes = useMemo(() => new Set(activeSubjects.map((s) => s.code)), [activeSubjects]);
 
-  const [nowTick, setNowTick] = useState(() => new Date());
   const [cursorIso, setCursorIso] = useState(todayStr);
   const [selectedDate, setSelectedDate] = useState(todayStr);
   const [dragEvent, setDragEvent] = useState(null);
@@ -71,11 +94,6 @@ export default function AdvancedCalendar({
   const [evModal, setEvModal] = useState(false);
   const [evForm, setEvForm] = useState(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    const id = setInterval(() => setNowTick(new Date()), 1000);
-    return () => clearInterval(id);
-  }, []);
 
   // Build unified calendar items map keyed by YYYY-MM-DD
   const itemsByDate = useMemo(() => {
@@ -348,22 +366,12 @@ export default function AdvancedCalendar({
 
   return (
     <aside className={`sr-zone sr-zone-right${expanded ? ' is-expanded' : ''}`} aria-label="Calendar and Live Clock">
-      {/* Live Local Clock */}
+      {/* Isolated Live Local Clock (ticks 1Hz without re-rendering calendar grid) */}
       {!expanded && (
-        <div className="sr-live-clock">
-          <div>
-            <strong className="sr-live-time">{fmtClock(nowTick, clockFormat)}</strong>
-            <div className="sr-live-date">{fmtDateWithDayOrdinal(nowTick)}</div>
-          </div>
-          <button
-            type="button"
-            className="sr-micro-btn sr-micro-btn--outline"
-            onClick={() => onSaveSettings({ clock_format: clockFormat === '12h' ? '24h' : '12h' })}
-            title="Toggle 12h / 24h clock"
-          >
-            {clockFormat.toUpperCase()}
-          </button>
-        </div>
+        <LiveClock
+          clockFormat={clockFormat}
+          onToggleFormat={() => onSaveSettings({ clock_format: clockFormat === '12h' ? '24h' : '12h' })}
+        />
       )}
 
       {/* Calendar Controls */}
@@ -650,3 +658,5 @@ export default function AdvancedCalendar({
     </aside>
   );
 }
+
+export default memo(AdvancedCalendar);

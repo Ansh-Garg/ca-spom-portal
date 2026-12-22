@@ -688,8 +688,8 @@ const app = {
   },
 
   async _ensureAppBundlesLoaded() {
-    await this._loadScriptOnce('dist/src/react-app.js?v=20261222i', 'pl-react-bundle');
-    await this._loadScriptOnce('dist/features.js?v=20261222i', 'pl-features-bundle');
+    await this._loadScriptOnce('dist/src/react-app.js?v=20261222j', 'pl-react-bundle');
+    await this._loadScriptOnce('dist/features.js?v=20261222j', 'pl-features-bundle');
   },
 
   openAuthScreen(mode = 'login', preferred = null) {
@@ -1893,6 +1893,9 @@ const app = {
 
     this.activeTab = tabName;
     document.body.classList.toggle('sr-workspace-active', tabName === 'study-room');
+    if (tabName !== 'study-room') {
+      document.body.classList.remove('sr-topnav-pinned');
+    }
     if (tabName !== 'mock' && tabName !== 'practice') {
       if (this.mockExam) this.mockExam.active = false;
       if (this.practiceState) this.practiceState.active = false;

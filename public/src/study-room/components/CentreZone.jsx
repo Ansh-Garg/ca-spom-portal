@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, memo } from 'react';
 import { SUBJECT_LABEL_MAP, getActiveSubjectOptions, pad2 } from '../utils.js';
 import { playChime, playStartBeep, sendBrowserNotification, unlockAudio } from '../audio.js';
 import { STUDY_QUOTES } from '../quotes.js';
@@ -27,7 +27,7 @@ function writeRunState(state) {
   } catch (e) {}
 }
 
-export default function CentreZone({
+function CentreZone({
   personalization,
   settings,
   dbChapters = [],
@@ -342,3 +342,5 @@ export default function CentreZone({
     </main>
   );
 }
+
+export default memo(CentreZone);

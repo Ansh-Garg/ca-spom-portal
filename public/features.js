@@ -91,7 +91,12 @@
 
     async initAfterAuth() {
       if (!window.app || !window.app.isAuthenticated) return;
-      await this.loadDashboardSummary();
+      // Efficiency: skip heavy dashboard queries when landing directly on Study Room
+      if (!document.body.classList.contains('sr-workspace-active')) {
+        await this.loadDashboardSummary();
+      } else if (this.prefs) {
+        this.applyPreferences(this.prefs);
+      }
 
       // Track guest session count for Google link nudge (7-day dismissal, never during practice/mock)
       const p = window.app.userProfile || {};

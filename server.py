@@ -2461,118 +2461,101 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=400)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "targets/toggle":
                 item, err = study_room_repo.toggle_target(database, user_id, int(data.get("id", 0)))
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=404)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "targets/delete":
                 ok = study_room_repo.delete_target(database, user_id, int(data.get("id", 0)))
-                _invalidate_user_cache(user_id)
-                self.send_json({"success": ok})
+                _sr_ok({"success": ok})
                 return
             elif sub == "checklist":
                 if data.get("action") == "import_chapters":
                     cnt = study_room_repo.import_subject_chapters_to_checklist(database, user_id, data.get("subject_code", "FR"))
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "imported": cnt})
+                    _sr_ok({"success": True, "imported": cnt})
                     return
                 if data.get("action") == "bulk_add":
                     lines = data.get("lines") or []
                     if isinstance(lines, str):
                         lines = [ln.strip() for ln in lines.splitlines() if ln.strip()]
                     cnt = study_room_repo.bulk_add_checklist_items(database, user_id, data.get("subject_code", "FR"), lines)
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "imported": cnt})
+                    _sr_ok({"success": True, "imported": cnt})
                     return
                 item, err = study_room_repo.upsert_checklist_item(database, user_id, data)
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=400)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "checklist/delete":
                 ok = study_room_repo.delete_checklist_item(database, user_id, int(data.get("id", 0)))
-                _invalidate_user_cache(user_id)
-                self.send_json({"success": ok})
+                _sr_ok({"success": ok})
                 return
             elif sub == "reminders":
                 item, err = study_room_repo.upsert_reminder(database, user_id, data)
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=400)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "reminders/delete":
                 ok = study_room_repo.delete_reminder(database, user_id, int(data.get("id", 0)))
-                _invalidate_user_cache(user_id)
-                self.send_json({"success": ok})
+                _sr_ok({"success": ok})
                 return
             elif sub == "sessions":
                 item, err = study_room_repo.log_pomodoro_session(database, user_id, data)
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=400)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "revisions":
                 item, err = study_room_repo.upsert_revision_item(database, user_id, data)
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=400)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "revisions/delete":
                 ok = study_room_repo.delete_revision_item(database, user_id, int(data.get("id", 0)))
-                _invalidate_user_cache(user_id)
-                self.send_json({"success": ok})
+                _sr_ok({"success": ok})
                 return
             elif sub == "mission":
                 item, err = study_room_repo.save_mission_update(database, user_id, data)
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=400)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "events":
                 item, err, code = study_room_repo.upsert_calendar_event(database, user_id, data)
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=code)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "events/move":
                 item, err, code = study_room_repo.move_calendar_event(database, user_id, data)
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=code)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": item})
+                    _sr_ok({"success": True, "data": item})
                 return
             elif sub == "events/delete":
                 ok = study_room_repo.delete_calendar_event(database, user_id, int(data.get("id", 0)))
-                _invalidate_user_cache(user_id)
-                self.send_json({"success": ok})
+                _sr_ok({"success": ok})
                 return
             elif sub == "settings":
                 updated, err = study_room_repo.save_study_room_settings(database, user_id, data)
                 if err:
                     self.send_json({"success": False, "error": err}, status_code=400)
                 else:
-                    _invalidate_user_cache(user_id)
-                    self.send_json({"success": True, "data": updated})
+                    _sr_ok({"success": True, "data": updated})
                 return
             elif sub == "exam-date":
                 from app.domain.icai_schedule import (

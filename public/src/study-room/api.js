@@ -25,8 +25,15 @@ async function req(path, opts = {}) {
   if (!res.ok || data.success === false) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
+  if (data.snapshot) saveCachedSnapshot(data.snapshot);
   return data;
 }
+
+const postSnap = (path, body) => req(path, {
+  method: 'POST',
+  headers: { 'X-Return-Snapshot': '1' },
+  body,
+});
 
 export const studyRoomApi = {
   async fetchSnapshot() {
@@ -35,84 +42,86 @@ export const studyRoomApi = {
     return res.data;
   },
   saveExamDate(exam_date, target_attempt = '') {
-    return req('/api/v1/study-room/exam-date', { method: 'POST', body: { exam_date, target_attempt } });
+    return postSnap('/api/v1/study-room/exam-date', { exam_date, target_attempt });
   },
   saveCaFinalSchedule(ca_final_attempt, ca_final_group = 'both') {
-    return req('/api/v1/study-room/exam-date', {
-      method: 'POST',
-      body: { mode: 'ca_final', ca_final_attempt, ca_final_group },
+    return postSnap('/api/v1/study-room/exam-date', {
+      mode: 'ca_final',
+      ca_final_attempt,
+      ca_final_group,
     });
   },
   saveSpomDate(spom_set, booked_date) {
-    return req('/api/v1/study-room/exam-date', {
-      method: 'POST',
-      body: { mode: 'spom', spom_set, booked_date: booked_date || '' },
+    return postSnap('/api/v1/study-room/exam-date', {
+      mode: 'spom',
+      spom_set,
+      booked_date: booked_date || '',
     });
   },
   updateMission(payload) {
-    return req('/api/v1/study-room/mission', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/mission', payload);
   },
   toggleMilestone(id) {
-    return req('/api/v1/study-room/mission', { method: 'POST', body: { action: 'toggle', id } });
+    return postSnap('/api/v1/study-room/mission', { action: 'toggle', id });
   },
   resetMilestones() {
-    return req('/api/v1/study-room/mission', { method: 'POST', body: { action: 'reset_defaults' } });
+    return postSnap('/api/v1/study-room/mission', { action: 'reset_defaults' });
   },
   upsertEvent(payload) {
-    return req('/api/v1/study-room/events', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/events', payload);
   },
   moveEvent(payload) {
-    return req('/api/v1/study-room/events/move', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/events/move', payload);
   },
   deleteEvent(id) {
-    return req('/api/v1/study-room/events/delete', { method: 'POST', body: { id } });
+    return postSnap('/api/v1/study-room/events/delete', { id });
   },
   saveSettings(payload) {
-    return req('/api/v1/study-room/settings', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/settings', payload);
   },
   upsertTarget(payload) {
-    return req('/api/v1/study-room/targets', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/targets', payload);
   },
   toggleTarget(id) {
-    return req('/api/v1/study-room/targets/toggle', { method: 'POST', body: { id } });
+    return postSnap('/api/v1/study-room/targets/toggle', { id });
   },
   deleteTarget(id) {
-    return req('/api/v1/study-room/targets/delete', { method: 'POST', body: { id } });
+    return postSnap('/api/v1/study-room/targets/delete', { id });
   },
   upsertChecklist(payload) {
-    return req('/api/v1/study-room/checklist', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/checklist', payload);
   },
   importChapters(subject_code) {
-    return req('/api/v1/study-room/checklist', { method: 'POST', body: { action: 'import_chapters', subject_code } });
+    return postSnap('/api/v1/study-room/checklist', { action: 'import_chapters', subject_code });
   },
   bulkAddChecklist(subject_code, lines) {
-    return req('/api/v1/study-room/checklist', { method: 'POST', body: { action: 'bulk_add', subject_code, lines } });
+    return postSnap('/api/v1/study-room/checklist', { action: 'bulk_add', subject_code, lines });
   },
   deleteChecklist(id) {
-    return req('/api/v1/study-room/checklist/delete', { method: 'POST', body: { id } });
+    return postSnap('/api/v1/study-room/checklist/delete', { id });
   },
   upsertReminder(payload) {
-    return req('/api/v1/study-room/reminders', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/reminders', payload);
   },
   toggleReminder(id) {
-    return req('/api/v1/study-room/reminders', { method: 'POST', body: { action: 'toggle', id } });
+    return postSnap('/api/v1/study-room/reminders', { action: 'toggle', id });
   },
   markReminderFired(id) {
     return req('/api/v1/study-room/reminders', { method: 'POST', body: { action: 'fired', id } });
   },
   deleteReminder(id) {
-    return req('/api/v1/study-room/reminders/delete', { method: 'POST', body: { id } });
+    return postSnap('/api/v1/study-room/reminders/delete', { id });
   },
   logSession(payload) {
-    return req('/api/v1/study-room/sessions', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/sessions', payload);
   },
   upsertRevision(payload) {
-    return req('/api/v1/study-room/revisions', { method: 'POST', body: payload });
+    return postSnap('/api/v1/study-room/revisions', payload);
   },
   advanceRevision(id) {
-    return req('/api/v1/study-room/revisions', { method: 'POST', body: { action: 'advance', id } });
+    return postSnap('/api/v1/study-room/revisions', { action: 'advance', id });
   },
   deleteRevision(id) {
-    return req('/api/v1/study-room/revisions/delete', { method: 'POST', body: { id } });
+    return postSnap('/api/v1/study-room/revisions/delete', { id });
   },
 };

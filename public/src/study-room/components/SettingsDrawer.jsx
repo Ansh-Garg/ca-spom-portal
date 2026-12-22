@@ -44,6 +44,7 @@ export default function SettingsDrawer({
   const [completeChime, setCompleteChime] = useState(st.complete_chime_enabled !== false);
   const [clockFormat, setClockFormat] = useState(st.clock_format || '12h');
   const [calView, setCalView] = useState(st.calendar_view || 'month');
+  const [showTopNav, setShowTopNav] = useState(Boolean(st.show_top_nav));
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -67,6 +68,7 @@ export default function SettingsDrawer({
         complete_chime_enabled: completeChime,
         clock_format: clockFormat,
         calendar_view: calView,
+        show_top_nav: showTopNav,
       });
     } finally {
       setSaving(false);
@@ -222,6 +224,10 @@ export default function SettingsDrawer({
               </select>
             </label>
           </div>
+          <label className="sr-check-row">
+            <input type="checkbox" checked={showTopNav} onChange={(e) => setShowTopNav(e.target.checked)} />
+            <span>Show top navigation bar (Alt+N)</span>
+          </label>
           <button type="submit" className="btn btn-primary btn-sm" disabled={saving} style={{ alignSelf: 'flex-start' }}>
             {saving ? 'Saving...' : 'Save Settings'}
           </button>
