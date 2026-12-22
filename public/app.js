@@ -651,9 +651,40 @@ const app = {
     try { history.pushState({}, '', route); } catch (e) {}
   },
 
+  _ensureGsiLoaded() {
+    if (window.google?.accounts?.id || document.getElementById('pl-gsi-script')) return;
+    if (!this.googleClientId && !this.authConfig?.google_client_id) return;
+    const s = document.createElement('script');
+    s.id = 'pl-gsi-script';
+    s.src = 'https://accounts.google.com/gsi/client';
+    s.async = true;
+    s.defer = true;
+    s.onload = () => { try { this.renderAuthGoogleButton(); } catch (e) {} };
+    document.head.appendChild(s);
+  },
+
+  _loadScriptOnce(src, id) {
+    if (document.getElementById(id)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const s = document.createElement('script');
+      s.id = id;
+      s.src = src;
+      s.defer = true;
+      s.onload = () => resolve();
+      s.onerror = () => resolve();
+      document.body.appendChild(s);
+    });
+  },
+
+  async _ensureAppBundlesLoaded() {
+    await this._loadScriptOnce('dist/src/react-app.js?v=20261222b', 'pl-react-bundle');
+    await this._loadScriptOnce('dist/features.js?v=20261222b', 'pl-features-bundle');
+  },
+
   openAuthScreen(mode = 'login', preferred = null) {
     const modal = document.getElementById('auth-screen-modal');
     if (!modal) return;
+    this._ensureGsiLoaded();
     this.switchAuthScreen(mode);
     modal.classList.add('active');
     if (mode === 'login' && preferred === 'google') {
@@ -1082,6 +1113,7 @@ const app = {
   async bootstrapAuthenticatedApp() {
     this.clearGuestIdentity();
     this.updateWorkspaceUI();
+    await this._ensureAppBundlesLoaded();
     try {
       let prefSubId = null;
       try {
