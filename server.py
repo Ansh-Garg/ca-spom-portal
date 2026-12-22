@@ -486,7 +486,24 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
 
-        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/disclaimer", "/app", "/contact"}
+        if path in ("/privacy", "/terms", "/disclaimer", "/contact", "/delete-account", "/cookies", "/install", "/sitemap.xml"):
+            from app import legal_pages
+            rendered = legal_pages.render_legal_or_trust_page(path)
+            if not rendered:
+                self.send_response(404)
+                self.end_headers()
+                self.wfile.write(b"Not found")
+                return
+            status_code, ctype, raw_bytes = rendered
+            self.send_response(status_code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "public, max-age=300")
+            self.send_header("Content-Length", str(len(raw_bytes)))
+            self.end_headers()
+            self.wfile.write(raw_bytes)
+            return
+
+        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/app"}
         if not path.startswith("/api/"):
             target = "/index.html" if (path in spa_routes or path.startswith("/profile/") or path.startswith("/settings/")) else path
             if self._serve_static_optimized(target):
@@ -1306,7 +1323,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         # Serve SPA routes cleanly via public/index.html, or static files
-        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/privacy", "/terms", "/disclaimer", "/app", "/contact"}
+        spa_routes = {"/", "/login", "/signup", "/choose-id", "/recover", "/settings", "/app"}
         if path in spa_routes or path.startswith("/profile/"):
             self.path = "/index.html"
         return super().do_GET()
