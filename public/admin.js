@@ -449,6 +449,8 @@
           <textarea id="adm-bulk-raw" class="adm-input" rows="4" style="width:100%;font-family:monospace;font-size:12px" placeholder='[{"set_name":"A","chapter_code":"A_DIR","question":"...","option_a":"...","option_b":"...","option_c":"...","option_d":"...","correct_option":"A"}]'></textarea>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
             <input type="file" accept=".json,.csv" onchange="adm.loadBulkFile(this)" style="font-size:13px">
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.downloadBulkTemplate('csv')">Download CSV Template</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.downloadBulkTemplate('json')">Download JSON Template</button>
             <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.previewBulkImport()">Validate &amp; Preview</button>
             <button type="button" class="ui-btn ui-btn--primary" id="adm-bulk-upload-btn" disabled onclick="adm.submitBulkImport()">Upload Valid MCQs</button>
           </div>
@@ -571,6 +573,41 @@
         document.getElementById('adm-detail-modal').hidden = true;
         this.searchMcqs();
       }
+    },
+
+    downloadBulkTemplate(fmt) {
+      const sample = [{
+        set_name: 'A',
+        chapter_code: 'A_DIR',
+        topic: 'Independent Directors',
+        question: 'Sample question text under Section 149 of the Companies Act, 2013?',
+        option_a: 'Option A text',
+        option_b: 'Option B text',
+        option_c: 'Option C text',
+        option_d: 'Option D text',
+        correct_option: 'B',
+        explanation: 'Concise statutory rationale citing Section 149.',
+        section_ref: 'Section 149(6)',
+        source_tag: 'ICAI BoS Module',
+        difficulty: 'medium'
+      }];
+      let content = '';
+      let mime = 'application/json';
+      let ext = 'json';
+      if (fmt === 'csv') {
+        const cols = Object.keys(sample[0]);
+        const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+        content = [cols.join(','), cols.map(c => escCsv(sample[0][c])).join(',')].join('\n');
+        mime = 'text/csv';
+        ext = 'csv';
+      } else {
+        content = JSON.stringify(sample, null, 2);
+      }
+      const blob = new Blob([content], { type: mime });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `prepledger-mcq-template.${ext}`;
+      a.click();
     },
 
     loadBulkFile(input) {

@@ -460,8 +460,61 @@ function ProgressExplorer({ chapters, subject }) {
     );
   }
 
+  const dash = window.plFeatures?._lastDashData || {};
+  const readiness = dash.readiness || window.app?.readinessState || {};
+  const readinessPct = Math.round(Number(readiness.score || readiness.readiness_score || 0));
+  const recentMocks = Array.isArray(dash.recent_mocks) ? dash.recent_mocks.slice(0, 8).reverse() : [];
+
   return (
     <div className="pl-react-enter">
+      <div className="pl-dash-grid" style={{ marginBottom: 'var(--ds-space-4)' }}>
+        <div className="card">
+          <div className="card-body">
+            <div className="pl-kicker">Exam Readiness</div>
+            <div style={{ fontSize: '24px', fontWeight: 800, margin: '4px 0', fontVariantNumeric: 'tabular-nums' }}>
+              {readinessPct}% readiness
+            </div>
+            <div style={{ fontSize: '13px', color: 'var(--ds-text-muted)' }}>
+              {readinessPct >= 50 ? 'Above the 50% SPOM pass benchmark. Maintain with timed mocks.' : 'Build toward the 50% benchmark with unseen & weak-chapter drills.'}
+            </div>
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-body">
+            <div className="pl-kicker">Mock Performance Trend</div>
+            {recentMocks.length > 0 ? (
+              <div>
+                <svg viewBox="0 0 240 56" width="100%" height="56" aria-label="Mock score trend" style={{ display: 'block', marginTop: '6px' }}>
+                  {recentMocks.length === 1 ? (
+                    <circle cx="120" cy={48 - (Math.min(100, Math.max(0, Number(recentMocks[0].percentage || 0))) / 100) * 40} r="4" fill="var(--ds-primary)" />
+                  ) : (
+                    <polyline
+                      fill="none"
+                      stroke="var(--ds-primary)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      points={recentMocks.map((m, i) => {
+                        const x = 8 + (i / (recentMocks.length - 1)) * 224;
+                        const y = 48 - (Math.min(100, Math.max(0, Number(m.percentage || 0))) / 100) * 40;
+                        return `${x.toFixed(1)},${y.toFixed(1)}`;
+                      }).join(' ')}
+                    />
+                  )}
+                </svg>
+                <div style={{ fontSize: '12px', color: 'var(--ds-text-muted)', marginTop: '4px' }}>
+                  Latest: <strong>{Math.round(Number(recentMocks[recentMocks.length - 1]?.percentage || 0))}%</strong> across {recentMocks.length} mock{recentMocks.length > 1 ? 's' : ''}
+                </div>
+              </div>
+            ) : (
+              <div style={{ fontSize: '13px', color: 'var(--ds-text-muted)', marginTop: '6px' }}>
+                Complete your first timed mock to see your score trend.
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: 'var(--ds-space-4)', alignItems: 'center' }}>
         <input
           type="search"

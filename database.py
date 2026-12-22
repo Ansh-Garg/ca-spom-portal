@@ -3550,6 +3550,10 @@ def get_landing_stats():
     counts = {r['set_name']: r['c'] for r in cursor.fetchall()}
     cursor.execute("SELECT set_name, COUNT(*) AS c FROM chapters GROUP BY set_name")
     ch_counts = {r['set_name']: r['c'] for r in cursor.fetchall()}
+    cursor.execute("SELECT COUNT(*) AS c FROM users")
+    total_learners = int((cursor.fetchone() or {'c': 0})['c'])
+    cursor.execute("SELECT COUNT(*) AS c FROM mock_sessions WHERE status = 'submitted'")
+    total_mocks = int((cursor.fetchone() or {'c': 0})['c'])
     conn.close()
     return {
         "set_a_mcqs": counts.get("A", 0),
@@ -3557,6 +3561,8 @@ def get_landing_stats():
         "total_mcqs": counts.get("A", 0) + counts.get("B", 0),
         "set_a_chapters": ch_counts.get("A", 0),
         "set_b_chapters": ch_counts.get("B", 0),
+        "total_learners": total_learners,
+        "total_mocks": total_mocks,
     }
 
 

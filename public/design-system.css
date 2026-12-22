@@ -597,10 +597,10 @@ body[data-font="xl"] { font-size: 19px; }
   line-height: 1.4;
 }
 .badge-neutral { background: var(--ds-surface-2); color: var(--ds-text); }
-.badge-success { background: var(--ds-success-bg); color: var(--ds-success); }
-.badge-warning { background: var(--ds-warning-bg); color: var(--ds-warning); }
-.badge-danger { background: var(--ds-danger-bg); color: var(--ds-danger); }
-.badge-info { background: var(--ds-info-bg); color: var(--ds-info); }
+.badge-success, .badge.success { background: var(--ds-success-bg); color: var(--ds-success); }
+.badge-warning, .badge.warning { background: var(--ds-warning-bg); color: var(--ds-warning); }
+.badge-danger, .badge.danger { background: var(--ds-danger-bg); color: var(--ds-danger); }
+.badge-info, .badge.primary { background: var(--ds-info-bg); color: var(--ds-info); }
 
 .input,
 .select,

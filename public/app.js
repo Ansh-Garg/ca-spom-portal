@@ -632,6 +632,17 @@ const app = {
           const el = document.getElementById(id);
           if (el && val !== undefined) el.textContent = val;
         });
+        const spEl = document.getElementById('landing-social-proof');
+        if (spEl && (s.total_mcqs || s.total_learners || s.total_mocks)) {
+          const parts = [];
+          if (s.total_mcqs) parts.push(`${Number(s.total_mcqs).toLocaleString('en-IN')} MCQs`);
+          if (s.total_learners) parts.push(`${Number(s.total_learners).toLocaleString('en-IN')} learners`);
+          if (s.total_mocks) parts.push(`${Number(s.total_mocks).toLocaleString('en-IN')} mocks completed`);
+          if (parts.length) {
+            spEl.textContent = parts.join(' · ');
+            spEl.style.display = 'block';
+          }
+        }
       }
     } catch (e) {}
   },
@@ -717,18 +728,20 @@ const app = {
         login: `Log in to ${this.authConfig?.brand_name || 'PrepLedger'}`,
         signup: 'Create Guest Account',
         'choose-id': 'Choose Your Unique @Handle',
-        recover: 'Reset Password with Recovery Code'
+        recover: 'Recover Account via Google'
       };
       titleEl.textContent = titles[mode] || 'Sign in';
     }
 
     if (mode === 'login') {
-      this.renderAuthGoogleButton();
+      this.renderAuthGoogleButton(0, 'auth-google-btn');
       const inp = document.getElementById('auth-login-id');
       if (inp) setTimeout(() => inp.focus(), 50);
+    } else if (mode === 'recover') {
+      this.renderAuthGoogleButton(0, 'auth-recover-google-btn');
     } else if (mode === 'signup') {
-      document.getElementById('signup-form-step').style.display = 'block';
-      document.getElementById('signup-recovery-step').style.display = 'none';
+      const sfs = document.getElementById('signup-form-step');
+      if (sfs) sfs.style.display = 'block';
       this.regenerateSignupGuestId();
     }
   },
@@ -740,15 +753,15 @@ const app = {
       : 'outline';
   },
 
-  renderAuthGoogleButton(retries = 0) {
-    const btnBox = document.getElementById('auth-google-btn');
-    const fbBox = document.getElementById('auth-google-fallback');
-    if (!btnBox || !fbBox) return;
+  renderAuthGoogleButton(retries = 0, targetId = 'auth-google-btn') {
+    const btnBox = document.getElementById(targetId);
+    const fbBox = targetId === 'auth-google-btn' ? document.getElementById('auth-google-fallback') : null;
+    if (!btnBox) return;
     const cfg = this.authConfig;
     if (cfg && cfg.google_enabled && cfg.google_client_id) {
       if (window.google?.accounts?.id) {
         try {
-          fbBox.style.display = 'none';
+          if (fbBox) fbBox.style.display = 'none';
           btnBox.style.display = 'flex';
           btnBox.innerHTML = '';
           if (!this._gisInitialized) {
@@ -769,12 +782,12 @@ const app = {
           console.warn('GIS renderAuthGoogleButton fallback:', err);
         }
       } else if (retries < 24) {
-        setTimeout(() => this.renderAuthGoogleButton(retries + 1), 250);
+        setTimeout(() => this.renderAuthGoogleButton(retries + 1, targetId), 250);
         return;
       }
     }
     btnBox.style.display = 'none';
-    fbBox.style.display = 'block';
+    if (fbBox) fbBox.style.display = 'block';
   },
 
   regenerateSignupGuestId() {
@@ -905,14 +918,8 @@ const app = {
         this.userProfile = data.user;
         this.isAuthenticated = true;
         this.setActiveUserId(data.user_id);
-        this._pendingRecoveryCodes = data.recovery_codes || [];
-
-        const grid = document.getElementById('recovery-codes-grid');
-        if (grid) {
-          grid.innerHTML = this._pendingRecoveryCodes.map(c => `<div>${c}</div>`).join('');
-        }
-        document.getElementById('signup-form-step').style.display = 'none';
-        document.getElementById('signup-recovery-step').style.display = 'block';
+        this.showToast('Account created. Link Google anytime in Settings for recovery.', 'success');
+        await this.finishGuestSignupFlow();
       } else {
         if (errEl) {
           errEl.textContent = data.error || 'Could not create account.';
@@ -1627,7 +1634,7 @@ const app = {
           this.selectMockOption('C');
         } else if (['D', '4'].includes(key)) {
           this.selectMockOption('D');
-        } else if (key === 'ENTER') {
+        } else if (key === 'ENTER' || key === 'ARROWRIGHT') {
           this.saveAndNext();
         } else if (key === 'ARROWLEFT') {
           this.prevQuestion();
@@ -1643,7 +1650,7 @@ const app = {
           this.selectPracticeOption('C');
         } else if (['D', '4'].includes(key)) {
           this.selectPracticeOption('D');
-        } else if (key === 'ENTER') {
+        } else if (key === 'ENTER' || key === 'ARROWRIGHT') {
           this.nextPracticeQuestion();
         } else if (key === 'ARROWLEFT') {
           this.prevPracticeQuestion();
@@ -3131,7 +3138,13 @@ const app = {
     if (totalBankEl) totalBankEl.textContent = `${total} High-Yield MCQs`;
 
     const pctHeadEl = document.getElementById('coverage-pct-headline');
-    if (pctHeadEl) pctHeadEl.textContent = `${covPct}%`;
+    if (pctHeadEl) pctHeadEl.textContent = `${Math.round(Number(covPct) || 0)}%`;
+    const donutRing = document.getElementById('coverage-donut-ring');
+    if (donutRing) {
+      const circ = 163.36;
+      const pctNum = Math.max(0, Math.min(100, Number(covPct) || 0));
+      donutRing.setAttribute('stroke-dashoffset', String((circ - (pctNum / 100) * circ).toFixed(2)));
+    }
 
     const attStatEl = document.getElementById('coverage-attempted-stat');
     if (attStatEl) attStatEl.textContent = attempted;
@@ -3191,6 +3204,22 @@ const app = {
 
     // Render Chapter Breakdown Grid
     this.renderChapterCoverageList(d.chapters || []);
+  },
+
+  quickDrillCohort(cohortKey) {
+    this.selectCoverageCohort(cohortKey, false);
+    const modeMap = {
+      never_attempted: 'unseen',
+      wrong_many_times: 'weakest',
+      correct_many_times: 'mixed',
+      attempted: 'mixed'
+    };
+    this.startPracticeSession(modeMap[cohortKey] || 'mixed', 10);
+  },
+
+  practiceSimilarChapter(chapterCode) {
+    this.showTab('practice');
+    this.startPracticeSession('chapter', 5, chapterCode);
   },
 
   selectCoverageCohort(cohort, updateDropdown = true) {
@@ -4045,7 +4074,8 @@ const app = {
               <span class="badge primary">${m.chapter_code} · ${m.topic || ''}</span>
               <span class="mistake-count-badge">Tested: ${m.incorrect_count || 1} error(s)</span>
             </div>
-            <div style="display: flex; gap: 0.35rem;">
+            <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
+              <button class="btn btn-primary btn-sm" onclick="app.practiceSimilarChapter('${m.chapter_code}')">Practice 5 similar</button>
               <button class="btn btn-secondary btn-sm" onclick="app.updateMistakeStatus(${m.id}, 'Reviewed')">Mark Reviewed</button>
               <button class="btn btn-secondary btn-sm" onclick="app.updateMistakeStatus(${m.id}, 'Mastered')">Mark Mastered ✓</button>
             </div>
@@ -4133,6 +4163,7 @@ const app = {
       this.mockExam.questions = data.questions;
       this.mockExam.currentIndex = 0;
       this.mockExam.userResponses = {}; // q_id -> letter
+      this.mockExam.questionTimes = {}; // q_id -> seconds spent
       this.mockExam.correctKeysMap = {};
       this.mockExam.totalQuestions = data.total_questions;
       this.mockExam.maxMarks = data.total_marks;
@@ -4207,6 +4238,11 @@ const app = {
         return;
       }
       this.mockExam.timeRemaining--;
+      const curQ = this.mockExam.questions?.[this.mockExam.currentIndex];
+      if (curQ && curQ.id) {
+        if (!this.mockExam.questionTimes) this.mockExam.questionTimes = {};
+        this.mockExam.questionTimes[curQ.id] = (this.mockExam.questionTimes[curQ.id] || 0) + 1;
+      }
 
       const hrs = Math.floor(this.mockExam.timeRemaining / 3600);
       const mins = Math.floor((this.mockExam.timeRemaining % 3600) / 60);
@@ -4662,6 +4698,38 @@ const app = {
     if (fUnattempted) fUnattempted.textContent = r.unattempted;
 
     this.filterReview('all');
+
+    // Per-chapter timing analytics
+    const timingHost = document.getElementById('res-chapter-timing');
+    if (timingHost) {
+      const qt = (this.mockExam && this.mockExam.questionTimes) || {};
+      const byChap = {};
+      (r.questions || []).forEach((q) => {
+        const sec = Number(qt[q.id] || 0);
+        const chObj = (this.chapters || []).find(ch => ch.code === q.chapter_code);
+        const chLabel = q.chapter_name || (chObj && chObj.name) || q.topic || 'General';
+        if (!byChap[chLabel]) byChap[chLabel] = { count: 0, seconds: 0 };
+        byChap[chLabel].count += 1;
+        byChap[chLabel].seconds += sec;
+      });
+      const rows = Object.entries(byChap).filter(([, v]) => v.seconds > 0);
+      if (rows.length > 0) {
+        timingHost.style.display = 'block';
+        timingHost.innerHTML = `
+          <div style="font-weight:700;margin-bottom:10px;">Per-Chapter Timing Breakdown</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;">
+            ${rows.map(([name, st]) => {
+              const avg = Math.round(st.seconds / Math.max(1, st.count));
+              return `<div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm);display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;">
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${name} (${st.count}Q)</span>
+                <strong>${st.seconds}s (${avg}s/Q)</strong>
+              </div>`;
+            }).join('')}
+          </div>`;
+      } else {
+        timingHost.style.display = 'none';
+      }
+    }
   },
 
   filterReview(filterType) {
@@ -4751,7 +4819,10 @@ const app = {
               ${revChLabel ? `<span class="badge primary">${revChLabel}</span>` : ''}
               <span class="badge">${q.source_tag || 'ICAI BoS Module'}</span>
             </div>
-            <span class="badge">${q.section_group || ''}</span>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <span class="badge">${q.section_group || ''}</span>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="plFeatures.openReportModal(${q.id})">Report issue</button>
+            </div>
           </div>
 
           <h4 style="font-size: 1.05rem; line-height: 1.6; margin-bottom: 1.25rem; font-weight: 600;">

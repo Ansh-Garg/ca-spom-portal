@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261222d">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261222d">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261222d">
+  <link rel="stylesheet" href="dist/styles.css?v=20261222e">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261222e">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261222e">
 </head>
 <body>
 
@@ -91,6 +91,7 @@
           </button>
         </div>
         <p class="landing-micro">Free. Your progress is saved across devices in your account.</p>
+        <p class="landing-micro" id="landing-social-proof" style="display:none;margin-top:6px;font-weight:600;"></p>
       </section>
 
       <!-- ICAI 3-Stage Curriculum Architecture -->
@@ -167,7 +168,7 @@
       <section id="landing-how" class="landing-steps">
         <h2>How it works</h2>
         <div class="landing-steps-grid">
-          <div class="landing-step"><span>1</span><strong>Sign in</strong><p>Use Google or create a guest ID with password.</p></div>
+          <div class="landing-step"><span>1</span><strong>Sign in</strong><p>Use Google, or start as a guest and attach Google later for recovery.</p></div>
           <div class="landing-step"><span>2</span><strong>Pick a mode</strong><p>Drill chapters, high-yield topics, or 100M CBT mocks.</p></div>
           <div class="landing-step"><span>3</span><strong>Track progress</strong><p>Review wrong answers and readiness in your account.</p></div>
         </div>
@@ -194,7 +195,7 @@
           <details><summary>Is it free?</summary><p>Yes. Practice drills, 100-mark CBT mocks, and the Mistakes Book are free.</p></details>
           <details><summary>Is it official ICAI?</summary><p>No. This is an independent study platform built around the ICAI CA Final New Scheme (SPOM + Groups I &amp; II).</p></details>
           <details><summary>Where do sources come from?</summary><p>Questions are curated from ICAI study material, case booklets, faculty discussions, and student exam recalls.</p></details>
-          <details><summary>What if I lose my guest password?</summary><p>Guest accounts have no email, so use one of the 8 one-time recovery codes shown during sign-up.</p></details>
+          <details><summary>What if I lose my guest password?</summary><p>Guest accounts have no email by default. Attach Google Sign-In in Account Settings at any time to back up your progress and recover your account across devices.</p></details>
           <details><summary>Does it work on mobile?</summary><p>Yes. Every screen, mock palette, and handbook is built for smartphone browsers.</p></details>
           <details><summary>Is negative marking applied?</summary><p>No. Scoring follows the ICAI SPOM rule of 2 marks per question and zero negative marking.</p></details>
         </div>
@@ -397,14 +398,14 @@
                   Size of Question Bank: <strong id="coverage-total-bank" class="u-m-0">206 High-Yield MCQs</strong>. Track your progress across unseen questions, repeat errors, and mastered topics.
                 </p>
               </div>
-              <div class="u-flex-wrap">
-                <div class="u-m-0">
-                  <div class="u-text-muted">Bank Coverage</div>
-                  <div id="coverage-pct-headline" class="u-fw-600">
-                    34.0%
-                  </div>
-                </div>
+              <div class="u-flex-wrap" style="align-items:center;gap:14px;">
+                <svg id="coverage-donut-svg" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true" style="flex-shrink:0;">
+                  <circle cx="32" cy="32" r="26" fill="none" stroke="var(--ds-surface-2, #e7e5e4)" stroke-width="7"></circle>
+                  <circle id="coverage-donut-ring" cx="32" cy="32" r="26" fill="none" stroke="var(--ds-primary, #1f4e79)" stroke-width="7" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="107.8" transform="rotate(-90 32 32)" style="transition:stroke-dashoffset 280ms ease;"></circle>
+                  <text id="coverage-pct-headline" x="50%" y="50%" dominant-baseline="central" text-anchor="middle" fill="var(--ds-text, #1c1917)" font-size="12" font-weight="800">34%</text>
+                </svg>
                 <div class="u-text-muted">
+                  <div style="font-weight:700;color:var(--ds-text);">Bank Coverage</div>
                   <span id="coverage-attempted-stat" class="u-fw-600">70</span> of <span id="coverage-total-stat">206</span> Attempted
                 </div>
               </div>
@@ -454,10 +455,11 @@
                   Fresh, untouched questions you have never seen or answered. Drill these to achieve 100% question bank coverage.
                 </div>
               </div>
-              <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span class="u-fw-600 u-text-muted">
                   <span id="cohort-pct-never_attempted">66.0%</span> of Question Bank
                 </span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); app.quickDrillCohort('never_attempted')">Drill 10 &rarr;</button>
               </div>
             </div>
 
@@ -473,10 +475,11 @@
                   High-risk questions where you made repeat errors or last answered incorrectly. Drill to eliminate tricky exam traps.
                 </div>
               </div>
-              <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span class="u-fw-600">
-                  Active Mistakes & Traps
+                  Active Mistakes &amp; Traps
                 </span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); app.quickDrillCohort('wrong_many_times')">Drill 10 &rarr;</button>
               </div>
             </div>
 
@@ -492,10 +495,11 @@
                   Questions answered correctly with proven conceptual accuracy. Quick sprint review to retain peak recall before exams.
                 </div>
               </div>
-              <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span class="u-fw-600">
                   Proven Accuracy
                 </span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); app.quickDrillCohort('correct_many_times')">Drill 10 &rarr;</button>
               </div>
             </div>
 
@@ -1091,6 +1095,9 @@
           </div>
         </div>
       </div>
+
+      <!-- Chapter Timing Analytics -->
+      <div id="res-chapter-timing" class="card u-mb-6" style="display:none;padding:16px;"></div>
 
       <!-- Action Row -->
       <div class="u-flex-wrap u-mb-3">
@@ -1746,21 +1753,6 @@
           </form>
         </div>
 
-        <!-- Step 2: Recovery Codes Shown Once -->
-        <div id="signup-recovery-step" style="display: none;">
-          <h4 class="u-m-0">Save your recovery codes</h4>
-          <p class="u-muted-desc">Shown <strong>once</strong>. Save them to reset a forgotten password.</p>
-          <div id="recovery-codes-grid" class="recovery-codes-grid"></div>
-          <div class="u-flex-wrap">
-            <button type="button" class="btn btn-secondary btn-sm u-m-0" onclick="app.downloadRecoveryCodes()">Download .txt</button>
-            <button type="button" class="btn btn-secondary btn-sm u-m-0" onclick="window.print()">Print</button>
-          </div>
-          <label class="u-flex-wrap u-mb-3">
-            <input type="checkbox" id="recovery-ack-check" onchange="document.getElementById('recovery-continue-btn').disabled = !this.checked">
-            <span>I saved my recovery codes</span>
-          </label>
-          <button type="button" id="recovery-continue-btn" class="btn btn-primary u-btn-full" disabled onclick="app.finishGuestSignupFlow()">Continue</button>
-        </div>
       </div>
 
       <!-- Pane 3: Mandatory Choose Your Handle (First-time Google user) -->
@@ -1776,24 +1768,14 @@
         <button type="button" id="choose-id-submit" class="btn btn-primary u-btn-full" onclick="app.submitChooseId()">Continue</button>
       </div>
 
-      <!-- Pane 4: Password Recovery -->
+      <!-- Pane 4: Account Recovery via Google Sign-In -->
       <div id="auth-pane-recover" style="display: none;">
-        <form onsubmit="app.submitRecoverForm(event)">
-          <div class="form-group">
-            <label for="recover-id">Guest ID or @handle</label>
-            <input type="text" id="recover-id" class="form-control" placeholder="e.g. guest48291" required>
-          </div>
-          <div class="form-group">
-            <label for="recover-code">Recovery code</label>
-            <input type="text" id="recover-code" class="form-control u-m-0" placeholder="A1B2-C3D4" required>
-          </div>
-          <div class="form-group">
-            <label for="recover-new-pw">New password (min 8 chars)</label>
-            <input type="password" id="recover-new-pw" class="form-control" minlength="8" autocomplete="new-password" required>
-          </div>
-          <p id="auth-recover-msg" class="form-error-msg" style="display: none;"></p>
-          <button type="submit" class="btn btn-primary u-btn-full">Reset Password</button>
-        </form>
+        <p class="u-muted-desc u-mb-3">
+          Sign in with your linked Google account to recover your progress and @handle across devices.
+        </p>
+        <div id="auth-recover-google-btn" class="auth-google-box" style="margin-bottom:12px;"></div>
+        <div class="auth-divider"><span>or sign in with ID &amp; password</span></div>
+        <button type="button" class="btn btn-secondary u-btn-full" onclick="app.switchAuthScreen('login')">Back to Log in</button>
       </div>
     </div>
   </div>
@@ -1819,7 +1801,7 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="dist/app.js?v=20261222d" defer></script>
+  <script src="dist/app.js?v=20261222e" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
@@ -1847,8 +1829,8 @@
         <button type="button" class="ui-btn ui-btn--ghost" onclick="app.signOutToGuest()">Log out</button>
       </div>
       <div class="pl-settings-pane u-settings-pane" data-pane="security">
-        <p>Regenerate your 8 one-time recovery codes or update your password.</p>
-        <button type="button" class="ui-btn ui-btn--secondary" onclick="app.openWorkspaceModal()">Manage Password</button>
+        <p>Link Google Sign-In as your recovery anchor or update your password.</p>
+        <button type="button" class="ui-btn ui-btn--secondary" onclick="app.openWorkspaceModal()">Manage Password &amp; Google Link</button>
       </div>
       <div class="pl-settings-pane u-settings-pane" data-pane="sessions">
         <div id="set-sessions-list">Loading sessions...</div>
