@@ -688,8 +688,7 @@ body[data-font="xl"] { font-size: 19px; }
   position: fixed;
   inset: 0;
   background: rgba(15, 23, 42, 0.58);
-  backdrop-filter: blur(5px);
-  z-index: 2200;
+  z-index: 2250;
   align-items: center;
   justify-content: center;
   padding: var(--ds-space-4);
@@ -1046,11 +1045,32 @@ body.exam-locked .nav-right-actions {
     max-height: calc(100vh - 108px) !important;
     overflow-y: auto !important;
   }
+  #tab-mock.active .exam-header {
+    padding: 8px 14px !important;
+  }
+  #tab-mock.active .exam-section-tabs {
+    padding: 4px 14px !important;
+  }
   #tab-mock.active .exam-body {
     flex: 1 1 0 !important;
     min-height: 0 !important;
     overflow-y: auto !important;
-    padding: 12px 18px !important;
+    padding: 10px 16px !important;
+  }
+  #tab-mock.active .question-text,
+  #practice-quiz-view .question-text {
+    font-size: 0.98rem !important;
+    line-height: 1.45 !important;
+    margin-bottom: 10px !important;
+  }
+  #tab-mock.active .options-container,
+  #practice-quiz-view .options-container {
+    gap: 8px !important;
+  }
+  #tab-mock.active .option-item,
+  #practice-quiz-view .option-item {
+    padding: 10px 12px !important;
+    min-height: 44px !important;
   }
   #tab-mock.active .exam-footer {
     flex-shrink: 0;

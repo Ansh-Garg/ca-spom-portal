@@ -1998,17 +1998,24 @@ const app = {
     }
   },
 
-  async loadProgressTab() {
+  async loadProgressTab(force = false) {
     const body = document.getElementById('progress-pane-body');
     if (!body) return;
     const subj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : { id: 1, name: 'Active Subject' };
     const titleEl = document.getElementById('progress-subject-title');
     if (titleEl) titleEl.textContent = `Progress & Mastery · ${subj.name}`;
-    body.innerHTML = '<div class="skeleton" style="height:140px"></div>';
+    const cacheKey = `progress_${subj.id}`;
+    const cached = !force ? this.getCache(cacheKey) : null;
+    if (cached) {
+      if (window.plReact?.renderProgress) { window.plReact.renderProgress(body, cached, subj); return; }
+    } else {
+      body.innerHTML = '<div class="skeleton" style="height:140px"></div>';
+    }
     try {
       const res = await this.apiFetch(`/api/v1/subjects/${subj.id}/chapters`);
       const d = await res.json();
       const rows = (d && d.data) || [];
+      this.setCache(cacheKey, rows);
       if (window.plReact && window.plReact.renderProgress) {
         window.plReact.renderProgress(body, rows, subj);
         return;
@@ -2036,17 +2043,24 @@ const app = {
     }
   },
 
-  async loadPlanTab() {
+  async loadPlanTab(force = false) {
     const body = document.getElementById('plan-pane-body');
     if (!body) return;
     const subj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : { id: 1, name: 'Active Subject' };
     const titleEl = document.getElementById('plan-subject-title');
     if (titleEl) titleEl.textContent = `Study Plan · ${subj.name}`;
-    body.innerHTML = '<div class="skeleton" style="height:140px"></div>';
+    const cacheKey = `plan_${subj.id}`;
+    const cached = !force ? this.getCache(cacheKey) : null;
+    if (cached && window.plReact?.renderPlan) {
+      window.plReact.renderPlan(body, cached);
+    } else {
+      body.innerHTML = '<div class="skeleton" style="height:140px"></div>';
+    }
     try {
       const res = await this.apiFetch(`/api/v1/today?${this.subjectQueryParam()}`);
       const d = await res.json();
       const tp = (d && d.data) || {};
+      this.setCache(cacheKey, tp);
       if (window.plReact && window.plReact.renderPlan) {
         window.plReact.renderPlan(body, tp);
         return;

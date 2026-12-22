@@ -245,6 +245,16 @@
                 const uid = esc(u.user_id);
                 const role = (u.role || 'user').toLowerCase();
                 const plan = (u.plan_code || 'free').toLowerCase();
+                const lastActiveRaw = u.last_activity_at || u.last_login_at || u.created_at;
+                const lastActiveMs = lastActiveRaw ? new Date(String(lastActiveRaw).replace(' ', 'T') + (String(lastActiveRaw).includes('Z') ? '' : 'Z')).getTime() : 0;
+                const isRecent15m = Boolean(lastActiveMs && (Date.now() - lastActiveMs) < 15 * 60 * 1000);
+                const statusBadge = u.is_suspended
+                  ? '<span class="ui-badge ui-badge--danger">Suspended</span>'
+                  : (u.sessions_count > 0 && isRecent15m
+                    ? '<span class="ui-badge ui-badge--success">Active now</span>'
+                    : (u.sessions_count > 0
+                      ? '<span class="ui-badge">Signed in</span>'
+                      : '<span class="ui-badge" style="opacity:0.7">Offline</span>'));
                 const activityLine = u.last_mode
                   ? `${esc(u.last_mode)} · Set ${esc(u.last_set || 'A')} (${fmtRel(u.last_activity_at)})`
                   : (u.sessions_count > 0 ? 'Signed in · idle' : 'No activity yet');
@@ -252,9 +262,8 @@
                 <tr>
                   <td>
                     <button type="button" style="background:none;border:none;padding:0;color:var(--ds-primary);font-weight:700;cursor:pointer;text-align:left" onclick="adm.openUserDetail('${uid}')">@${esc(u.handle || u.user_id)}</button>
-                    ${u.is_suspended ? '<span class="ui-badge ui-badge--danger">Suspended</span>' : ''}
+                    ${statusBadge}
                     ${u.is_internal ? '<span class="ui-badge">Internal</span>' : ''}
-                    ${u.sessions_count > 0 ? `<span class="ui-badge ui-badge--success">${u.sessions_count} live</span>` : ''}
                     <br><span style="color:var(--ds-text-muted);font-size:12px">${esc(u.display_name || '')}${u.display_name && u.email ? ' · ' : ''}${esc(u.email || u.user_id)} · ${esc(u.auth_type || 'guest')}</span>
                   </td>
                   <td>
@@ -273,7 +282,7 @@
                   </td>
                   <td style="font-size:12px;line-height:1.5">
                     <div><strong>Joined:</strong> ${fmtDateTime(u.created_at)}</div>
-                    <div style="color:var(--ds-text-muted)"><strong>Last login:</strong> ${fmtRel(u.last_login_at)}</div>
+                    <div style="color:var(--ds-text-muted)"><strong>Last login:</strong> ${fmtRel(u.last_login_at)} &middot; <strong>Active:</strong> ${fmtRel(lastActiveRaw)}</div>
                   </td>
                   <td style="font-size:12px;line-height:1.5">
                     <div><strong>${fmtIN(u.attempts_count)}</strong> Qs &middot; <strong>${fmtIN(u.mocks_count || 0)}</strong> mocks</div>

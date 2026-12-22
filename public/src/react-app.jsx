@@ -221,10 +221,65 @@ function DashboardCommandCentre({ data, subject }) {
   }, []);
 
   const hasExamDate = Boolean(s.preferences?.exam_date);
+  const examPassedDue = Boolean(hasExamDate && sp.days_left !== null && sp.days_left !== undefined && sp.days_left < 0);
   const hasAttempts = Number(s.counts?.attempted_mcqs || s.today_count || 0) > 0;
+  const [outcomeBusy, setOutcomeBusy] = useState(false);
+
+  const handleExamOutcome = async (outcome) => {
+    setOutcomeBusy(true);
+    try {
+      const existingPrefs = s.preferences?.prefs || {};
+      await window.app.apiFetch('/api/user/preferences', {
+        method: 'POST',
+        body: {
+          exam_date: '',
+          prefs: { ...existingPrefs, exam_outcome: outcome, exam_outcome_at: new Date().toISOString().slice(0, 10) }
+        }
+      });
+      if (outcome === 'passed') {
+        const pubs = (window.plSubjectCtx?.getSubjects?.() || []).filter((x) => x.is_published);
+        const nextSubj = pubs.find((x) => Number(x.id) !== Number(subj.id));
+        if (nextSubj) {
+          await window.app?.switchSubject?.(nextSubj.id);
+          window.app?.showToast?.(`Result recorded. Switched to ${nextSubj.name}.`, 'success');
+        } else {
+          window.app?.showToast?.('Result recorded. You can now switch papers or review weak areas.', 'success');
+        }
+      } else {
+        window.app?.showToast?.('Result noted. Continuing targeted preparation on this paper.', 'info');
+        window.plFeatures?.openSettingsPage?.('prefs');
+      }
+      await window.plFeatures?.loadDashboardSummary?.();
+    } catch (e) {
+    } finally {
+      setOutcomeBusy(false);
+    }
+  };
 
   return (
     <div className="pl-react-enter">
+      {/* Post-Exam Result Check-in (shown any day after scheduled exam date) */}
+      {examPassedDue && (
+        <div className="card" style={{ marginBottom: 'var(--ds-space-4)', borderColor: 'var(--ds-focus)' }}>
+          <div className="card-body" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+            <div>
+              <span className="badge badge-warning">Exam Check-in</span>
+              <h3 style={{ margin: '6px 0 4px' }}>Your scheduled exam date ({s.preferences.exam_date}) has passed</h3>
+              <p style={{ margin: 0, fontSize: '13px', color: 'var(--ds-text-muted)' }}>
+                Did you clear {subj.name}? Choose whether to move on to your next paper or continue preparation on this subject.
+              </p>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              <button type="button" className="btn btn-primary btn-sm" disabled={outcomeBusy} onClick={() => handleExamOutcome('passed')}>
+                Passed · Switch paper
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={outcomeBusy} onClick={() => handleExamOutcome('retry')}>
+                Need more preparation
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Today's Focus */}
       {tp && (
         <div className="card" style={{ marginBottom: 'var(--ds-space-4)' }}>

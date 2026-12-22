@@ -156,30 +156,28 @@ body.drawer-open-lock {
    TOP NAVIGATION: DESK BINDER & INDEX HEADER
    ========================================================================== */
 .navbar {
-  background: rgba(255, 255, 255, 0.86);
+  background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   position: sticky;
   top: 0;
   z-index: 1000;
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
   width: 100%;
   box-shadow: 0 1px 4px rgba(28, 25, 23, 0.04);
-  transition: background-color var(--transition), border-color var(--transition);
+  transition: background-color 150ms ease, border-color 150ms ease;
 }
 [data-theme="dark"] .navbar {
-  background: rgba(28, 25, 23, 0.86);
+  background: var(--bg-surface);
 }
 
 .nav-wrapper {
-  max-width: 1380px;
+  max-width: 1100px;
   margin: 0 auto;
-  padding: 0 1.25rem;
-  height: 62px;
+  padding: 0 1rem;
+  height: 58px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem;
   width: 100%;
 }
 
@@ -299,26 +297,35 @@ body.drawer-open-lock {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.2rem;
   list-style: none;
   margin: 0;
   padding: 0;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .nav-item-btn {
   background: transparent;
   border: none;
   color: var(--text-muted);
-  padding: 0.48rem 0.9rem;
+  padding: 0.4rem 0.7rem;
+  min-height: 40px;
   border-radius: var(--rad-sm, 8px);
-  font-size: 0.88rem;
+  font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
-  transition: var(--transition-fast);
+  gap: 0.35rem;
+  transition: background-color 140ms ease, color 140ms ease;
   white-space: nowrap;
+}
+@media (max-width: 1160px) {
+  .brand-subline { display: none; }
+}
+@media (max-width: 1023px) {
+  .nav-links { display: none; }
 }
 
 .nav-item-btn:hover {
@@ -1929,8 +1936,7 @@ body.drawer-open-lock {
   display: none;
   position: fixed;
   inset: 0;
-  background: rgba(36, 33, 29, 0.6);
-  backdrop-filter: blur(5px);
+  background: rgba(15, 23, 42, 0.58);
   z-index: 2100;
   align-items: center;
   justify-content: center;
