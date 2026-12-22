@@ -6367,7 +6367,7 @@ def _apply_subject_model_migration(cursor, pk_auto="INTEGER PRIMARY KEY AUTOINCR
         seed_subjects = [
             ("LAW_SPOM", "Corporate & Economic Laws (SPOM Set A)", 101, 1),
             ("SCPM_SPOM", "Strategic Cost & Performance Management (SPOM Set B)", 102, 1),
-            ("FR", "Financial Reporting", 1, 0),
+            ("FR", "Financial Reporting", 1, 1),
             ("AFM", "Advanced Financial Management", 2, 0),
             ("AUDIT", "Advanced Auditing, Assurance and Professional Ethics", 3, 0),
             ("DT", "Direct Tax Laws & International Taxation", 4, 0),
@@ -6385,14 +6385,22 @@ def _apply_subject_model_migration(cursor, pk_auto="INTEGER PRIMARY KEY AUTOINCR
     cursor.execute("""
         UPDATE chapters
         SET subject_id = (
-            SELECT id FROM subjects WHERE code = CASE WHEN UPPER(chapters.set_name) = 'B' THEN 'SCPM_SPOM' ELSE 'LAW_SPOM' END
+            SELECT id FROM subjects WHERE code = CASE
+                WHEN UPPER(chapters.set_name) = 'B' THEN 'SCPM_SPOM'
+                WHEN UPPER(chapters.set_name) = 'A' THEN 'LAW_SPOM'
+                ELSE UPPER(chapters.set_name)
+            END
         )
         WHERE subject_id IS NULL
     """)
     cursor.execute("""
         UPDATE mcqs
         SET subject_id = (
-            SELECT id FROM subjects WHERE code = CASE WHEN UPPER(mcqs.set_name) = 'B' THEN 'SCPM_SPOM' ELSE 'LAW_SPOM' END
+            SELECT id FROM subjects WHERE code = CASE
+                WHEN UPPER(mcqs.set_name) = 'B' THEN 'SCPM_SPOM'
+                WHEN UPPER(mcqs.set_name) = 'A' THEN 'LAW_SPOM'
+                ELSE UPPER(mcqs.set_name)
+            END
         )
         WHERE subject_id IS NULL
     """)

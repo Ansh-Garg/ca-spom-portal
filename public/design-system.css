@@ -1062,7 +1062,7 @@ body.exam-locked #curr-q-star-btn {
     display: flex !important;
     flex-direction: column !important;
     height: auto !important;
-    max-height: calc(100vh - 76px) !important;
+    max-height: calc(100vh - 116px) !important;
     overflow: hidden !important;
   }
   #tab-mock.active .exam-sidebar {
