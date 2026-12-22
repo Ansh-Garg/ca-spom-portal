@@ -2469,8 +2469,105 @@ def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=
         cursor.execute(fallback_query, (user_id, user_id, set_name, count))
         rows = [dict(r) for r in cursor.fetchall()]
 
+    rows = expand_case_study_groups(cursor, rows, set_name, target_count=count, user_id=user_id)
     conn.close()
     return rows
+
+
+def expand_case_study_groups(cursor, selected_rows, set_name, target_count=None, user_id='default'):
+    """Ensure every selected case-study MCQ pulls in its complete Case Study group in sequence."""
+    if not selected_rows:
+        return []
+    scenarios = []
+    for r in selected_rows:
+        sc = (r.get("case_scenario") or "").strip()
+        if r.get("is_case_study") and sc and sc not in scenarios:
+            scenarios.append(sc)
+    group_map = {}
+    if scenarios:
+        placeholders = ",".join(["?"] * len(scenarios))
+        cursor.execute(f"""
+            SELECT m.*,
+                   CASE WHEN b.id IS NOT NULL THEN 1 ELSE 0 END as is_bookmarked,
+                   CASE WHEN mb.id IS NOT NULL THEN mb.incorrect_count ELSE 0 END as mistake_count,
+                   mb.revision_status as mistake_status
+            FROM mcqs m
+            LEFT JOIN bookmarks b ON m.id = b.mcq_id AND b.user_id = ?
+            LEFT JOIN mistakes_book mb ON m.id = mb.mcq_id AND mb.user_id = ?
+            WHERE UPPER(m.set_name) = UPPER(?)
+              AND m.is_case_study = 1
+              AND m.case_scenario IN ({placeholders})
+              AND (m.visibility = 'global' OR m.visibility IS NULL OR m.created_by_user_id = ?)
+            ORDER BY m.id ASC
+        """, (user_id, user_id, set_name, *scenarios, user_id))
+        for gr in cursor.fetchall():
+            d = dict(gr)
+            sc = (d.get("case_scenario") or "").strip()
+            group_map.setdefault(sc, []).append(d)
+
+    out = []
+    seen_ids = set()
+    seen_scenarios = set()
+    for r in selected_rows:
+        if target_count and len(out) >= target_count:
+            break
+        sc = (r.get("case_scenario") or "").strip()
+        if r.get("is_case_study") and sc and sc in group_map:
+            if sc in seen_scenarios:
+                continue
+            seen_scenarios.add(sc)
+            grp = group_map[sc]
+            tot = len(grp)
+            for idx, item in enumerate(grp, start=1):
+                if item["id"] not in seen_ids:
+                    item["case_group_index"] = idx
+                    item["case_group_total"] = tot
+                    seen_ids.add(item["id"])
+                    out.append(item)
+        else:
+            if r["id"] not in seen_ids:
+                seen_ids.add(r["id"])
+                out.append(r)
+    return out
+
+
+def group_case_study_pool(selected_rows, full_pool, target_count=None):
+    """In-memory helper for mock generation: expand any picked case-study question to its full group."""
+    if not selected_rows:
+        return []
+    by_sc = {}
+    for item in full_pool:
+        sc = (item.get("case_scenario") or "").strip()
+        if item.get("is_case_study") and sc:
+            by_sc.setdefault(sc, []).append(item)
+    for sc in by_sc:
+        by_sc[sc].sort(key=lambda x: x.get("id", 0))
+
+    out = []
+    seen_ids = set()
+    seen_sc = set()
+    for r in selected_rows:
+        if target_count and len(out) >= target_count:
+            break
+        sc = (r.get("case_scenario") or "").strip()
+        if r.get("is_case_study") and sc and sc in by_sc:
+            if sc in seen_sc:
+                continue
+            seen_sc.add(sc)
+            grp = by_sc[sc]
+            tot = len(grp)
+            for idx, item in enumerate(grp, start=1):
+                if item["id"] not in seen_ids:
+                    c = dict(item)
+                    c["case_group_index"] = idx
+                    c["case_group_total"] = tot
+                    seen_ids.add(c["id"])
+                    out.append(c)
+        else:
+            if r["id"] not in seen_ids:
+                seen_ids.add(r["id"])
+                out.append(dict(r))
+    return out
 
 def reset_user_progress(user_id, allow_default=False):
     """Safely reset individual user's mock attempts, bookmarks, mistakes, and flashcards without affecting other users"""

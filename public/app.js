@@ -3500,21 +3500,22 @@ const app = {
 
     const qChapter = document.getElementById('practice-q-chapter');
     if (qChapter) {
-      const chObj = (this.chapters || []).find(c => c.code === q.chapter_code);
-      qChapter.textContent = (chObj && chObj.name) || q.chapter_name || q.topic || 'Chapter';
+      const chName = this.getChapterName(q.chapter_code, q.chapter_name || q.topic || 'Chapter');
+      qChapter.textContent = (q.case_group_total > 1)
+        ? `${chName} · Case Q${q.case_group_index}/${q.case_group_total}`
+        : chName;
     }
 
     const qMarks = document.getElementById('practice-q-marks');
     if (qMarks) qMarks.textContent = `${q.marks || 2} marks`;
 
-    // Case Study Scenario Banner
+    // Case Study Scenario Banner (always expanded by default when case study)
     const pCaseBox = document.getElementById('practice-case-box');
     const pCaseText = document.getElementById('practice-case-text');
     if (pCaseBox) {
       if (q.is_case_study && q.case_scenario) {
         pCaseBox.style.display = 'block';
-        if (window.innerWidth < 768) pCaseBox.classList.add('collapsed');
-        else pCaseBox.classList.remove('collapsed');
+        pCaseBox.classList.remove('collapsed');
         if (pCaseText) pCaseText.innerHTML = this.formatMCQText(q.case_scenario);
       } else {
         pCaseBox.style.display = 'none';
@@ -4257,18 +4258,22 @@ const app = {
     const currQChapter = document.getElementById('curr-q-chapter');
     if (currQChapter) {
       const chName = q.chapter_name || this.getChapterName(q.chapter_code);
-      currQChapter.textContent = chName ? `${q.section_group} · ${chName}` : q.section_group;
+      const baseLabel = chName ? `${q.section_group} · ${chName}` : q.section_group;
+      currQChapter.textContent = (q.case_group_total > 1)
+        ? `${baseLabel} · Case Q${q.case_group_index}/${q.case_group_total}`
+        : baseLabel;
     }
 
     const currQSource = document.getElementById('curr-q-source');
     if (currQSource) currQSource.textContent = q.source_tag || 'ICAI BoS Module';
 
-    // Case Study Scenario Banner
+    // Case Study Scenario Banner (always expanded by default)
     const caseBox = document.getElementById('exam-case-box');
     const caseText = document.getElementById('exam-case-text');
     if (caseBox) {
       if (q.is_case_study && q.case_scenario) {
         caseBox.style.display = 'block';
+        caseBox.classList.remove('collapsed');
         if (caseText) caseText.innerHTML = this.formatMCQText(q.case_scenario);
       } else {
         caseBox.style.display = 'none';

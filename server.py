@@ -1006,8 +1006,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                                 chosen.append(item)
                         return chosen
 
-                    selected_p1 = pick_weighted(all_p1, target_p1)
-                    selected_p2 = pick_weighted(all_p2, target_p2)
+                    selected_p1 = database.group_case_study_pool(pick_weighted(all_p1, target_p1), all_p1, target_count=target_p1)
+                    selected_p2 = database.group_case_study_pool(pick_weighted(all_p2, target_p2), all_p2, target_count=target_p2)
 
                     combined = []
                     for q in selected_p1:
@@ -1034,6 +1034,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                             if len(chosen) >= target_n:
                                 break
                             chosen.append(item)
+                    chosen = database.group_case_study_pool(chosen, pool, target_count=target_n)
                     combined = []
                     for q in chosen:
                         q_copy = dict(q)
