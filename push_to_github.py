@@ -42,12 +42,16 @@ def clear_rebase_state(git_exe):
             run_git(git_exe, ["rebase", "--abort"], check=False)
             if os.path.isdir(full):
                 shutil.rmtree(full, ignore_errors=True)
+    merge_head = os.path.join(ROOT_DIR, ".git/MERGE_HEAD")
+    if os.path.isfile(merge_head):
+        print("[INFO] Aborting unfinished merge...")
+        run_git(git_exe, ["merge", "--abort"], check=False)
 
 
 def main():
     os.chdir(ROOT_DIR)
     print("=" * 60)
-    print(" PREPLEGER - ONE-CLICK GITHUB PUSH")
+    print(" PREPLEDGER - ONE-CLICK GITHUB PUSH")
     print("=" * 60)
 
     git_exe = find_git()
@@ -102,16 +106,25 @@ def main():
             print(f"[INFO] Aligning local files onto latest origin/{branch}...")
             run_git(git_exe, ["reset", "--soft", f"origin/{branch}"])
 
+    # 2b. Rebuild frontend dist bundles if Node/npm is available
+    npm_exe = shutil.which("npm") or (r"C:\Program Files\nodejs\npm.cmd" if os.path.isfile(r"C:\Program Files\nodejs\npm.cmd") else None)
+    if npm_exe and os.path.isdir(os.path.join(ROOT_DIR, "node_modules")):
+        print("[+] Rebuilding frontend dist bundles...")
+        bld = subprocess.run([npm_exe, "run", "build"], cwd=ROOT_DIR, text=True)
+        if bld.returncode != 0:
+            raise RuntimeError("npm run build failed; aborting push.")
+
     # 3. Stage changes & guard against accidental secrets/DB files (allow deletions of tracked DBs)
     run_git(git_exe, ["add", "-A"])
     added_or_mod = capture_git(git_exe, ["diff", "--cached", "--name-only", "--diff-filter=ACMR"]).stdout.splitlines()
     for f in added_or_mod:
-        base = os.path.basename(f)
-        if base in SENSITIVE_FILES or base.startswith(".env") or ".db" in base:
-            if base != ".env.example":
-                print(f"[SECURITY BLOCK] Refusing to push sensitive/DB file: {f}")
-                run_git(git_exe, ["reset", "HEAD", "--", f], check=False)
-                sys.exit(1)
+        base = os.path.basename(f).lower()
+        is_db = base.endswith((".db", ".db-shm", ".db-wal", ".sqlite", ".sqlite3"))
+        is_env = base == ".env" or base.startswith(".env.")
+        if (base in SENSITIVE_FILES or is_db or is_env) and base != ".env.example":
+            print(f"[SECURITY BLOCK] Refusing to push sensitive/DB file: {f}")
+            run_git(git_exe, ["reset", "HEAD", "--", f], check=False)
+            sys.exit(1)
 
     staged = capture_git(git_exe, ["diff", "--cached", "--name-only"]).stdout.splitlines()
 
