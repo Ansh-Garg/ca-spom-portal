@@ -90,7 +90,7 @@ function InlinePaperBar() {
 
   const livePapers = useMemo(() => subjects.filter((s) => s.is_published && Number(s.paper_number) >= 100), [subjects]);
   const hasPublishedCaFinal = useMemo(
-    () => subjects.some((s) => s.is_published && Number(s.paper_number) < 100),
+    () => subjects.some((s) => s.is_published && Number(s.paper_number) < 100 && Number(s.mcq_count || 0) > 0),
     [subjects]
   );
   const group1 = useMemo(() => subjects.filter((s) => Number(s.paper_number) >= 1 && Number(s.paper_number) <= 3), [subjects]);
@@ -148,46 +148,50 @@ function InlinePaperBar() {
 
           {popoverOpen && (
             <div className="pl-cafinal-popover" role="menu">
-              <div className="pl-pop-section">
-                <div className="pl-pop-title">Group I (Papers 1–3)</div>
-                {group1.map((s) => {
-                  const isAct = Number(s.id) === Number(activeId);
-                  return (
-                    <div key={s.id} className="pl-pop-row">
-                      <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
-                      {s.is_published ? (
-                        <button type="button" className={`btn btn-sm ${isAct ? 'btn-primary' : 'btn-secondary'}`} onClick={() => { window.app?.switchSubject?.(s.id); setPopoverOpen(false); }}>
-                          {isAct ? 'Active' : 'Open'}
-                        </button>
-                      ) : (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
-                          {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="pl-pop-section">
-                <div className="pl-pop-title">Group II (Papers 4–6)</div>
-                {group2.map((s) => {
-                  const isAct = Number(s.id) === Number(activeId);
-                  return (
-                    <div key={s.id} className="pl-pop-row">
-                      <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
-                      {s.is_published ? (
-                        <button type="button" className={`btn btn-sm ${isAct ? 'btn-primary' : 'btn-secondary'}`} onClick={() => { window.app?.switchSubject?.(s.id); setPopoverOpen(false); }}>
-                          {isAct ? 'Active' : 'Open'}
-                        </button>
-                      ) : (
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
-                          {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              {group1.length > 0 && (
+                <div className="pl-pop-section">
+                  <div className="pl-pop-title">Group I (Papers 1–3)</div>
+                  {group1.map((s) => {
+                    const isAct = Number(s.id) === Number(activeId);
+                    return (
+                      <div key={s.id} className="pl-pop-row">
+                        <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
+                        {s.is_published ? (
+                          <button type="button" className={`btn btn-sm ${isAct ? 'btn-primary' : 'btn-secondary'}`} onClick={() => { window.app?.switchSubject?.(s.id); setPopoverOpen(false); }}>
+                            {isAct ? 'Active' : 'Open'}
+                          </button>
+                        ) : (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
+                            {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              {group2.length > 0 && (
+                <div className="pl-pop-section">
+                  <div className="pl-pop-title">Group II (Papers 4–6)</div>
+                  {group2.map((s) => {
+                    const isAct = Number(s.id) === Number(activeId);
+                    return (
+                      <div key={s.id} className="pl-pop-row">
+                        <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
+                        {s.is_published ? (
+                          <button type="button" className={`btn btn-sm ${isAct ? 'btn-primary' : 'btn-secondary'}`} onClick={() => { window.app?.switchSubject?.(s.id); setPopoverOpen(false); }}>
+                            {isAct ? 'Active' : 'Open'}
+                          </button>
+                        ) : (
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
+                            {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

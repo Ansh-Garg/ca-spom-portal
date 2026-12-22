@@ -847,7 +847,7 @@ body.modal-open {
 .pl-paper-bar {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-start;
   align-items: center;
   gap: var(--ds-space-3);
   padding: var(--ds-space-2) 0 var(--ds-space-4) 0;
@@ -884,9 +884,10 @@ body.modal-open {
 .pl-cafinal-pop-wrap { position: relative; }
 .pl-cafinal-popover {
   position: absolute;
-  right: 0;
+  left: 0;
+  right: auto;
   top: calc(100% + 6px);
-  width: min(360px, 92vw);
+  width: min(380px, calc(100vw - 32px));
   background: var(--ds-surface);
   border: 1px solid var(--ds-border);
   border-radius: var(--rad-lg);
