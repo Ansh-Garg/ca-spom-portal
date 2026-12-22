@@ -1023,6 +1023,13 @@
          TAB 5: MOCK RESULTS REVIEW
          ========================================================================= -->
     <section id="tab-result" class="tab-pane">
+      <div class="u-flex-between u-mb-4" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div class="u-flex-center" style="display:flex;align-items:center;gap:8px;">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-result-back-mocks" onclick="app.showTab('mocks')">← Back to Mocks</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-result-back-home" onclick="app.showTab('home')">Dashboard</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="app.startMockTest(app.currentSet, app.currentMockMode)">Re-Attempt Test →</button>
+      </div>
       <div id="result-status-card" class="result-header-card passed">
         <div class="result-status-title" id="res-status-title">QUALIFIED</div>
         <p id="res-status-subtitle" class="u-text-muted">

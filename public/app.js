@@ -1906,6 +1906,11 @@ const app = {
     }
 
     this.activeTab = tabName;
+    if (tabName !== 'mock' && tabName !== 'practice') {
+      if (this.mockExam) this.mockExam.active = false;
+      if (this.practiceState) this.practiceState.active = false;
+      if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
+    }
     document.body.classList.remove('modal-open');
     document.body.style.overflow = '';
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
@@ -4571,6 +4576,8 @@ const app = {
 
   renderTestResult() {
     if (!this.lastResult) return;
+    if (this.mockExam) this.mockExam.active = false;
+    if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
     const r = this.lastResult;
 
     const statusCard = document.getElementById('result-status-card');
@@ -4733,12 +4740,15 @@ const app = {
         `;
       }).join('');
 
+      const chObj = (this.chapters || []).find(ch => ch.code === q.chapter_code);
+      const revChLabel = q.chapter_name || (chObj && chObj.name) || q.topic || '';
+
       return `
         <div class="review-question-card">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; flex-wrap: wrap; gap: 0.5rem;">
             <div>
               ${badgeStatus}
-              <span class="badge primary">${q.topic || q.chapter_code}</span>
+              ${revChLabel ? `<span class="badge primary">${revChLabel}</span>` : ''}
               <span class="badge">${q.source_tag || 'ICAI BoS Module'}</span>
             </div>
             <span class="badge">${q.section_group || ''}</span>

@@ -974,7 +974,9 @@ body.exam-locked #legacy-claim-banner,
 body.exam-locked .pl-cafinal-pop-wrap,
 body.exam-locked #mobile-bottom-nav,
 body.exam-locked .brand,
-body.exam-locked .nav-right-actions {
+body.exam-locked .nav-right-actions,
+body.exam-locked footer,
+body.exam-locked #curr-q-star-btn {
   display: none !important;
 }
 .exam-lock-bar {
@@ -1078,17 +1080,34 @@ body.exam-locked .nav-right-actions {
     padding: 6px !important;
   }
   #tab-mock.active .palette-grid {
-    grid-template-columns: repeat(6, 1fr);
-    gap: 5px;
-    max-height: 270px;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    padding: 4px;
+    max-height: 300px;
     overflow-y: auto;
-    margin-bottom: 8px;
+    overflow-x: hidden !important;
+    scrollbar-width: thin;
+    margin-bottom: 10px;
   }
   #tab-mock.active .palette-btn {
+    width: 100%;
+    height: 36px;
+    aspect-ratio: auto;
     font-size: 0.78rem;
   }
+  #tab-mock.active .palette-btn:hover,
+  #tab-mock.active .palette-btn.current-active {
+    transform: none;
+  }
   #tab-mock.active .exam-header {
-    padding: 5px 14px !important;
+    padding: 6px 16px !important;
+  }
+  #tab-mock.active .exam-subject-badge {
+    font-family: var(--font-sans);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--ds-text-muted);
+    letter-spacing: 0.03em;
   }
   #tab-mock.active #exam-mode-indicator,
   #tab-mock.active .exam-subtitle {
@@ -1096,10 +1115,10 @@ body.exam-locked .nav-right-actions {
   }
   #tab-mock.active .exam-timer {
     padding: 4px 10px !important;
-    font-size: 0.95rem !important;
+    font-size: 0.92rem !important;
   }
   #tab-mock.active .exam-section-tabs {
-    padding: 5px 14px !important;
+    padding: 6px 16px !important;
   }
   #tab-mock.active .sec-tab-btn {
     padding: 4px 10px !important;
@@ -1109,7 +1128,8 @@ body.exam-locked .nav-right-actions {
     flex: 1 1 auto !important;
     min-height: 0 !important;
     overflow-y: auto !important;
-    padding: 10px 16px !important;
+    scrollbar-width: thin;
+    padding: 12px 20px !important;
   }
   #tab-mock.active .question-meta-bar {
     margin-bottom: 6px !important;
