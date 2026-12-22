@@ -160,6 +160,13 @@ export default function StudyRoom() {
   const handlers = {
     onSaveExamDate: (exam_date, target_attempt) =>
       act(() => studyRoomApi.saveExamDate(exam_date, target_attempt), 'Exam date updated.'),
+    onSaveCaFinalSchedule: (attempt, group) =>
+      act(() => studyRoomApi.saveCaFinalSchedule(attempt, group), 'CA Final attempt updated.'),
+    onSaveSpomDate: (spomSet, bookedDate) =>
+      act(
+        () => studyRoomApi.saveSpomDate(spomSet, bookedDate),
+        bookedDate ? 'SPOM booked date saved.' : 'SPOM date cleared.',
+      ),
     onSaveTarget: (payload) =>
       act(() => studyRoomApi.upsertTarget(payload), payload.id ? 'Target updated.' : 'Target added.'),
     onToggleTarget: (id) =>
@@ -212,9 +219,12 @@ export default function StudyRoom() {
       <CountdownBanner
         examDate={snap.exam_date}
         targetAttempt={snap.target_attempt}
+        icaiSchedule={snap.icai_schedule}
         streaks={snap.streaks}
         stats={snap.stats}
         onSaveExamDate={handlers.onSaveExamDate}
+        onSaveCaFinalSchedule={handlers.onSaveCaFinalSchedule}
+        onSaveSpomDate={handlers.onSaveSpomDate}
       />
 
       <div className="sr-subtabs" role="tablist" aria-label="Study Room sections">

@@ -37,6 +37,18 @@ export const studyRoomApi = {
   saveExamDate(exam_date, target_attempt = '') {
     return req('/api/v1/study-room/exam-date', { method: 'POST', body: { exam_date, target_attempt } });
   },
+  saveCaFinalSchedule(ca_final_attempt, ca_final_group = 'both') {
+    return req('/api/v1/study-room/exam-date', {
+      method: 'POST',
+      body: { mode: 'ca_final', ca_final_attempt, ca_final_group },
+    });
+  },
+  saveSpomDate(spom_set, booked_date) {
+    return req('/api/v1/study-room/exam-date', {
+      method: 'POST',
+      body: { mode: 'spom', spom_set, booked_date: booked_date || '' },
+    });
+  },
   upsertTarget(payload) {
     return req('/api/v1/study-room/targets', { method: 'POST', body: payload });
   },

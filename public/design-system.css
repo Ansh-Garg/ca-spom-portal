@@ -1708,6 +1708,115 @@ body.exam-locked #curr-q-star-btn {
   flex-direction: column;
 }
 
+/* ICAI Schedule & SPOM Slot-Booked Strip */
+.sr-hero-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sr-countdown-placeholder {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ds-text-muted);
+  max-width: 60ch;
+}
+.sr-meta-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--ds-text-muted);
+  line-height: 1.45;
+}
+.sr-meta-note--warn {
+  color: var(--ds-warning);
+}
+.sr-timetable-wrap {
+  margin-top: var(--ds-space-3);
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--ds-border);
+}
+.sr-timetable-scroll {
+  overflow-x: auto;
+}
+.sr-timetable-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.sr-timetable-table th,
+.sr-timetable-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ds-border);
+  text-align: left;
+  color: var(--ds-text);
+}
+.sr-timetable-table th {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ds-text-muted);
+}
+.sr-spom-strip {
+  margin-top: var(--ds-space-3);
+  padding-top: var(--ds-space-3);
+  border-top: 1px solid var(--ds-border);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+}
+.sr-spom-strip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sr-spom-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--ds-space-2);
+}
+.sr-spom-card {
+  padding: 10px 12px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--rad-sm);
+  background: var(--ds-surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.sr-spom-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+.sr-spom-sub {
+  font-size: 12px;
+  color: var(--ds-text-muted);
+  overflow-wrap: anywhere;
+}
+.sr-spom-val {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.sr-spom-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.sr-spom-form .input {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
 @media (max-width: 900px) {
   .sr-overview-grid,
   .sr-two-col {
@@ -1715,6 +1824,9 @@ body.exam-locked #curr-q-star-btn {
   }
 }
 @media (max-width: 640px) {
+  .sr-spom-grid {
+    grid-template-columns: 1fr;
+  }
   .sr-kpi-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

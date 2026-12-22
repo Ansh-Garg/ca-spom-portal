@@ -289,18 +289,23 @@ def compute_study_streak(active_dates: set[str] | list[str], today_iso: str | No
     }
 
 
-def compute_countdown_parts(exam_date_iso: str | None, now_utc: datetime | None = None) -> dict[str, Any]:
-    """Compute countdown parts to the start of exam_date (00:00 IST / 18:30Z previous day or date delta)."""
+def compute_countdown_parts(
+    exam_date_iso: str | None,
+    now_utc: datetime | None = None,
+    start_time_ist: str = "09:00",
+) -> dict[str, Any]:
+    """Compute countdown parts to exam_date at start_time_ist (IST, UTC+05:30)."""
     parsed = _parse_iso_date(exam_date_iso)
     if not parsed:
         return {"configured": False, "exam_date": None, "days": None, "is_past": False}
+    hhmm = _parse_hhmm(start_time_ist) or "09:00"
     now = now_utc or datetime.now(timezone.utc)
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     # Use IST (UTC+05:30) date semantics for CA Final India exam scheduling
     ist = timezone(timedelta(hours=5, minutes=30))
     now_ist = now.astimezone(ist)
-    target_dt = datetime.fromisoformat(f"{parsed}T09:00:00").replace(tzinfo=ist)
+    target_dt = datetime.fromisoformat(f"{parsed}T{hhmm}:00").replace(tzinfo=ist)
     delta_sec = int((target_dt - now_ist).total_seconds())
     is_past = delta_sec < 0
     abs_sec = abs(delta_sec)
@@ -311,6 +316,7 @@ def compute_countdown_parts(exam_date_iso: str | None, now_utc: datetime | None 
     return {
         "configured": True,
         "exam_date": parsed,
+        "start_time_ist": hhmm,
         "target_iso": target_dt.isoformat(),
         "is_past": is_past,
         "days": days,

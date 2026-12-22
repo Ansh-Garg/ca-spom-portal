@@ -384,6 +384,22 @@
       document.querySelectorAll('.pl-settings-pane').forEach(p => { p.style.display = p.dataset.pane === tab ? 'block' : 'none'; });
     },
 
+    updateCaFinalDateHint(prefix) {
+      const attEl = document.getElementById(`${prefix}-attempt`);
+      const grpEl = document.getElementById(`${prefix}-ca-group`);
+      const hintEl = document.getElementById(`${prefix}-ca-date-hint`);
+      if (!hintEl || !attEl) return;
+      const attempt = attEl.value || 'May 2027';
+      const group = grpEl?.value || 'both';
+      if (attempt === 'May 2027') {
+        const dt = group === 'group_2' ? '09/05/2027' : '03/05/2027';
+        const paper = group === 'group_2' ? 'Paper 4 DT' : 'Paper 1 FR';
+        hintEl.textContent = `Starts ${dt} at 2:00 PM IST (${paper}, fixed by ICAI).`;
+      } else {
+        hintEl.textContent = `Official ${attempt} dates awaited from icai.org (CA Final: May & November only).`;
+      }
+    },
+
     async loadSettingsData() {
       const prof = window.app?.userProfile || {};
       const handleEl = document.getElementById('set-prof-handle');
@@ -395,18 +411,26 @@
 
       // Preferences
       const p = this.prefs || {};
+      const sched = p.icai_schedule || {};
+      const ca = sched.ca_final || {};
+      const spomDates = sched.spom_dates || {};
       const prefSet = document.getElementById('pref-set');
       if (prefSet) prefSet.value = String(p.preferred_subject_id || (window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1));
       const prefAttempt = document.getElementById('pref-attempt');
-      if (prefAttempt) prefAttempt.value = p.target_attempt || 'May 2027';
+      if (prefAttempt) prefAttempt.value = ca.attempt || (['May 2027', 'Nov 2027', 'May 2028', 'Nov 2028'].includes(p.target_attempt) ? p.target_attempt : 'May 2027');
+      const prefGroup = document.getElementById('pref-ca-group');
+      if (prefGroup) prefGroup.value = ca.group || 'both';
+      const prefSpomA = document.getElementById('pref-spom-a-date');
+      if (prefSpomA) prefSpomA.value = spomDates.LAW_SPOM || '';
+      const prefSpomB = document.getElementById('pref-spom-b-date');
+      if (prefSpomB) prefSpomB.value = spomDates.SCPM_SPOM || '';
+      this.updateCaFinalDateHint('pref');
       const prefTheme = document.getElementById('pref-theme');
       if (prefTheme) prefTheme.value = p.theme || 'system';
       const prefGoal = document.getElementById('pref-goal');
       if (prefGoal) prefGoal.value = p.daily_goal_questions || p.daily_goal || 20;
       const prefGoalMin = document.getElementById('pref-goal-minutes');
       if (prefGoalMin) prefGoalMin.value = p.daily_goal_minutes || 30;
-      const prefExam = document.getElementById('pref-exam-date');
-      if (prefExam) prefExam.value = p.exam_date || '';
       const prefDensity = document.getElementById('pref-density');
       if (prefDensity) prefDensity.value = p.prefs?.density || 'comfortable';
       const prefFont = document.getElementById('pref-font');
@@ -432,14 +456,22 @@
       const selSubId = Number(document.getElementById('pref-set')?.value || (window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1));
       const dailyQs = Number(document.getElementById('pref-goal')?.value || 20);
       const dailyMins = Number(document.getElementById('pref-goal-minutes')?.value || 30);
+      const caAttempt = document.getElementById('pref-attempt')?.value || 'May 2027';
+      const caGroup = document.getElementById('pref-ca-group')?.value || 'both';
       const body = {
         preferred_subject_id: selSubId,
-        target_attempt: document.getElementById('pref-attempt')?.value || 'May 2027',
+        target_attempt: caAttempt,
+        ca_final_attempt: caAttempt,
+        ca_final_group: caGroup,
+        sync_attempt_date: true,
+        spom_dates: {
+          LAW_SPOM: document.getElementById('pref-spom-a-date')?.value || '',
+          SCPM_SPOM: document.getElementById('pref-spom-b-date')?.value || '',
+        },
         theme: document.getElementById('pref-theme')?.value || 'system',
         daily_goal: dailyQs,
         daily_goal_questions: dailyQs,
         daily_goal_minutes: dailyMins,
-        exam_date: document.getElementById('pref-exam-date')?.value || '',
         onboarding_done: 1,
         prefs: {
           density: document.getElementById('pref-density')?.value || 'comfortable',
@@ -560,6 +592,8 @@
 
       const dailyQs = skip ? 20 : Number(document.getElementById('onb-goal')?.value || 20);
       const dailyMins = skip ? 30 : Number(document.getElementById('onb-goal-minutes')?.value || 30);
+      const onbAttempt = document.getElementById('onb-attempt')?.value || 'May 2027';
+      const onbGroup = document.getElementById('onb-ca-group')?.value || 'both';
       const body = skip ? {
         preferred_subject_id: preferredSubjectId,
         daily_goal: 20,
@@ -568,8 +602,14 @@
         onboarding_done: 1
       } : {
         preferred_subject_id: preferredSubjectId,
-        target_attempt: document.getElementById('onb-attempt')?.value || 'May 2027',
-        exam_date: document.getElementById('onb-exam')?.value || '',
+        target_attempt: onbAttempt,
+        ca_final_attempt: onbAttempt,
+        ca_final_group: onbGroup,
+        sync_attempt_date: true,
+        spom_dates: {
+          LAW_SPOM: document.getElementById('onb-spom-a-date')?.value || '',
+          SCPM_SPOM: document.getElementById('onb-spom-b-date')?.value || '',
+        },
         daily_goal: dailyQs,
         daily_goal_questions: dailyQs,
         daily_goal_minutes: dailyMins,
@@ -1105,30 +1145,54 @@
           ${isAdmin ? `<div class="ui-card" style="margin-bottom:12px"><strong>Two-Factor Authentication (TOTP)</strong><p style="font-size:13px">${prof.totp_enabled ? 'Enabled' : 'Not enabled'}</p><button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.setupTotpFromSettings()">${prof.totp_enabled ? 'Reconfigure 2FA' : 'Set up 2FA'}</button><div id="sp-totp-box" style="margin-top:8px"></div></div>` : ''}
           <button type="button" class="ui-btn ui-btn--secondary" onclick="plFeatures.logoutOtherDevices()">Log out other devices</button>`;
       } else if (section === 'prefs') {
+        const sched = prefs.icai_schedule || {};
+        const ca = sched.ca_final || {};
+        const spomDates = sched.spom_dates || {};
+        const curAtt = ca.attempt || (['May 2027', 'Nov 2027', 'May 2028', 'Nov 2028'].includes(prefs.target_attempt) ? prefs.target_attempt : 'May 2027');
+        const curGrp = ca.group || 'both';
         body.innerHTML = `
           <h3>Study Preferences</h3>
           <form id="sp-prefs-form">
             <div class="ui-field"><label for="sp-set">Default Subject</label><select id="sp-set">${(window.plSubjectCtx ? window.plSubjectCtx.getSubjects().filter(s => s.is_published) : [{ id: 1, name: 'Corporate & Economic Laws (SPOM Set A)' }, { id: 2, name: 'Strategic Cost & Performance Management (SPOM Set B)' }]).map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</select></div>
+            <div class="ui-field"><label for="sp-attempt">CA Final Attempt (May / November only)</label><select id="sp-attempt"><option value="May 2027">May 2027 · Official ICAI timetable</option><option value="Nov 2027">Nov 2027 · Tentative (dates awaited)</option><option value="May 2028">May 2028 · Tentative (dates awaited)</option><option value="Nov 2028">Nov 2028 · Tentative (dates awaited)</option></select></div>
+            <div class="ui-field"><label for="sp-ca-group">CA Final Target Group</label><select id="sp-ca-group"><option value="both">Both Groups (I &amp; II)</option><option value="group_1">Group I (Papers 1–3)</option><option value="group_2">Group II (Papers 4–6)</option></select><div id="sp-ca-date-hint" class="sr-meta-note" style="margin-top:4px"></div></div>
+            <div class="ui-field"><label for="sp-spom-a-date">SPOM Set A Booked Date (dd/mm/yyyy, any date)</label><input id="sp-spom-a-date" type="date" lang="en-IN" value="${spomDates.LAW_SPOM || ''}"></div>
+            <div class="ui-field"><label for="sp-spom-b-date">SPOM Set B Booked Date (dd/mm/yyyy, any date)</label><input id="sp-spom-b-date" type="date" lang="en-IN" value="${spomDates.SCPM_SPOM || ''}"></div>
             <div class="ui-field"><label for="sp-theme">Theme</label><select id="sp-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="high-contrast">High Contrast (AAA)</option></select></div>
-            <div class="ui-field"><label for="sp-exam">Target Exam Date</label><input id="sp-exam" type="date" value="${prefs.exam_date || ''}"></div>
             <div class="ui-field"><label for="sp-goal">Daily Question Target</label><input id="sp-goal" type="number" min="5" max="200" value="${prefs.daily_goal_questions || prefs.daily_goal || 20}"></div>
             <button type="submit" class="ui-btn ui-btn--primary">Save Preferences</button>
           </form>`;
         body.querySelector('#sp-set').value = String(prefs.preferred_subject_id || (window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1));
+        body.querySelector('#sp-attempt').value = curAtt;
+        body.querySelector('#sp-ca-group').value = curGrp;
         body.querySelector('#sp-theme').value = prefs.theme || 'system';
+        this.updateCaFinalDateHint('sp');
+        body.querySelector('#sp-attempt').onchange = () => this.updateCaFinalDateHint('sp');
+        body.querySelector('#sp-ca-group').onchange = () => this.updateCaFinalDateHint('sp');
         body.querySelector('#sp-prefs-form').onsubmit = async (e) => {
           e.preventDefault();
           setStatus('Saving...');
           const sid = Number(document.getElementById('sp-set').value || 1);
+          const att = document.getElementById('sp-attempt').value || 'May 2027';
+          const grp = document.getElementById('sp-ca-group').value || 'both';
           const b = {
             preferred_subject_id: sid,
+            target_attempt: att,
+            ca_final_attempt: att,
+            ca_final_group: grp,
+            sync_attempt_date: true,
+            spom_dates: {
+              LAW_SPOM: document.getElementById('sp-spom-a-date').value || '',
+              SCPM_SPOM: document.getElementById('sp-spom-b-date').value || '',
+            },
             theme: document.getElementById('sp-theme').value,
-            exam_date: document.getElementById('sp-exam').value,
             daily_goal: Number(document.getElementById('sp-goal').value || 20),
             daily_goal_questions: Number(document.getElementById('sp-goal').value || 20),
           };
           const r = await window.app.apiFetch('/api/user/preferences', { method: 'POST', body: b });
-          this.applyPreferences(b);
+          const d = await r.json().catch(() => ({}));
+          if (r.ok && d.data) this.prefs = d.data;
+          this.applyPreferences(d.data || b);
           if (window.app?.switchSubject) await window.app.switchSubject(sid, { showToastMessage: false, persist: false });
           setStatus(r.ok ? 'Saved' : 'Failed');
         };

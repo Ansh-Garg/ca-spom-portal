@@ -271,6 +271,73 @@ class TestDomainUnit(unittest.TestCase):
         self.assertEqual(summary[0]["mcq_pct"], 25)
         self.assertEqual(summary[0]["overall_pct"], round((100 + 50 + 25) / 3))
 
+    def test_icai_schedule_rules(self):
+        from datetime import datetime, timezone
+        from app.domain.icai_schedule import (
+            build_schedule_payload,
+            resolve_ca_final_exam_date,
+            validate_ca_final_attempt,
+            validate_spom_date,
+        )
+
+        # Official May 2027 CA Final dates (released 21 Dec 2026)
+        d_both, t_both, s_both = resolve_ca_final_exam_date("May 2027", "both")
+        self.assertEqual((d_both, t_both, s_both), ("2027-05-03", "14:00", "official"))
+        d_g1, t_g1, s_g1 = resolve_ca_final_exam_date("May 2027", "group_1")
+        self.assertEqual((d_g1, t_g1, s_g1), ("2027-05-03", "14:00", "official"))
+        d_g2, t_g2, s_g2 = resolve_ca_final_exam_date("May 2027", "group_2")
+        self.assertEqual((d_g2, t_g2, s_g2), ("2027-05-09", "14:00", "official"))
+
+        # Tentative cycles must NOT fabricate exact dates
+        d_nov, _, s_nov = resolve_ca_final_exam_date("Nov 2027", "both")
+        self.assertIsNone(d_nov)
+        self.assertEqual(s_nov, "tentative")
+
+        # Retired thrice-yearly cycles (Sep / Jan) must be rejected for CA Final
+        lbl_sep, err_sep = validate_ca_final_attempt("Sep 2027")
+        self.assertIsNone(lbl_sep)
+        self.assertIn("twice a year", err_sep)
+        lbl_jan, err_jan = validate_ca_final_attempt("Jan 2028")
+        self.assertIsNone(lbl_jan)
+        self.assertIn("May and November", err_jan)
+
+        # SPOM accepts any valid ISO date, rejects malformed dates
+        ok_d, ok_err = validate_spom_date("2027-02-14")
+        self.assertEqual((ok_d, ok_err), ("2027-02-14", None))
+        bad_d, bad_err = validate_spom_date("14-02-2027")
+        self.assertIsNone(bad_d)
+        self.assertIsNotNone(bad_err)
+
+        # Payload includes official P1-P6 with 4-hour Paper 6 IBS and SPOM dates
+        payload = build_schedule_payload(
+            {
+                "target_attempt": "May 2027",
+                "exam_date": "2027-05-03",
+                "prefs": {
+                    "icai_schedule": {
+                        "ca_final_attempt": "May 2027",
+                        "ca_final_group": "both",
+                        "spom_dates": {"LAW_SPOM": "2027-01-20", "SCPM_SPOM": ""},
+                    }
+                },
+            },
+            now_utc=datetime(2026, 12, 22, 6, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(len(payload["ca_final"]["papers"]), 6)
+        ibs = [p for p in payload["ca_final"]["papers"] if p["code"] == "IBS"][0]
+        self.assertEqual((ibs["date"], ibs["start_time_ist"], ibs["end_time_ist"], ibs["duration_hours"]), ("2027-05-13", "14:00", "18:00", 4))
+        self.assertEqual(payload["ca_final"]["countdown"]["start_time_ist"], "14:00")
+        spom_a = [m for m in payload["spom"] if m["code"] == "LAW_SPOM"][0]
+        spom_b = [m for m in payload["spom"] if m["code"] == "SCPM_SPOM"][0]
+        self.assertEqual(spom_a["booked_date"], "2027-01-20")
+        self.assertTrue(spom_a["countdown"]["configured"])
+        self.assertIsNone(spom_b["booked_date"])
+        self.assertFalse(spom_b["countdown"]["configured"])
+
+        # Legacy invalid target_attempt produces a non-fatal notice on read
+        legacy_payload = build_schedule_payload({"target_attempt": "Sep 2027", "exam_date": "", "prefs": {}})
+        self.assertIn("May and November", legacy_payload["legacy_attempt_notice"])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

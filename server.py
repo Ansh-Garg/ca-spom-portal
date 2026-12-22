@@ -2515,17 +2515,61 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": ok})
                 return
             elif sub == "exam-date":
-                raw_date = str(data.get("exam_date") or "").strip()[:10]
-                if raw_date:
-                    try:
-                        datetime.strptime(raw_date, "%Y-%m-%d")
-                    except ValueError:
-                        self.send_json({"success": False, "error": "Exam date must be YYYY-MM-DD."}, status_code=400)
-                        return
-                prefs = database.save_user_preferences(user_id, {
-                    "exam_date": raw_date,
-                    "target_attempt": str(data.get("target_attempt") or "").strip()[:32],
-                })
+                from app.domain.icai_schedule import (
+                    SPOM_CODES,
+                    normalize_ca_final_group,
+                    validate_ca_final_attempt,
+                    validate_spom_date,
+                )
+                mode = str(data.get("mode") or "").strip().lower()
+                patch = {}
+                try:
+                    if mode == "spom" or data.get("spom_set") or isinstance(data.get("spom_dates"), dict):
+                        spom_updates = {}
+                        if isinstance(data.get("spom_dates"), dict):
+                            for code in SPOM_CODES:
+                                if code in data["spom_dates"]:
+                                    d_ok, d_err = validate_spom_date(data["spom_dates"].get(code))
+                                    if d_err:
+                                        self.send_json({"success": False, "error": d_err}, status_code=400)
+                                        return
+                                    spom_updates[code] = d_ok
+                        else:
+                            code = str(data.get("spom_set") or "").strip().upper()
+                            if code not in SPOM_CODES:
+                                self.send_json({"success": False, "error": "Choose LAW_SPOM (Set A) or SCPM_SPOM (Set B)."}, status_code=400)
+                                return
+                            d_ok, d_err = validate_spom_date(data.get("exam_date") or data.get("booked_date") or "")
+                            if d_err:
+                                self.send_json({"success": False, "error": d_err}, status_code=400)
+                                return
+                            spom_updates[code] = d_ok
+                        patch["spom_dates"] = spom_updates
+                    elif mode == "ca_final" or "ca_final_attempt" in data or "ca_final_group" in data:
+                        raw_att = data.get("ca_final_attempt") if "ca_final_attempt" in data else data.get("target_attempt", "")
+                        att_ok, att_err = validate_ca_final_attempt(raw_att)
+                        if att_err:
+                            self.send_json({"success": False, "error": att_err}, status_code=400)
+                            return
+                        patch["ca_final_attempt"] = att_ok
+                        patch["ca_final_group"] = normalize_ca_final_group(data.get("ca_final_group") or "both")
+                        patch["sync_attempt_date"] = True
+                    else:
+                        raw_date = str(data.get("exam_date") or "").strip()[:10]
+                        if raw_date:
+                            try:
+                                datetime.strptime(raw_date, "%Y-%m-%d")
+                            except ValueError:
+                                self.send_json({"success": False, "error": "Exam date must be YYYY-MM-DD."}, status_code=400)
+                                return
+                        patch = {
+                            "exam_date": raw_date,
+                            "target_attempt": str(data.get("target_attempt") or "").strip()[:32],
+                        }
+                    prefs = database.save_user_preferences(user_id, patch)
+                except ValueError as ve:
+                    self.send_json({"success": False, "error": str(ve)}, status_code=400)
+                    return
                 _invalidate_user_cache(user_id)
                 self.send_json({"success": True, "data": prefs})
                 return
@@ -2536,7 +2580,11 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             data = self._read_json_body(body_bytes)
             if data is None:
                 return
-            prefs = database.save_user_preferences(user_id, data)
+            try:
+                prefs = database.save_user_preferences(user_id, data)
+            except ValueError as ve:
+                self.send_json({"success": False, "error": str(ve)}, status_code=400)
+                return
             _invalidate_user_cache(user_id)
             self.send_json({"success": True, "data": prefs})
             return

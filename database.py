@@ -3846,7 +3846,7 @@ def get_user_preferences(user_id):
         row = cursor.fetchone()
         if not row:
             def_sid, _, _ = resolve_subject_context(set_param="A")
-            return {
+            base_prefs = {
                 "user_id": user_id,
                 "preferred_set": "A",
                 "preferred_subject_id": def_sid,
@@ -3860,6 +3860,12 @@ def get_user_preferences(user_id):
                 "onboarding_done": 0,
                 "prefs": {"density": "comfortable", "font_size": "md", "achievements": True, "reminders": False, "tour_done": False, "widgets": ["countdown", "streak", "heatmap", "mastery"]}
             }
+            try:
+                from app.domain.icai_schedule import build_schedule_payload
+                base_prefs["icai_schedule"] = build_schedule_payload(base_prefs)
+            except Exception:
+                pass
+            return base_prefs
         d = dict(row)
         if not d.get("preferred_subject_id"):
             sid, _, _ = resolve_subject_context(set_param=d.get("preferred_set") or "A")
@@ -3872,6 +3878,11 @@ def get_user_preferences(user_id):
             d["prefs"] = json.loads(d.get("prefs_json") or "{}")
         except Exception:
             d["prefs"] = {}
+        try:
+            from app.domain.icai_schedule import build_schedule_payload
+            d["icai_schedule"] = build_schedule_payload(d)
+        except Exception:
+            pass
         return d
     finally:
         conn.close()
@@ -3900,6 +3911,43 @@ def save_user_preferences(user_id, data):
         merged_prefs = dict(cur_p.get("prefs") or {})
         if isinstance(data.get("prefs"), dict):
             merged_prefs.update(data["prefs"])
+        # Merge ICAI schedule (CA Final fixed attempt/group + SPOM Set A/B on-demand dates)
+        if any(k in data for k in ("ca_final_attempt", "ca_final_group", "spom_dates", "sync_attempt_date")):
+            from app.domain.icai_schedule import (
+                SPOM_CODES,
+                normalize_ca_final_group,
+                resolve_ca_final_exam_date,
+                validate_ca_final_attempt,
+                validate_spom_date,
+            )
+            cur_sched = merged_prefs.get("icai_schedule")
+            sched = dict(cur_sched) if isinstance(cur_sched, dict) else {}
+            cur_spom = dict(sched.get("spom_dates") or {}) if isinstance(sched.get("spom_dates"), dict) else {}
+            if "ca_final_attempt" in data:
+                att_ok, att_err = validate_ca_final_attempt(data.get("ca_final_attempt"))
+                if att_err:
+                    raise ValueError(att_err)
+                sched["ca_final_attempt"] = att_ok
+                target_attempt = att_ok
+            if "ca_final_group" in data:
+                sched["ca_final_group"] = normalize_ca_final_group(data.get("ca_final_group"))
+            if isinstance(data.get("spom_dates"), dict):
+                for code in SPOM_CODES:
+                    if code in data["spom_dates"]:
+                        d_ok, d_err = validate_spom_date(data["spom_dates"].get(code))
+                        if d_err:
+                            raise ValueError(d_err)
+                        cur_spom[code] = d_ok
+            sched["spom_dates"] = cur_spom
+            merged_prefs["icai_schedule"] = sched
+            if data.get("sync_attempt_date") or (
+                any(k in data for k in ("ca_final_attempt", "ca_final_group")) and "exam_date" not in data
+            ):
+                derived_date, _, _ = resolve_ca_final_exam_date(
+                    sched.get("ca_final_attempt") or target_attempt,
+                    sched.get("ca_final_group") or "both",
+                )
+                exam_date = derived_date or ""
         cursor.execute("""
         INSERT INTO user_preferences (user_id, preferred_set, preferred_subject_id, target_attempt, theme, exam_date, daily_goal, daily_goal_questions, daily_goal_minutes, study_intensity, onboarding_done, prefs_json, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)

@@ -9,6 +9,7 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 import config
+from app.domain.icai_schedule import build_schedule_payload
 from app.domain.study_room import (
     compute_calendar_status,
     compute_countdown_parts,
@@ -218,7 +219,15 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
             active_dates.add(str(s["session_date"])[:10])
 
     streaks = compute_study_streak(active_dates, today_iso=today_iso)
-    countdown = compute_countdown_parts(exam_date, now_utc=datetime.now(timezone.utc))
+    now_utc = datetime.now(timezone.utc)
+    icai_schedule = build_schedule_payload(prefs, now_utc=now_utc)
+    ca_final_info = icai_schedule.get("ca_final") or {}
+    effective_exam_date = ca_final_info.get("exam_date") or exam_date
+    countdown = compute_countdown_parts(
+        effective_exam_date,
+        now_utc=now_utc,
+        start_time_ist=ca_final_info.get("start_time_ist") or "14:00",
+    )
     subject_progress = compute_subject_summary(subjects, targets, checklist, sessions, mcq_progress_by_code=mcq_map)
 
     today_focus_mins = sum(
@@ -236,8 +245,9 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
 
     return {
         "today": today_iso,
-        "exam_date": exam_date,
-        "target_attempt": prefs.get("target_attempt") or "",
+        "exam_date": effective_exam_date,
+        "target_attempt": ca_final_info.get("attempt") or prefs.get("target_attempt") or "",
+        "icai_schedule": icai_schedule,
         "countdown": countdown,
         "streaks": streaks,
         "stats": {

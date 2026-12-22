@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261222f">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261222f">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261222f">
+  <link rel="stylesheet" href="dist/styles.css?v=20261222g">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261222g">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261222g">
 </head>
 <body>
 
@@ -1810,7 +1810,7 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="dist/app.js?v=20261222f" defer></script>
+  <script src="dist/app.js?v=20261222g" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
@@ -1847,9 +1847,11 @@
       <div class="pl-settings-pane u-settings-pane" data-pane="prefs">
         <form onsubmit="plFeatures.savePreferencesForm(event)">
           <div class="ui-field"><label for="pref-set">Default Subject</label><select id="pref-set"><option value="1">Corporate &amp; Economic Laws (SPOM Set A)</option><option value="2">Strategic Cost &amp; Performance Management (SPOM Set B)</option></select></div>
-          <div class="ui-field"><label for="pref-attempt">Target Attempt</label><select id="pref-attempt"><option value="May 2027">May 2027</option><option value="Nov 2027">Nov 2027</option><option value="May 2028">May 2028</option></select></div>
+          <div class="ui-field"><label for="pref-attempt">CA Final Attempt (May / November only)</label><select id="pref-attempt" onchange="plFeatures.updateCaFinalDateHint('pref')"><option value="May 2027">May 2027 · Official ICAI timetable</option><option value="Nov 2027">Nov 2027 · Tentative (dates awaited)</option><option value="May 2028">May 2028 · Tentative (dates awaited)</option><option value="Nov 2028">Nov 2028 · Tentative (dates awaited)</option></select></div>
+          <div class="ui-field"><label for="pref-ca-group">CA Final Target Group</label><select id="pref-ca-group" onchange="plFeatures.updateCaFinalDateHint('pref')"><option value="both">Both Groups (I &amp; II)</option><option value="group_1">Group I (Papers 1–3)</option><option value="group_2">Group II (Papers 4–6)</option></select><div id="pref-ca-date-hint" class="sr-meta-note" style="margin-top:4px">Starts 03/05/2027 at 2:00 PM IST (fixed by ICAI).</div></div>
+          <div class="ui-field"><label for="pref-spom-a-date">SPOM Set A Booked Date (dd/mm/yyyy, any date)</label><input id="pref-spom-a-date" type="date" lang="en-IN" placeholder="dd/mm/yyyy"></div>
+          <div class="ui-field"><label for="pref-spom-b-date">SPOM Set B Booked Date (dd/mm/yyyy, any date)</label><input id="pref-spom-b-date" type="date" lang="en-IN" placeholder="dd/mm/yyyy"></div>
           <div class="ui-field"><label for="pref-theme">Theme</label><select id="pref-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="high-contrast">High Contrast (AAA)</option></select></div>
-          <div class="ui-field"><label for="pref-exam-date">Target Exam Date (dd/mm/yyyy)</label><input id="pref-exam-date" type="date" lang="en-IN" placeholder="dd/mm/yyyy"></div>
           <div class="ui-field"><label for="pref-goal">Daily Question Target</label><input id="pref-goal" type="number" min="5" max="200" value="20"></div>
           <div class="ui-field"><label for="pref-goal-minutes">Daily Study Minutes</label><input id="pref-goal-minutes" type="number" min="10" max="480" value="30"></div>
           <div class="ui-field"><label for="pref-density">Density</label><select id="pref-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
@@ -1879,8 +1881,10 @@
 
       <div id="onb-step-1" class="onb-step">
         <div class="ui-field"><label for="onb-exam-code">Target Exam</label><select id="onb-exam-code"><option value="CA_FINAL">CA Final</option></select></div>
-        <div class="ui-field"><label for="onb-attempt">Target Attempt</label><select id="onb-attempt"><option value="May 2027">May 2027</option><option value="Nov 2027">Nov 2027</option><option value="May 2028">May 2028</option></select></div>
-        <div class="ui-field"><label for="onb-exam">Exam Date (dd/mm/yyyy, optional)</label><input id="onb-exam" type="date" lang="en-IN" placeholder="dd/mm/yyyy"></div>
+        <div class="ui-field"><label for="onb-attempt">CA Final Attempt (May / November only)</label><select id="onb-attempt" onchange="plFeatures.updateCaFinalDateHint('onb')"><option value="May 2027">May 2027 · Official ICAI timetable</option><option value="Nov 2027">Nov 2027 · Tentative (dates awaited)</option><option value="May 2028">May 2028 · Tentative (dates awaited)</option><option value="Nov 2028">Nov 2028 · Tentative (dates awaited)</option></select></div>
+        <div class="ui-field"><label for="onb-ca-group">CA Final Target Group</label><select id="onb-ca-group" onchange="plFeatures.updateCaFinalDateHint('onb')"><option value="both">Both Groups (I &amp; II)</option><option value="group_1">Group I (Papers 1–3)</option><option value="group_2">Group II (Papers 4–6)</option></select><div id="onb-ca-date-hint" class="sr-meta-note" style="margin-top:4px">Starts 03/05/2027 at 2:00 PM IST (fixed by ICAI).</div></div>
+        <div class="ui-field"><label for="onb-spom-a-date">SPOM Set A Booked Date (optional, any date)</label><input id="onb-spom-a-date" type="date" lang="en-IN" placeholder="dd/mm/yyyy"></div>
+        <div class="ui-field"><label for="onb-spom-b-date">SPOM Set B Booked Date (optional, any date)</label><input id="onb-spom-b-date" type="date" lang="en-IN" placeholder="dd/mm/yyyy"></div>
       </div>
 
       <div id="onb-step-2" class="onb-step" style="display:none">
