@@ -37,6 +37,7 @@ DEFAULT_SR_SETTINGS: dict[str, Any] = {
     "clock_format": "12h",
     "calendar_view": "month",
     "quote_index": 0,
+    "show_top_nav": False,
 }
 
 
@@ -83,6 +84,7 @@ def normalize_sr_settings(prefs_json_obj: dict[str, Any] | None) -> dict[str, An
         "clock_format": clock_fmt,
         "calendar_view": cal_view,
         "quote_index": _clamp_int(src.get("quote_index"), 0, 1000, 0),
+        "show_top_nav": bool(src.get("show_top_nav", False)),
     }
 
 
@@ -136,6 +138,9 @@ def merge_sr_settings(current: dict[str, Any], patch: dict[str, Any]) -> tuple[d
 
     if "quote_index" in patch:
         nxt["quote_index"] = _clamp_int(patch["quote_index"], 0, 1000, nxt["quote_index"])
+
+    if "show_top_nav" in patch:
+        nxt["show_top_nav"] = bool(patch["show_top_nav"])
 
     return nxt, None
 

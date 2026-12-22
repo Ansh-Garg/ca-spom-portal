@@ -192,11 +192,16 @@ def _get_daily_stats_active_dates(cursor: Any, user_id: str) -> set[str]:
         return set()
 
 
-def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
-    """Single aggregated read for the entire CA Final Study Room (zero N+1)."""
+def get_study_room_snapshot(
+    database_mod: Any,
+    user_id: str,
+    cached_chapters: list[dict[str, Any]] | None = None,
+    cached_subjects: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Single aggregated read for the entire CA Final Study Room (zero N+1, reuses global caches)."""
     today_iso = date.today().isoformat()
     prefs = database_mod.get_user_preferences(user_id)
-    subjects = database_mod.get_subjects(user_id=user_id)
+    subjects = cached_subjects if cached_subjects is not None else database_mod.get_subjects(user_id=user_id)
     exam_date = prefs.get("exam_date") or None
 
     with database_mod.db_conn() as conn:
@@ -247,8 +252,11 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
         mcq_map = _get_mcq_progress_by_code(cur, user_id)
         portal_active_dates = _get_daily_stats_active_dates(cur, user_id)
 
-        cur.execute("SELECT id, code, name, set_name, subject_id, weightage, order_seq FROM chapters ORDER BY order_seq ASC, id ASC")
-        db_chapters = [_iso_row(r) for r in cur.fetchall()]
+        if cached_chapters is not None:
+            db_chapters = cached_chapters
+        else:
+            cur.execute("SELECT id, code, name, set_name, subject_id, weightage, order_seq FROM chapters ORDER BY order_seq ASC, id ASC")
+            db_chapters = [_iso_row(r) for r in cur.fetchall()]
 
         mocks_completed = 0
         try:

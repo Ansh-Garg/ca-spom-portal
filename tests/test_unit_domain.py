@@ -452,6 +452,7 @@ class TestDomainUnit(unittest.TestCase):
             "calendar_view": "week",
             "pomo_durations": {"focus": 50},
             "quote_index": 3,
+            "show_top_nav": True,
         })
         self.assertIsNone(err)
         self.assertTrue(nxt["profile_configured"])
@@ -459,6 +460,8 @@ class TestDomainUnit(unittest.TestCase):
         self.assertEqual(nxt["clock_format"], "24h")
         self.assertEqual(nxt["calendar_view"], "week")
         self.assertEqual(nxt["pomo_durations"]["focus"], 50)
+        self.assertTrue(nxt["show_top_nav"])
+        self.assertFalse(base["show_top_nav"])
         _, bad_err = merge_sr_settings(base, {"clock_format": "16h"})
         self.assertIsNotNone(bad_err)
 

@@ -644,7 +644,17 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/study-room":
             from app import study_room_repo
-            snap = study_room_repo.get_study_room_snapshot(database, user_id)
+            ck_sr = f"user:{user_id}:study_room"
+            cached_sr = _CACHE.get(ck_sr)
+            if cached_sr:
+                snap = cached_sr[0]
+            else:
+                ch_cached = _CACHE.get("global:sr_chapters")
+                db_ch = ch_cached[0] if ch_cached else None
+                snap = study_room_repo.get_study_room_snapshot(database, user_id, cached_chapters=db_ch)
+                if not ch_cached and snap.get("db_chapters"):
+                    _CACHE.set("global:sr_chapters", snap["db_chapters"], ttl_sec=300)
+                _CACHE.set(ck_sr, snap, ttl_sec=5)
             self.send_json({"success": True, "data": snap})
             return
 
@@ -2433,6 +2443,19 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             if data is None:
                 return
             sub = path[len("/api/study-room/"):]
+            want_snap = self.headers.get("X-Return-Snapshot") == "1"
+
+            def _sr_ok(payload_dict):
+                _invalidate_user_cache(user_id)
+                if want_snap:
+                    ch_cached = _CACHE.get("global:sr_chapters")
+                    db_ch = ch_cached[0] if ch_cached else None
+                    snap = study_room_repo.get_study_room_snapshot(database, user_id, cached_chapters=db_ch)
+                    if not ch_cached and snap.get("db_chapters"):
+                        _CACHE.set("global:sr_chapters", snap["db_chapters"], ttl_sec=300)
+                    _CACHE.set(f"user:{user_id}:study_room", snap, ttl_sec=5)
+                    payload_dict["snapshot"] = snap
+                self.send_json(payload_dict)
             if sub == "targets":
                 item, err = study_room_repo.upsert_target(database, user_id, data)
                 if err:
