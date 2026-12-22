@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { studyRoomApi, loadCachedSnapshot } from './api.js';
 import { playChime, sendBrowserNotification } from './audio.js';
 import { todayISO, SUBJECT_LABEL_MAP } from './utils.js';
-import CountdownBanner from './components/CountdownBanner.jsx';
+import MissionCountdown from './components/MissionCountdown.jsx';
 import TargetsPanel from './components/TargetsPanel.jsx';
 import CalendarTracker from './components/CalendarTracker.jsx';
 import PomodoroTimer from './components/PomodoroTimer.jsx';
@@ -167,6 +167,12 @@ export default function StudyRoom() {
         () => studyRoomApi.saveSpomDate(spomSet, bookedDate),
         bookedDate ? 'SPOM booked date saved.' : 'SPOM date cleared.',
       ),
+    onUpdateMission: (payload) =>
+      act(() => studyRoomApi.updateMission(payload), 'Mission updated.'),
+    onToggleMilestone: (id) =>
+      act(() => studyRoomApi.toggleMilestone(id)),
+    onResetMilestones: () =>
+      act(() => studyRoomApi.resetMilestones(), 'Milestones reset to recommended schedule.'),
     onSaveTarget: (payload) =>
       act(() => studyRoomApi.upsertTarget(payload), payload.id ? 'Target updated.' : 'Target added.'),
     onToggleTarget: (id) =>
@@ -216,15 +222,18 @@ export default function StudyRoom() {
         </button>
       </div>
 
-      <CountdownBanner
+      <MissionCountdown
         examDate={snap.exam_date}
         targetAttempt={snap.target_attempt}
         icaiSchedule={snap.icai_schedule}
+        mission={snap.mission}
         streaks={snap.streaks}
         stats={snap.stats}
-        onSaveExamDate={handlers.onSaveExamDate}
         onSaveCaFinalSchedule={handlers.onSaveCaFinalSchedule}
         onSaveSpomDate={handlers.onSaveSpomDate}
+        onUpdateMission={handlers.onUpdateMission}
+        onToggleMilestone={handlers.onToggleMilestone}
+        onResetMilestones={handlers.onResetMilestones}
       />
 
       <div className="sr-subtabs" role="tablist" aria-label="Study Room sections">

@@ -2514,6 +2514,14 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 _invalidate_user_cache(user_id)
                 self.send_json({"success": ok})
                 return
+            elif sub == "mission":
+                item, err = study_room_repo.save_mission_update(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=400)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
             elif sub == "exam-date":
                 from app.domain.icai_schedule import (
                     SPOM_CODES,

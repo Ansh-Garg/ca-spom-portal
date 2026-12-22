@@ -688,8 +688,8 @@ const app = {
   },
 
   async _ensureAppBundlesLoaded() {
-    await this._loadScriptOnce('dist/src/react-app.js?v=20261222g', 'pl-react-bundle');
-    await this._loadScriptOnce('dist/features.js?v=20261222g', 'pl-features-bundle');
+    await this._loadScriptOnce('dist/src/react-app.js?v=20261222h', 'pl-react-bundle');
+    await this._loadScriptOnce('dist/features.js?v=20261222h', 'pl-features-bundle');
   },
 
   openAuthScreen(mode = 'login', preferred = null) {

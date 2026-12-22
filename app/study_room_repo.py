@@ -10,6 +10,7 @@ from typing import Any
 
 import config
 from app.domain.icai_schedule import build_schedule_payload
+from app.domain.mission_plan import apply_mission_action, build_mission_payload
 from app.domain.study_room import (
     compute_calendar_status,
     compute_countdown_parts,
@@ -206,6 +207,14 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
         cur.execute("SELECT id, code, name, set_name, subject_id, weightage, order_seq FROM chapters ORDER BY order_seq ASC, id ASC")
         db_chapters = [_iso_row(r) for r in cur.fetchall()]
 
+        mocks_completed = 0
+        try:
+            cur.execute("SELECT COUNT(*) AS c FROM mock_sessions WHERE user_id = ? AND status = 'submitted'", (user_id,))
+            m_row = cur.fetchone()
+            mocks_completed = int(dict(m_row)["c"]) if m_row else 0
+        except Exception:
+            mocks_completed = 0
+
     calendar = compute_calendar_status(targets, sessions)
 
     active_dates = set(portal_active_dates)
@@ -218,11 +227,24 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
         if str(s.get("mode") or "focus") == "focus" and s.get("session_date"):
             active_dates.add(str(s["session_date"])[:10])
 
+    earliest_activity_iso = min(active_dates) if active_dates else None
+
     streaks = compute_study_streak(active_dates, today_iso=today_iso)
     now_utc = datetime.now(timezone.utc)
     icai_schedule = build_schedule_payload(prefs, now_utc=now_utc)
     ca_final_info = icai_schedule.get("ca_final") or {}
     effective_exam_date = ca_final_info.get("exam_date") or exam_date
+    mission = build_mission_payload(
+        prefs,
+        exam_date=effective_exam_date,
+        attempt_label=ca_final_info.get("attempt") or prefs.get("target_attempt") or "",
+        group_label=ca_final_info.get("group") or "both",
+        checklist=checklist,
+        revisions=revisions,
+        mocks_completed=mocks_completed,
+        earliest_activity_iso=earliest_activity_iso,
+        today_iso=today_iso,
+    )
     countdown = compute_countdown_parts(
         effective_exam_date,
         now_utc=now_utc,
@@ -248,6 +270,7 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
         "exam_date": effective_exam_date,
         "target_attempt": ca_final_info.get("attempt") or prefs.get("target_attempt") or "",
         "icai_schedule": icai_schedule,
+        "mission": mission,
         "countdown": countdown,
         "streaks": streaks,
         "stats": {
@@ -269,6 +292,22 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
         "sessions": sessions,
         "revisions": revisions,
     }
+
+
+def save_mission_update(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate and persist Mission Countdown prep start date & 4-stage milestones inside prefs_json."""
+    prefs = database_mod.get_user_preferences(user_id)
+    prefs_obj = prefs.get("prefs") if isinstance(prefs.get("prefs"), dict) else {}
+    cur_mp = prefs_obj.get("mission_plan") if isinstance(prefs_obj.get("mission_plan"), dict) else {}
+    icai_sched = build_schedule_payload(prefs)
+    ca_final_info = icai_sched.get("ca_final") or {}
+    effective_exam_date = ca_final_info.get("exam_date") or prefs.get("exam_date") or None
+
+    next_mp, err = apply_mission_action(cur_mp, payload, exam_date=effective_exam_date, today_iso=date.today().isoformat())
+    if err:
+        return None, err
+    updated_prefs = database_mod.save_user_preferences(user_id, {"prefs": {"mission_plan": next_mp}})
+    return updated_prefs.get("prefs", {}).get("mission_plan", next_mp), None
 
 
 def upsert_target(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:

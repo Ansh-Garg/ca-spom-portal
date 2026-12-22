@@ -338,6 +338,81 @@ class TestDomainUnit(unittest.TestCase):
         legacy_payload = build_schedule_payload({"target_attempt": "Sep 2027", "exam_date": "", "prefs": {}})
         self.assertIn("May and November", legacy_payload["legacy_attempt_notice"])
 
+    def test_mission_plan_scheduling_and_progress(self):
+        from app.domain.mission_plan import (
+            apply_mission_action,
+            build_mission_payload,
+            compute_elapsed_time,
+            generate_default_milestones,
+        )
+
+        # Backwards schedule from official May 2027 start (132 days from 22 Dec 2026)
+        defaults = generate_default_milestones("2027-05-03", today_iso="2026-12-22")
+        self.assertEqual(len(defaults), 4)
+        self.assertEqual([m["id"] for m in defaults], ["syllabus", "revision_1", "revision_2", "mocks"])
+        self.assertLessEqual(defaults[0]["target_date"], defaults[1]["target_date"])
+        self.assertLessEqual(defaults[1]["target_date"], defaults[2]["target_date"])
+        self.assertLessEqual(defaults[2]["target_date"], defaults[3]["target_date"])
+        self.assertEqual(defaults[3]["target_date"], "2027-05-02")
+        self.assertTrue(all(not m["completed"] for m in defaults))
+
+        # Short window remains monotonic and capped before exam date
+        short_ms = generate_default_milestones("2027-01-05", today_iso="2026-12-22")
+        self.assertLessEqual(short_ms[0]["target_date"], short_ms[1]["target_date"])
+        self.assertLessEqual(short_ms[1]["target_date"], short_ms[2]["target_date"])
+        self.assertLessEqual(short_ms[2]["target_date"], short_ms[3]["target_date"])
+        self.assertEqual(short_ms[3]["target_date"], "2027-01-04")
+
+        # Elapsed time is strictly date-based and clamped [0, 100]
+        el = compute_elapsed_time("2026-11-01", "2027-05-03", today_iso="2026-12-22")
+        self.assertTrue(el["configured"])
+        self.assertGreater(el["elapsed_pct"], 20)
+        self.assertLess(el["elapsed_pct"], 40)
+
+        # Past target_date MUST surface as overdue, NEVER auto-completed
+        past_mp = {
+            "prep_start_date": "2026-10-01",
+            "milestones": [
+                {"id": "syllabus", "title": "Core Syllabus", "target_date": "2026-12-10", "completed": False, "notes": "2 ch left"},
+                {"id": "revision_1", "title": "First Revision", "target_date": "2027-03-20", "completed": False},
+                {"id": "revision_2", "title": "Second Revision", "target_date": "2027-04-15", "completed": False},
+                {"id": "mocks", "title": "Mock Tests & Final Preparation", "target_date": "2027-05-02", "completed": False},
+            ],
+        }
+        payload = build_mission_payload(
+            {"prefs": {"mission_plan": past_mp}},
+            exam_date="2027-05-03",
+            attempt_label="May 2027",
+            checklist=[{"status": "completed"}, {"status": "not_started"}],
+            revisions=[{"status": "scheduled", "stage": 2}, {"status": "scheduled", "stage": 1}],
+            mocks_completed=3,
+            today_iso="2026-12-22",
+        )
+        m1, m2, _, m4 = payload["milestones"]
+        self.assertEqual(m1["title"], "Core Syllabus")
+        self.assertFalse(m1["completed"])
+        self.assertEqual(m1["state"], "overdue")
+        self.assertTrue(m1["is_current"])
+        self.assertEqual(m1["linked_pct"], 50)
+        self.assertEqual(m2["state"], "upcoming")
+        self.assertEqual(m4["linked_label"], "3 mocks")
+        self.assertEqual(payload["overdue_count"], 1)
+
+        # Toggle + edit + validation + reset
+        toggled, err = apply_mission_action(past_mp, {"action": "toggle", "id": "syllabus"}, "2027-05-03", today_iso="2026-12-22")
+        self.assertIsNone(err)
+        self.assertTrue(toggled["milestones"][0]["completed"])
+
+        _, bad_ps_err = apply_mission_action(past_mp, {"action": "prep_start", "prep_start_date": "2027-06-01"}, "2027-05-03")
+        self.assertIsNotNone(bad_ps_err)
+
+        _, bad_title_err = apply_mission_action(past_mp, {"id": "syllabus", "title": "X"}, "2027-05-03")
+        self.assertIsNotNone(bad_title_err)
+
+        reset_mp, reset_err = apply_mission_action(toggled, {"action": "reset_defaults"}, "2027-05-03")
+        self.assertIsNone(reset_err)
+        self.assertNotIn("milestones", reset_mp)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

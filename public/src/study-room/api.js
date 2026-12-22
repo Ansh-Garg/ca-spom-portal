@@ -49,6 +49,15 @@ export const studyRoomApi = {
       body: { mode: 'spom', spom_set, booked_date: booked_date || '' },
     });
   },
+  updateMission(payload) {
+    return req('/api/v1/study-room/mission', { method: 'POST', body: payload });
+  },
+  toggleMilestone(id) {
+    return req('/api/v1/study-room/mission', { method: 'POST', body: { action: 'toggle', id } });
+  },
+  resetMilestones() {
+    return req('/api/v1/study-room/mission', { method: 'POST', body: { action: 'reset_defaults' } });
+  },
   upsertTarget(payload) {
     return req('/api/v1/study-room/targets', { method: 'POST', body: payload });
   },
