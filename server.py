@@ -333,6 +333,17 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
         return True
 
+    def _read_json_body(self, body_bytes):
+        """Parse request JSON safely, returning {} on empty body or None after sending 400 on invalid JSON."""
+        if not body_bytes:
+            return {}
+        try:
+            parsed = json.loads(body_bytes.decode('utf-8'))
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            self.send_json({"success": False, "error": "Invalid JSON payload"}, status_code=400)
+            return None
+
     def _resolve_subject_from_query(self, query, path, default_set='A', allow_none=False):
         """Resolve (subject_id, legacy_set, subject_dict) from ?subject_id= or deprecated ?set=."""
         subject_id = (query.get('subject_id', [None])[0] or '').strip() or None
@@ -2374,7 +2385,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         elif path == "/api/admin/subject/publish":
             if not self._require_permission("content.edit", sess, profile):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
             sid = int(data.get('subject_id', 0))
             pub = bool(data.get('is_published', True))
             ok = database.set_subject_published(sid, pub)
@@ -2388,7 +2401,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         elif path == "/api/admin/report/resolve":
             if not self._require_permission("reports.resolve", sess, profile):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
             corr_opt = (data.get('corrected_option') or '').strip().upper() or None
             rep_id = int(data.get('report_id', 0))
             ok = database.resolve_question_report(
@@ -2406,7 +2421,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == "/api/user/preferences":
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
             prefs = database.save_user_preferences(user_id, data)
             _invalidate_user_cache(user_id)
             self.send_json({"success": True, "data": prefs})

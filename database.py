@@ -19,6 +19,7 @@ import secrets
 import random
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 
@@ -291,6 +292,16 @@ def get_db_connection():
     conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
+
+
+@contextmanager
+def db_conn():
+    """Context manager yielding a DB connection and ensuring close()."""
+    conn = get_db_connection()
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 def backup_database():
     """Create timestamped backup before migrations"""
@@ -6424,10 +6435,19 @@ def _apply_subject_model_migration(cursor, pk_auto="INTEGER PRIMARY KEY AUTOINCR
         """)
 
 
+def subject_code_to_legacy(code):
+    """Map canonical subject code to legacy set identifier ('A', 'B', or paper code)."""
+    c = (code or "").strip().upper()
+    if c == "SCPM_SPOM":
+        return "B"
+    if c == "LAW_SPOM":
+        return "A"
+    return c or "A"
+
+
 def resolve_subject_context(subject_id=None, set_param=None):
     """Resolve (subject_id, legacy_set_name, subject_dict). Logs DEPRECATED_SET_PARAM when ?set= is used without subject_id."""
-    conn = get_db_connection()
-    try:
+    with db_conn() as conn:
         cursor = conn.cursor()
         row = None
         if subject_id is not None and str(subject_id).strip() != "":
@@ -6448,24 +6468,17 @@ def resolve_subject_context(subject_id=None, set_param=None):
         if not row:
             return 1, ("B" if str(set_param or "").upper() == "B" else "A"), {"id": 1, "code": "LAW_SPOM", "name": "Corporate & Economic Laws (SPOM Set A)", "is_published": 1}
         d = dict(row)
-        code = (d.get("code") or "").upper()
-        legacy_set = "B" if code == "SCPM_SPOM" else ("A" if code == "LAW_SPOM" else code)
-        return int(d["id"]), legacy_set, d
-    finally:
-        conn.close()
+        return int(d["id"]), subject_code_to_legacy(d.get("code")), d
 
 
 def set_subject_published(subject_id, is_published):
     """Toggle publication status for a CA Final / SPOM subject."""
-    conn = get_db_connection()
-    try:
+    with db_conn() as conn:
         cursor = conn.cursor()
         cursor.execute("UPDATE subjects SET is_published = ? WHERE id = ?", (1 if is_published else 0, int(subject_id)))
         ok = cursor.rowcount > 0
         conn.commit()
         return ok
-    finally:
-        conn.close()
 
 
 def get_subjects(user_id=None):
@@ -6497,7 +6510,7 @@ def get_subjects(user_id=None):
                 # Default: published subjects are enrolled if user hasn't customized enrollment yet
                 r["is_enrolled"] = bool(r["is_published"]) and not has_any_enr
                 r["notify_on_launch"] = False
-            r["legacy_set"] = "B" if r["code"] == "SCPM_SPOM" else ("A" if r["code"] == "LAW_SPOM" else None)
+            r["legacy_set"] = subject_code_to_legacy(r["code"]) if r["code"] in ("LAW_SPOM", "SCPM_SPOM") else None
         return rows
     finally:
         conn.close()

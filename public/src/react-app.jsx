@@ -302,46 +302,30 @@ function DashboardCommandCentre({ data, subject }) {
           </div>
         </div>
       )}
-      {/* Today's Focus */}
-      {tp && (
-        <div className="card" style={{ marginBottom: 'var(--ds-space-4)' }}>
-          <div className="card-body">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <div className="pl-kicker">Today's Focus &middot; {subj.name}</div>
-                <div style={{ fontSize: '20px', fontWeight: 800, marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
-                  {fmtIN(tp.done_today)} / {fmtIN(tp.daily_target)} questions completed
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => window.plFeatures?.startTodaySession?.()}
-              >
-                Start Today's Session &rarr;
-              </button>
+      {/* Minimalist Focus & Quick-Action Strip */}
+      <div className="card" style={{ marginBottom: 'var(--ds-space-4)' }}>
+        <div className="card-body" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <div className="pl-kicker">{subj.name}</div>
+            <div style={{ fontSize: '19px', fontWeight: 800, marginTop: '2px', fontVariantNumeric: 'tabular-nums' }}>
+              {tp ? `${fmtIN(tp.done_today)} / ${fmtIN(tp.daily_target)} Qs today` : `${fmtIN(s.today_count || 0)} Qs today`}
+              <span style={{ fontSize: '13px', fontWeight: 500, color: 'var(--ds-text-muted)', marginLeft: '10px' }}>
+                {fmtIN(s.streak_days || 0)}d streak &middot; {fmtIN(s.revision_due_count || 0)} due
+              </span>
             </div>
-            {(tp.blocks || []).length > 0 && (
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
-                {tp.blocks.map((b, i) => (
-                  <span key={i} className="badge badge-neutral">{b.label}: {fmtIN(b.count)} (~{fmtIN(b.est_minutes)}m)</span>
-                ))}
-              </div>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => window.plFeatures?.startTodaySession?.()}>
+              Start Session &rarr;
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Drill</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('mocks')}>Mocks</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openReviewQueue?.()}>Review</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openNotesDrawer?.()}>Notes</button>
+            {!isTouch && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plReact.openCommandPalette()} title="Command Palette (Ctrl+K)">&#8984;K</button>
             )}
           </div>
-        </div>
-      )}
-
-      {/* Single Quick-Action Row (one primary button, hide Ctrl+K hint on touch devices) */}
-      <div className="pl-quick-bar">
-        <div className="pl-quick-group">
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Practice drill</button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('mocks')}>Mock exams</button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.plFeatures?.openReviewQueue?.()}>Review Queue</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openNotesDrawer?.()}>My Notes</button>
-          {!isTouch && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plReact.openCommandPalette()}>Search (Ctrl+K)</button>
-          )}
         </div>
       </div>
 
@@ -407,7 +391,9 @@ function DashboardCommandCentre({ data, subject }) {
             <div className="card-body" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <div className="pl-kicker">Consistency &amp; Countdown</div>
               <div style={{ fontSize: '18px', fontWeight: 800, margin: '6px 0 4px', fontVariantNumeric: 'tabular-nums' }}>{countdownText}</div>
-              <div style={{ fontSize: '12px', color: 'var(--ds-text-muted)', marginBottom: '8px' }}>{hv.label}</div>
+              {hv.label && hv.label !== countdownText && (
+                <div style={{ fontSize: '12px', color: 'var(--ds-text-muted)', marginBottom: '8px' }}>{hv.label}</div>
+              )}
               {heatCells.length > 0 && (
                 <div className="pl-heatmap" style={{ marginBottom: '10px' }}>
                   {heatCells.map((cell) => (

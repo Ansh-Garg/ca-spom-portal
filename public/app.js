@@ -936,18 +936,6 @@ const app = {
     }
   },
 
-  downloadRecoveryCodes() {
-    const codes = this._pendingRecoveryCodes || [];
-    const handle = this.userProfile?.handle || this.userProfile?.user_id || 'guest';
-    const who = this.userProfile?.name && this.userProfile.name !== 'Guest Student' ? `${this.userProfile.name} (${handle})` : handle;
-    const text = `${this.authConfig?.brand_name || 'PrepLedger'} Recovery Codes\nAccount: ${who}\n\nKeep these one-time codes safe:\n${codes.join('\n')}\n`;
-    const blob = new Blob([text], { type: 'text/plain' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `prepledger-recovery-${handle}.txt`;
-    a.click();
-  },
-
   async finishGuestSignupFlow() {
     this.closeAuthScreen();
     this.showLandingOrApp(true);
@@ -997,30 +985,6 @@ const app = {
         statusEl.style.color = 'var(--ds-danger)';
       }
     } catch (e) {}
-  },
-
-  async submitRecoverForm(e) {
-    e.preventDefault();
-    const id = (document.getElementById('recover-id')?.value || '').trim();
-    const code = (document.getElementById('recover-code')?.value || '').trim();
-    const pw = (document.getElementById('recover-new-pw')?.value || '').trim();
-    const msgEl = document.getElementById('auth-recover-msg');
-    try {
-      const res = await fetch('/api/auth/recover', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: id, recovery_code: code, new_password: pw })
-      });
-      const d = await res.json();
-      if (msgEl) {
-        msgEl.textContent = d.message || d.error || 'Done';
-        msgEl.style.color = d.success ? 'var(--ds-success)' : 'var(--ds-danger)';
-        msgEl.style.display = 'block';
-      }
-      if (d.success) {
-        setTimeout(() => this.switchAuthScreen('login'), 1500);
-      }
-    } catch (err) {}
   },
 
   answerLandingDemo(btn, isCorrect) {
@@ -1797,6 +1761,19 @@ const app = {
     } else {
       this.exitPracticeSession();
     }
+  },
+
+  getActiveSubjectMeta() {
+    const activeSubj = window.plSubjectCtx?.getSubject?.();
+    if (activeSubj && activeSubj.name) return activeSubj;
+    return this.currentSet === 'B'
+      ? { id: 2, code: 'SCPM_SPOM', name: 'Strategic Cost & Performance Management (SPOM Set B)', legacy_set: 'B' }
+      : { id: 1, code: 'LAW_SPOM', name: 'Corporate & Economic Laws (SPOM Set A)', legacy_set: 'A' };
+  },
+
+  getChapterName(chapterCode, fallback = '') {
+    const chObj = (this.chapters || []).find(ch => ch.code === chapterCode);
+    return (chObj && chObj.name) || fallback || '';
   },
 
   subjectQueryParam() {
@@ -4074,7 +4051,7 @@ const app = {
           <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem;">
             <div>
               <span class="badge ${statusBadge}">${(m.revision_status || 'UNREVISED').toUpperCase()}</span>
-              <span class="badge primary">${m.chapter_code} · ${m.topic || ''}</span>
+              <span class="badge primary">${this.getChapterName(m.chapter_code, m.topic || m.chapter_code)}</span>
               <span class="mistake-count-badge">Tested: ${m.incorrect_count || 1} error(s)</span>
             </div>
             <div style="display: flex; gap: 0.35rem; flex-wrap: wrap;">
@@ -4279,8 +4256,7 @@ const app = {
 
     const currQChapter = document.getElementById('curr-q-chapter');
     if (currQChapter) {
-      const chObj = (this.chapters || []).find(ch => ch.code === q.chapter_code);
-      const chName = q.chapter_name || (chObj && chObj.name) || '';
+      const chName = q.chapter_name || this.getChapterName(q.chapter_code);
       currQChapter.textContent = chName ? `${q.section_group} · ${chName}` : q.section_group;
     }
 
@@ -4819,8 +4795,7 @@ const app = {
         `;
       }).join('');
 
-      const chObj = (this.chapters || []).find(ch => ch.code === q.chapter_code);
-      const revChLabel = q.chapter_name || (chObj && chObj.name) || q.topic || '';
+      const revChLabel = q.chapter_name || this.getChapterName(q.chapter_code, q.topic || '');
 
       return `
         <div class="review-question-card">
