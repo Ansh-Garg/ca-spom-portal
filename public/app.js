@@ -1736,16 +1736,6 @@ const app = {
     } catch (e) {}
 
     document.body.classList.toggle('exam-locked', active);
-    ['.nav-links', '#pl-paper-bar', '.pl-paper-bar', '#legacy-set-pills', '.pl-cafinal-pop-wrap', '#mobile-bottom-nav', '.brand', '.nav-right-actions'].forEach(sel => {
-      document.querySelectorAll(sel).forEach(el => {
-        if (active) {
-          el.dataset.prevDisplay = el.style.display || '';
-          el.style.display = 'none';
-        } else {
-          el.style.display = el.dataset.prevDisplay || '';
-        }
-      });
-    });
 
     let lockEl = document.getElementById('pl-locked-set-banner');
     if (active) {
@@ -1896,10 +1886,23 @@ const app = {
 
   // Tab View Routing
   showTab(tabName) {
-    if (this.mockExam.active && this.activeTab === 'mock' && tabName !== 'mock') {
-      if (!confirm("Your mock test is currently active! Do you wish to leave the examination screen? Your timer continues.")) {
+    if (this.mockExam.active && tabName !== 'mock') {
+      if (!confirm("Leave this running mock exam? Your current responses will remain paused until submitted.")) {
         return;
       }
+      this.mockExam.active = false;
+      clearInterval(this.mockExam.timerInterval);
+      this.syncExamSetLock();
+    } else if (this.practiceState?.active && tabName !== 'practice') {
+      if (!confirm("Exit your active practice drill?")) {
+        return;
+      }
+      this.practiceState.active = false;
+      const pqv = document.getElementById('practice-quiz-view');
+      const psv = document.getElementById('practice-selector-view');
+      if (pqv) pqv.style.display = 'none';
+      if (psv) psv.style.display = 'block';
+      this.syncExamSetLock();
     }
 
     this.activeTab = tabName;
@@ -1915,12 +1918,6 @@ const app = {
       const bBtn = document.getElementById(`bottom-nav-${item}`);
       if (bBtn) bBtn.classList.toggle('active', item === tabName);
     });
-
-    // Toggle Mobile Bottom Navigation Bar (Hidden during active CBT mock exam)
-    const mobileNav = document.getElementById('mobile-bottom-nav');
-    if (mobileNav) {
-      mobileNav.style.display = tabName === 'mock' ? 'none' : 'flex';
-    }
 
     // Toggle Pane Displays
     const allPanes = document.querySelectorAll('.tab-pane');
@@ -4118,6 +4115,13 @@ const app = {
         return;
       }
 
+      if (this.practiceState?.active) {
+        this.practiceState.active = false;
+        const pqv = document.getElementById('practice-quiz-view');
+        const psv = document.getElementById('practice-selector-view');
+        if (pqv) pqv.style.display = 'none';
+        if (psv) psv.style.display = 'block';
+      }
       this.mockExam.active = true;
       this.mockExam.sessionId = data.session_id || null;
       this.mockExam.set = data.set_name || setName;
@@ -4129,8 +4133,6 @@ const app = {
       this.mockExam.maxMarks = data.total_marks;
       this.mockExam.timeRemaining = data.duration_minutes * 60;
       this.mockExam.startTime = Date.now();
-      if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
-
       // Initialize statuses
       this.mockExam.statuses = new Array(this.mockExam.questions.length).fill('not-visited');
       this.mockExam.statuses[0] = 'not-answered';
@@ -4142,6 +4144,7 @@ const app = {
       this.renderCurrentMockQuestion();
       this.renderQuestionPalette();
       this.updatePaletteSummary();
+      if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
     } catch (err) {
       console.error(err);
       this.showToast("Failed to start CBT Mock", 'error');
@@ -4227,7 +4230,11 @@ const app = {
     if (currQMarks) currQMarks.textContent = `${q.marks || 2} marks`;
 
     const currQChapter = document.getElementById('curr-q-chapter');
-    if (currQChapter) currQChapter.textContent = `${q.section_group} · ${q.chapter_code}`;
+    if (currQChapter) {
+      const chObj = (this.chapters || []).find(ch => ch.code === q.chapter_code);
+      const chName = q.chapter_name || (chObj && chObj.name) || '';
+      currQChapter.textContent = chName ? `${q.section_group} · ${chName}` : q.section_group;
+    }
 
     const currQSource = document.getElementById('curr-q-source');
     if (currQSource) currQSource.textContent = q.source_tag || 'ICAI BoS Module';
@@ -4438,32 +4445,31 @@ const app = {
       else counts['not-visited']++;
     });
 
+    const totalCount = this.mockExam.questions.length;
+    const answeredTotal = counts.answered + counts['answered-marked'];
+
     const summaryBox = document.getElementById('palette-count-summary');
     if (summaryBox) {
-      summaryBox.innerHTML = `
-        <div style="display: flex; justify-content: space-between; font-size: 0.8rem; padding: 0.35rem 0;">
-          <span style="color: var(--ds-success);">Answered:</span>
-          <strong>${counts.answered}</strong>
-        </div>
-        <div style="display: flex; justify-content: space-between; font-size: 0.8rem; padding: 0.35rem 0;">
-          <span style="color: var(--ds-danger);">Not Answered:</span>
-          <strong>${counts['not-answered']}</strong>
-        </div>
-        <div style="display: flex; justify-content: space-between; font-size: 0.8rem; padding: 0.35rem 0;">
-          <span style="color: var(--cbt-review);">Marked for Review:</span>
-          <strong>${counts['marked-review']}</strong>
-        </div>
-        <div style="display: flex; justify-content: space-between; font-size: 0.8rem; padding: 0.35rem 0;">
-          <span style="color: var(--text-muted);">Not Visited:</span>
-          <strong>${counts['not-visited']}</strong>
-        </div>
-      `;
+      summaryBox.textContent = `${answeredTotal}/${totalCount}`;
+    }
+
+    const legendItems = document.querySelectorAll('#tab-mock .palette-legend .legend-item');
+    if (legendItems.length >= 4) {
+      const legendLabels = [
+        `Answered (${answeredTotal})`,
+        `Not Answered (${counts['not-answered']})`,
+        `Marked (${counts['marked-review']})`,
+        `Not Visited (${counts['not-visited']})`
+      ];
+      legendItems.forEach((item, i) => {
+        const span = item.querySelector('span');
+        if (span && legendLabels[i]) span.textContent = legendLabels[i];
+      });
     }
 
     const mobileBadge = document.getElementById('mobile-palette-badge');
     if (mobileBadge) {
-      const answeredTotal = counts.answered + counts['answered-marked'];
-      mobileBadge.textContent = `${answeredTotal}/${this.mockExam.questions.length}`;
+      mobileBadge.textContent = `${answeredTotal}/${totalCount}`;
     }
   },
 

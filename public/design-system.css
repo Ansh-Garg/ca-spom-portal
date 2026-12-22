@@ -970,6 +970,7 @@ body.exam-locked .nav-links,
 body.exam-locked #pl-paper-bar,
 body.exam-locked .pl-paper-bar,
 body.exam-locked #legacy-set-pills,
+body.exam-locked #legacy-claim-banner,
 body.exam-locked .pl-cafinal-pop-wrap,
 body.exam-locked #mobile-bottom-nav,
 body.exam-locked .brand,
@@ -1018,62 +1019,119 @@ body.exam-locked .nav-right-actions {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  padding: 5px 8px;
   border-radius: var(--rad-sm);
   background: var(--ds-surface-2);
   font-size: 12px;
+  white-space: nowrap;
+}
+.palette-legend .legend-item:nth-child(1) .legend-dot {
+  background: var(--cbt-answered, #16a34a);
+}
+.palette-legend .legend-item:nth-child(2) .legend-dot {
+  background: var(--cbt-not-answered, #dc2626);
+}
+.palette-legend .legend-item:nth-child(3) .legend-dot {
+  background: var(--cbt-review, #7c3aed);
+  border-radius: 999px;
+}
+.palette-legend .legend-item:nth-child(4) .legend-dot {
+  background: var(--border-medium, #cbd5e1);
 }
 @media (min-width: 1024px) {
+  body.exam-locked .navbar {
+    min-height: 48px !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+  }
   body.exam-locked .container,
   body.exam-locked .main-content {
-    padding-top: 8px !important;
-    padding-bottom: 8px !important;
+    padding-top: 4px !important;
+    padding-bottom: 6px !important;
+    margin-top: 0 !important;
   }
   #tab-mock.active .exam-layout {
-    max-height: calc(100vh - 92px);
+    max-height: none;
+    gap: 1rem;
     align-items: start;
   }
   #tab-mock.active .exam-main {
     display: flex !important;
     flex-direction: column !important;
-    min-height: 0 !important;
-    height: calc(100vh - 184px) !important;
-    max-height: calc(100vh - 184px) !important;
+    height: auto !important;
+    max-height: calc(100vh - 76px) !important;
     overflow: hidden !important;
   }
   #tab-mock.active .exam-sidebar {
-    max-height: calc(100vh - 108px) !important;
-    overflow-y: auto !important;
+    position: sticky;
+    top: 56px;
+    max-height: calc(100vh - 76px) !important;
+    overflow-y: visible !important;
+    padding: 10px 14px !important;
+  }
+  #tab-mock.active .sidebar-title {
+    margin-bottom: 6px !important;
+    font-size: 0.96rem !important;
+  }
+  #tab-mock.active .palette-legend {
+    margin-bottom: 8px !important;
+    padding: 6px !important;
+  }
+  #tab-mock.active .palette-grid {
+    grid-template-columns: repeat(6, 1fr);
+    gap: 5px;
+    max-height: 270px;
+    overflow-y: auto;
+    margin-bottom: 8px;
+  }
+  #tab-mock.active .palette-btn {
+    font-size: 0.78rem;
   }
   #tab-mock.active .exam-header {
-    padding: 8px 14px !important;
+    padding: 5px 14px !important;
+  }
+  #tab-mock.active #exam-mode-indicator,
+  #tab-mock.active .exam-subtitle {
+    display: none;
+  }
+  #tab-mock.active .exam-timer {
+    padding: 4px 10px !important;
+    font-size: 0.95rem !important;
   }
   #tab-mock.active .exam-section-tabs {
-    padding: 4px 14px !important;
+    padding: 5px 14px !important;
+  }
+  #tab-mock.active .sec-tab-btn {
+    padding: 4px 10px !important;
+    font-size: 0.78rem !important;
   }
   #tab-mock.active .exam-body {
-    flex: 1 1 0 !important;
+    flex: 1 1 auto !important;
     min-height: 0 !important;
     overflow-y: auto !important;
     padding: 10px 16px !important;
   }
+  #tab-mock.active .question-meta-bar {
+    margin-bottom: 6px !important;
+    padding-bottom: 6px !important;
+  }
   #tab-mock.active .question-text,
   #practice-quiz-view .question-text {
-    font-size: 0.98rem !important;
-    line-height: 1.45 !important;
-    margin-bottom: 10px !important;
+    font-size: 0.96rem !important;
+    line-height: 1.42 !important;
+    margin-bottom: 8px !important;
   }
   #tab-mock.active .options-container,
   #practice-quiz-view .options-container {
-    gap: 8px !important;
+    gap: 6px !important;
   }
   #tab-mock.active .option-item,
   #practice-quiz-view .option-item {
-    padding: 10px 12px !important;
+    padding: 8px 12px !important;
     min-height: 44px !important;
   }
   #tab-mock.active .exam-footer {
     flex-shrink: 0;
-    padding: 10px 18px;
+    padding: 8px 16px !important;
   }
 }
