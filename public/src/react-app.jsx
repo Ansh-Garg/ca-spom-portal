@@ -89,6 +89,10 @@ function InlinePaperBar() {
   }, [popoverOpen]);
 
   const livePapers = useMemo(() => subjects.filter((s) => s.is_published), [subjects]);
+  const hasPublishedCaFinal = useMemo(
+    () => subjects.some((s) => s.is_published && Number(s.paper_number) < 100),
+    [subjects]
+  );
   const group1 = useMemo(() => subjects.filter((s) => !s.is_published && Number(s.paper_number) <= 3), [subjects]);
   const group2 = useMemo(() => subjects.filter((s) => !s.is_published && Number(s.paper_number) >= 4), [subjects]);
 
@@ -131,43 +135,45 @@ function InlinePaperBar() {
         })}
       </div>
 
-      <div className="pl-cafinal-pop-wrap" ref={popRef}>
-        <button
-          type="button"
-          className="btn btn-ghost btn-sm"
-          aria-expanded={popoverOpen}
-          onClick={() => setPopoverOpen((o) => !o)}
-        >
-          CA Final (Papers 1–6) <span aria-hidden="true">{popoverOpen ? '▴' : '▾'}</span>
-        </button>
+      {hasPublishedCaFinal && (
+        <div className="pl-cafinal-pop-wrap" ref={popRef}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            aria-expanded={popoverOpen}
+            onClick={() => setPopoverOpen((o) => !o)}
+          >
+            CA Final (Papers 1–6) <span aria-hidden="true">{popoverOpen ? '▴' : '▾'}</span>
+          </button>
 
-        {popoverOpen && (
-          <div className="pl-cafinal-popover" role="menu">
-            <div className="pl-pop-section">
-              <div className="pl-pop-title">Group I · Coming Soon</div>
-              {group1.map((s) => (
-                <div key={s.id} className="pl-pop-row">
-                  <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
-                    {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
-                  </button>
-                </div>
-              ))}
+          {popoverOpen && (
+            <div className="pl-cafinal-popover" role="menu">
+              <div className="pl-pop-section">
+                <div className="pl-pop-title">Group I · Coming Soon</div>
+                {group1.map((s) => (
+                  <div key={s.id} className="pl-pop-row">
+                    <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
+                      {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div className="pl-pop-section">
+                <div className="pl-pop-title">Group II · Coming Soon</div>
+                {group2.map((s) => (
+                  <div key={s.id} className="pl-pop-row">
+                    <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
+                      {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="pl-pop-section">
-              <div className="pl-pop-title">Group II · Coming Soon</div>
-              {group2.map((s) => (
-                <div key={s.id} className="pl-pop-row">
-                  <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
-                    {s.notify_on_launch ? '✓ Alert On' : 'Notify'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

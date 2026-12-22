@@ -991,9 +991,10 @@ const app = {
     btn.classList.add(isCorrect ? 'demo-correct' : 'demo-wrong');
     if (fb) {
       fb.style.display = 'block';
-      fb.textContent = isCorrect
-        ? 'Correct! Under Section 149(1) & Rule 3, every listed company and every public company with paid-up share capital ≥ ₹100 crore or turnover ≥ ₹300 crore must appoint at least one woman director.'
-        : 'Not quite — Section 149(1) applies to every listed company, and public companies with paid-up capital ≥ ₹100 cr or turnover ≥ ₹300 cr.';
+      const msg = isCorrect
+        ? 'Right — Section 149(1) & Rule 3 require every listed company, and public companies with paid-up capital ≥ ₹100 cr or turnover ≥ ₹300 cr, to appoint at least one woman director.'
+        : 'Wrong — Section 149(1) & Rule 3 apply to every listed company, and public companies with paid-up capital ≥ ₹100 cr or turnover ≥ ₹300 cr.';
+      fb.innerHTML = `<div style="margin-bottom:10px">${msg}</div><button type="button" class="btn btn-primary btn-sm" onclick="app.openAuthScreen('signup')">Create your free account</button>`;
     }
   },
 
