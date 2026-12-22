@@ -1,0 +1,326 @@
+[
+  {
+    "id": 1,
+    "set_name": "A",
+    "chapter_code": "A_DIR",
+    "category": "summary",
+    "title": "Comprehensive Summary: Appointment and Qualification of Directors",
+    "content_json": "{\"sections\": \"Sections 149 to 172 of Companies Act, 2013\", \"core_points\": [\"Minimum Directors: Public Co = 3, Private Co = 2, OPC = 1. Maximum = 15 (can increase beyond 15 by Special Resolution).\", \"Resident Director: At least one director must stay in India for >= 182 days during the financial year.\", \"Women Director: Mandatory for all Listed entities, and Unlisted Public companies having Paid-up Share Capital >= Rs 100 Crore OR Turnover >= Rs 300 Crore.\", \"Independent Directors: Mandatory for Listed entities (1/3rd of Board) and Unlisted Public meeting any of 3 thresholds: Paid-up Capital >= 10 Cr, Turnover >= 100 Cr, Aggregate Loans/Deposits/Debentures > 50 Cr (Minimum 2 IDs).\", \"Tenure of ID: Up to 5 consecutive years. Eligible for re-appointment on passing Special Resolution. Max 2 consecutive terms. 3-year cooling period before any association.\", \"Vacation under Sec 167: If disqualified under Sec 164(2) for default in filing or repayment, office is vacated in ALL companies other than the defaulting company!\"]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 2,
+    "set_name": "A",
+    "chapter_code": "A_DIR",
+    "category": "formulas_limits",
+    "title": "Statutory Thresholds & Limits Table - Directors",
+    "content_json": "{\"limits_table\": [{\"provision\": \"Women Director Applicability\", \"statute\": \"Sec 149(1) + Rule 3\", \"threshold\": \"Paid-up Capital >= 100 Cr OR Turnover >= 300 Cr\"}, {\"provision\": \"Independent Director Applicability\", \"statute\": \"Sec 149(4) + Rule 4\", \"threshold\": \"Paid-up >= 10 Cr OR Turnover >= 100 Cr OR Loans/Debentures > 50 Cr\"}, {\"provision\": \"Filling Intermittent Vacancy of Woman/ID\", \"statute\": \"Sec 149(1) Proviso\", \"threshold\": \"Immediate next Board Meeting OR 3 months from vacancy, WHICHEVER IS LATER\"}, {\"provision\": \"Maximum Directorships Total\", \"statute\": \"Sec 165(1)\", \"threshold\": \"20 Companies (Dormant & Sec 8 excluded)\"}, {\"provision\": \"Maximum Public Company Directorships\", \"statute\": \"Sec 165(1)\", \"threshold\": \"10 Public Companies (including private holding/subsidiary of public)\"}, {\"provision\": \"Small Shareholder Director (SSD)\", \"statute\": \"Sec 151\", \"threshold\": \"1,000 Small Shareholders OR 1/10th total small shareholders, whichever is lower\"}]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 3,
+    "set_name": "A",
+    "chapter_code": "A_DIR",
+    "category": "confused_concepts",
+    "title": "Frequently Confused Legal Concepts - Directors",
+    "content_json": "{\"comparisons\": [{\"concept_a\": \"Sec 164(1) Personal Disqualifications\", \"concept_b\": \"Sec 164(2) Corporate Default Disqualifications\", \"difference\": \"Sec 164(1) applies immediately upon conviction/order for 5 years. Sec 164(2) applies due to company filing default (3 years) or deposit/dividend default (1 year), disqualifying director for 5 years from appointment in ANY company.\"}, {\"concept_a\": \"Vacation in Defaulting Co\", \"concept_b\": \"Vacation in Other Companies\", \"difference\": \"Proviso to Sec 167(1)(a) mandates that director vacates office in ALL other companies, but explicitly DOES NOT vacate in the defaulting company.\"}, {\"concept_a\": \"Intermittent Vacancy Timeline\", \"concept_b\": \"General Board Meeting Gap\", \"difference\": \"Vacancy filled within 3 months or next BM (whichever is LATER). Board meeting gap cannot exceed 120 days (whichever is strictly enforced).\"}]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 4,
+    "set_name": "A",
+    "chapter_code": "A_DIR",
+    "category": "exam_traps",
+    "title": "High-Yield Examination Traps & Offline Exam Recalls - Directors",
+    "content_json": "{\"traps\": [\"\\u26a0\\ufe0f TRAP 1: Relative holding shares in the company. An ID's relative is allowed to hold security/interest of face value up to Rs 50 Lakhs OR 2% of paid-up capital of the company. However, for indebtedness, the limit is strictly Rs 50 Lakhs.\", \"\\u26a0\\ufe0f TRAP 2: Vacation under Section 167(1)(a). The exam will present a scenario where Mr. X is director in Company A (defaulting) and Company B. Options will say he vacates in A, or both A and B. Correct answer: He vacates ONLY in B, NOT in A!\", \"\\u26a0\\ufe0f TRAP 3: Intermittent vacancy of Woman Director. Options often state 'whichever is earlier'. Beware: The statute explicitly says 'whichever is LATER'.\"]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 5,
+    "set_name": "A",
+    "chapter_code": "A_BM",
+    "category": "formulas_limits",
+    "title": "Statutory Comparison: Sec 180 Borrowings vs Sec 186 Loans & Investments",
+    "content_json": "{\"limits_table\": [{\"provision\": \"Sec 180(1)(c) Borrowing Power Limit\", \"statute\": \"Section 180(1)(c)\", \"threshold\": \"Borrowings exceed: Paid-up Share Capital + Free Reserves + Securities Premium (Temporary bank loans excluded)\"}, {\"provision\": \"Sec 180(1)(c) Approval Required\", \"statute\": \"Section 180(1)(c)\", \"threshold\": \"Special Resolution in General Meeting\"}, {\"provision\": \"Sec 186(2) Lending & Investment Limit\", \"statute\": \"Section 186(2)\", \"threshold\": \"Exceeds 60% of (Paid-up + Free Res + Premium) OR 100% of (Free Res + Premium), WHICHEVER IS HIGHER\"}, {\"provision\": \"Sec 186 Approval Required\", \"statute\": \"Section 186(3)\", \"threshold\": \"Prior Special Resolution if limit exceeded; Unanimous Board Resolution ALWAYS required regardless of limit\"}]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 6,
+    "set_name": "A",
+    "chapter_code": "A_IBC",
+    "category": "formulas_limits",
+    "title": "IBC CIRP Voting Percentages & Waterfall Mechanism Summary",
+    "content_json": "{\"limits_table\": [{\"provision\": \"Withdrawal of CIRP Application (Sec 12A)\", \"statute\": \"Section 12A\", \"threshold\": \"90% voting share of Committee of Creditors (CoC)\"}, {\"provision\": \"Approval of Resolution Plan (Sec 30(4))\", \"statute\": \"Section 30(4)\", \"threshold\": \"66% voting share of CoC\"}, {\"provision\": \"Extension of CIRP beyond 180 days (Sec 12(2))\", \"statute\": \"Section 12(2)\", \"threshold\": \"66% voting share of CoC (single extension up to 90 days, outer cap 330 days)\"}, {\"provision\": \"Replacement of Resolution Professional (Sec 27)\", \"statute\": \"Section 27(2)\", \"threshold\": \"66% voting share of CoC\"}, {\"provision\": \"Routine CoC Administrative Decisions\", \"statute\": \"Section 21\", \"threshold\": \"51% of total voting share of CoC\"}]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 7,
+    "set_name": "B",
+    "chapter_code": "B_TOC",
+    "category": "formulas_limits",
+    "title": "Throughput Accounting & Theory of Constraints Formulas",
+    "content_json": "{\"formulas\": [{\"name\": \"Throughput Contribution\", \"formula\": \"Throughput = Selling Price - Direct Material Cost (Note: Direct Labour is treated as Factory Cost!)\"}, {\"name\": \"Return per Bottleneck Minute\", \"formula\": \"(Selling Price - Direct Material Cost) / Time taken on Bottleneck Resource\"}, {\"name\": \"Factory Cost per Minute\", \"formula\": \"Total Factory Cost / Total Available Bottleneck Minutes\"}, {\"name\": \"Throughput Accounting (TA) Ratio\", \"formula\": \"Return per Bottleneck Minute / Factory Cost per Bottleneck Minute\"}, {\"name\": \"Decision Rule\", \"formula\": \"If TA Ratio > 1, the product is profitable. Rank products by Return per Bottleneck Minute to maximize throughput.\"}]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 8,
+    "set_name": "B",
+    "chapter_code": "B_PERF",
+    "category": "confused_concepts",
+    "title": "Fitzgerald & Moon Building Block Framework Matrix",
+    "content_json": "{\"building_blocks\": [{\"block\": \"Dimensions (What to measure)\", \"components\": \"Results (Financial performance, Competitiveness) + Determinants (Quality, Flexibility, Resource Utilization, Innovation)\"}, {\"block\": \"Standards (How to set targets)\", \"components\": \"Ownership (Participative target setting), Achievability (Realistic yet stretching), Equity (Fair across all business units) - Mnemonic: OAE\"}, {\"block\": \"Rewards (How to motivate managers)\", \"components\": \"Clarity (Clear targets), Motivation (Desirable rewards linked to effort), Controllability (Managers held accountable ONLY for controllable factors) - Mnemonic: CMC\"}]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 9,
+    "set_name": "B",
+    "chapter_code": "B_TP",
+    "category": "exam_traps",
+    "title": "Transfer Pricing Decision Rules & Exam Traps",
+    "content_json": "{\"traps\": [\"\\u26a0\\ufe0f TRAP 1: Spare Capacity vs Full Capacity. If Division A has idle capacity, Minimum Transfer Price = Variable Cost. If Division A is at 100% capacity and selling externally, Minimum Transfer Price = Market Price (or Variable Cost + Lost Contribution).\", \"\\u26a0\\ufe0f TRAP 2: Partial Capacity Scenarios. If 1,000 units are transferred, and 400 can be made with idle capacity while 600 displace outside sales, calculate separate transfer prices: 400 @ Variable Cost and 600 @ Market Price.\", \"\\u26a0\\ufe0f TRAP 3: Maximum Transfer Price. Buying division will NEVER pay more than Lower of: (External Market Price) OR (Net Marginal Revenue = Final Selling Price - Own Processing Costs).\"]}",
+    "updated_at": "2026-12-22 08:38:39.370682"
+  },
+  {
+    "id": 185,
+    "set_name": "A",
+    "chapter_code": "A_DIR",
+    "category": "flashcards",
+    "title": "Revision Flashcards - A_DIR",
+    "content_json": "[{\"front\": \"What are the applicability criteria for appointing a Woman Director under Section 149(1)?\", \"back\": \"1. Every Listed Company\\n2. Every Public Company having:\\n   - Paid-up share capital >= Rs 100 Crore, OR\\n   - Turnover >= Rs 300 Crore\\n(Based on latest audited financial statements).\", \"tag\": \"Statutory Limit\", \"section\": \"Sec 149(1) & Rule 3\", \"trap\": \"Intermittent vacancy: Next Board Meeting or 3 months from vacancy, whichever is LATER.\"}, {\"front\": \"What is the maximum limit of securities a relative of an Independent Director can hold under Sec 149(6)(d)(i)?\", \"back\": \"Face value not exceeding Rs 50 Lakhs OR 2% of the paid-up capital of the company, its holding, subsidiary or associate company, WHICHEVER IS HIGHER.\", \"tag\": \"Statutory Limit\", \"section\": \"Sec 149(6)(d)(i) & Rule 5\", \"trap\": \"Beware: It is 'whichever is HIGHER', not lower!\"}, {\"front\": \"Under Section 167(1)(a) proviso, does a director vacate office in the defaulting company under Sec 164(2)?\", \"back\": \"NO. The director vacates office in all OTHER companies, but SHALL NOT vacate in the defaulting company. This prevents complete collapse of the defaulting company's board.\", \"tag\": \"Confused Concept\", \"section\": \"Sec 167(1)(a) Proviso\", \"trap\": \"Common exam trap asserts vacation in all companies without exception.\"}, {\"front\": \"What are the tenure and term limits for an Independent Director under Sec 149(10) & (11)?\", \"back\": \"Term: Up to 5 consecutive years.\\nReappointment: One more term of up to 5 years by Special Resolution + Board report disclosure.\\nMax: 2 consecutive terms (10 years).\\nCooling-off Period: 3 years before any fresh appointment.\", \"tag\": \"Tenure Rule\", \"section\": \"Sec 149(10), (11)\", \"trap\": \"During 3-year cooling period, the ID cannot be associated in ANY capacity with the company, directly or indirectly.\"}]",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 186,
+    "set_name": "A",
+    "chapter_code": "A_BM",
+    "category": "summary",
+    "title": "Meetings of Board and its Powers (Sec 173 - 195)",
+    "content_json": "{\"title\": \"Meetings of Board and its Powers (Sec 173 - 195)\", \"cheat_sheet\": \"First BM: within 30 days of incorporation. Subsequent BMs: min 4 meetings every year, max gap 120 days between consecutive meetings. OPC / Small Co / Dormant Co / Start-up: min 1 meeting in each half of calendar year, gap >= 90 days. Notice: min 7 days in writing (shorter notice allowed if min 1 Independent Director is present, or ratified by min 1 ID). Quorum (Sec 174): 1/3rd of total strength or 2 directors, whichever is higher (interested >= 2/3rd -> remaining min 2). Sec 180(1)(c) Borrowings: SR required if borrowings exceed Paid-up Capital + Free Reserves + Securities Premium. Sec 186: Unanimous Board resolution + SR if loans/investments exceed 60% of (Paid-up + Free Reserves + Securities Premium) OR 100% of (Free Reserves + Securities Premium).\", \"core_provisions\": [{\"title\": \"Section 173 Board Meeting Frequency & Notice\", \"provision\": \"Min 4 meetings/year, gap <= 120 days. 7 days written notice. Video conferencing participation counts toward quorum.\"}, {\"title\": \"Section 174 Quorum for Board Meeting\", \"provision\": \"1/3rd of total strength or 2 directors, whichever is higher. Fraction rounded off to 1. If interested directors >= 2/3rd, remaining non-interested directors (min 2) form quorum.\"}, {\"title\": \"Section 180 Powers of Board Exercisable Only with SR\", \"provision\": \"Sec 180(1)(a) sell/lease undertaking (>= 20% net worth or generates >= 20% total income). Sec 180(1)(c) borrowings exceeding Paid-up Capital + Free Reserves + Securities Premium.\"}, {\"title\": \"Section 186 Loans, Guarantees & Investments\", \"provision\": \"Cannot give through more than 2 layers of investment companies. Unanimous board approval at meeting required. SR if exceeding 60% of (Paid-up + FR + SP) or 100% of (FR + SP).\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 188,
+    "set_name": "A",
+    "chapter_code": "A_BM",
+    "category": "confused_concepts",
+    "title": "Confused Provisions: Sec 180(1)(c) vs Sec 186",
+    "content_json": "{\"title\": \"Confused Provisions: Sec 180(1)(c) vs Sec 186\", \"comparisons\": [{\"concept_a\": \"Sec 180(1)(c) Borrowings\", \"concept_b\": \"Sec 186 Loans & Investments\", \"key_difference\": \"Sec 180(1)(c) applies only to Public Companies and compares borrowings against Paid-up Capital + Free Reserves + Securities Premium. Sec 186 applies to ALL companies (public & private) and uses a dual test: 60% of (PUC+FR+SP) vs 100% of (FR+SP), whichever is higher.\"}, {\"concept_a\": \"Audit Committee (Sec 177)\", \"concept_b\": \"CSR Committee (Sec 135)\", \"key_difference\": \"Audit committee uses Paid-up (10 Cr), Turnover (100 Cr), Loans (>50 Cr). CSR uses Net Worth (500 Cr), Turnover (1000 Cr), Net Profit (5 Cr).\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 189,
+    "set_name": "A",
+    "chapter_code": "A_BM",
+    "category": "exam_traps",
+    "title": "SPOM Center Recalls & Traps: Board Meetings & Committees",
+    "content_json": "{\"title\": \"SPOM Center Recalls & Traps: Board Meetings & Committees\", \"traps\": [{\"trap_title\": \"Temporary Loans Excluded under Sec 180(1)(c)\", \"trap_description\": \"Temporary loans repayable on demand or within 6 months (cash credit, discounting bills) are strictly EXCLUDED from calculating the borrowing limit.\"}, {\"trap_title\": \"Unanimous Consent for Sec 186\", \"trap_description\": \"Board consent for Sec 186 must be UNANIMOUS by all directors present at the meeting. Circular resolution is NOT permitted for Sec 186!\"}, {\"trap_title\": \"Shorter Notice Condition\", \"trap_description\": \"If a Board Meeting is called at shorter notice (< 7 days), at least ONE Independent Director MUST be present, or decisions must be ratified by min 1 ID.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 190,
+    "set_name": "A",
+    "chapter_code": "A_BM",
+    "category": "flashcards",
+    "title": "Revision Flashcards - A_BM",
+    "content_json": "[{\"front\": \"What is the Quorum for a Board Meeting under Section 174?\", \"back\": \"1/3rd of the total strength of the Board OR 2 Directors, whichever is HIGHER.\\nFraction is rounded off as one.\\nInterested directors >= 2/3rd: Remaining directors (min 2) form the quorum.\", \"tag\": \"Statutory Limit\", \"section\": \"Section 174(1)\", \"trap\": \"Directors participating via video conferencing count towards quorum!\"}, {\"front\": \"What are the two limits under Section 186(2) that trigger Special Resolution?\", \"back\": \"Special Resolution is required if loans, guarantees, or investments exceed:\\n1. 60% of (Paid-up Capital + Free Reserves + Securities Premium), OR\\n2. 100% of (Free Reserves + Securities Premium),\\nWHICHEVER IS HIGHER.\", \"tag\": \"Statutory Limit\", \"section\": \"Section 186(2)\", \"trap\": \"Unanimous approval of all directors present at the meeting is mandatory even within limits!\"}, {\"front\": \"What are the criteria for constituting a CSR Committee under Section 135(1)?\", \"back\": \"Any company having in immediately preceding financial year:\\n1. Net Worth >= Rs 500 Crore, OR\\n2. Turnover >= Rs 1,000 Crore, OR\\n3. Net Profit >= Rs 5 Crore.\\nMandatory CSR spend: 2% of average net profits of last 3 FYs.\", \"tag\": \"Statutory Limit\", \"section\": \"Section 135(1)\", \"trap\": \"If CSR obligation <= Rs 50 Lakhs, CSR committee is NOT mandatory (Board can fulfill duties).\"}]",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 191,
+    "set_name": "A",
+    "chapter_code": "A_FEMA",
+    "category": "summary",
+    "title": "Foreign Exchange Management Act (FEMA), 1999",
+    "content_json": "{\"title\": \"Foreign Exchange Management Act (FEMA), 1999\", \"cheat_sheet\": \"Person Resident in India (PRII) under Sec 2(v): Residing in India for > 182 days during the PRECEDING financial year, BUT excludes individuals who go outside India for employment, business, or indefinite stay. Current Account Transactions (Sec 5): Schedule I Prohibited (lottery, call back services, travel to Nepal/Bhutan with forex); Schedule II Requires Central Govt Approval (cultural tours, remittance of prize money/freight); Schedule III Requires RBI Approval if exceeding limits: Liberalised Remittance Scheme (LRS) ceiling is USD 250,000 per financial year for medical, education, gifts, donation, maintenance of close relatives. Export realization timeline: within 9 months from date of export.\", \"core_provisions\": [{\"title\": \"Section 2(v) Person Resident in India (PRII)\", \"provision\": \"Must satisfy > 182 days test in preceding FY + intent test (must not have left India for employment/business abroad).\"}, {\"title\": \"Section 5 Current Account Transactions\", \"provision\": \"Freedom to draw foreign exchange for current account transactions unless restricted under Schedule I, II, or III.\"}, {\"title\": \"Liberalised Remittance Scheme (LRS)\", \"provision\": \"Resident individuals can remit up to USD 250,000 per financial year for permitted current and capital account transactions.\"}, {\"title\": \"Section 6 Capital Account Transactions\", \"provision\": \"RBI specifies permitted capital account transactions and regulates permissible classes and debt/equity instruments.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 192,
+    "set_name": "A",
+    "chapter_code": "A_FEMA",
+    "category": "formulas_limits",
+    "title": "FEMA Statutory Limits & Ceilings Compendium",
+    "content_json": "{\"title\": \"FEMA Statutory Limits & Ceilings Compendium\", \"limits_table\": [{\"item\": \"PRII Day Test\", \"limit\": \"> 182 Days in the PRECEDING Financial Year\", \"context\": \"Sec 2(v) + Intent condition\"}, {\"item\": \"LRS Maximum Annual Remittance\", \"limit\": \"USD 250,000 per Financial Year (April - March)\", \"context\": \"Per resident individual (includes minors)\"}, {\"item\": \"Export Realization Period\", \"limit\": \"Within 9 Months from date of export\", \"context\": \"Status holder / SEZ units also 9 months\"}, {\"item\": \"Remittance for Medical Treatment Abroad\", \"limit\": \"Up to USD 250,000 without estimate; above requires hospital estimate\", \"context\": \"Schedule III Rule 8\"}, {\"item\": \"Forex for Travel to Nepal & Bhutan\", \"limit\": \"Strictly Prohibited to draw Foreign Exchange\", \"context\": \"Schedule I Prohibited item\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 193,
+    "set_name": "A",
+    "chapter_code": "A_FEMA",
+    "category": "confused_concepts",
+    "title": "Confused Concepts: FEMA PRII vs Income Tax Resident",
+    "content_json": "{\"title\": \"Confused Concepts: FEMA PRII vs Income Tax Resident\", \"comparisons\": [{\"concept_a\": \"FEMA Resident (PRII)\", \"concept_b\": \"Income Tax Act Resident\", \"key_difference\": \"FEMA looks at physical stay (> 182 days) in the PRECEDING financial year + intent of stay in the current year. Income Tax tests physical stay in the CURRENT financial year (182 days or 60 days + 365 days).\"}, {\"concept_a\": \"Current Account Transaction\", \"concept_b\": \"Capital Account Transaction\", \"key_difference\": \"Capital account alters assets or liabilities (including contingent liabilities) outside India of PRII, or in India of PROI. Current account transactions do NOT alter external assets/liabilities.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 194,
+    "set_name": "A",
+    "chapter_code": "A_FEMA",
+    "category": "exam_traps",
+    "title": "SPOM Exam Traps: FEMA 1999",
+    "content_json": "{\"title\": \"SPOM Exam Traps: FEMA 1999\", \"traps\": [{\"trap_title\": \"Preceding Year vs Current Year for PRII\", \"trap_description\": \"In FEMA, the 182-day stay test is calculated in the PRECEDING financial year, NOT the current year. But if a person arrives in India for taking up employment, they become PRII from day one of arrival!\"}, {\"trap_title\": \"Minors under LRS\", \"trap_description\": \"Minors ARE eligible for LRS with USD 250,000 limit, provided the LRS declaration form is signed by the natural guardian.\"}, {\"trap_title\": \"Schedule I Prohibitions\", \"trap_description\": \"Remittance of interest earned on funds held in Non-Resident Special Rupee (NRSR) account is strictly PROHIBITED under Schedule I.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 195,
+    "set_name": "A",
+    "chapter_code": "A_FEMA",
+    "category": "flashcards",
+    "title": "Revision Flashcards - A_FEMA",
+    "content_json": "[{\"front\": \"How is 'Person Resident in India' (PRII) defined under Section 2(v) of FEMA?\", \"back\": \"A person residing in India for MORE THAN 182 days during the PRECEDING financial year.\\nEXCEPTIONS: Person who leaves India for employment, business, or indefinite stay is NOT a PRII (regardless of 182 days).\", \"tag\": \"Statutory Definition\", \"section\": \"Section 2(v)\", \"trap\": \"The test is evaluated based on the PRECEDING financial year, not the current year!\"}, {\"front\": \"What is the maximum limit under the Liberalised Remittance Scheme (LRS)?\", \"back\": \"USD 250,000 per financial year (April to March) per resident individual for any permitted current or capital account transactions.\", \"tag\": \"Statutory Limit\", \"section\": \"Schedule III & LRS\", \"trap\": \"Applies strictly to Resident INDIVIDUALS, not corporates, partnership firms, or HUFs.\"}, {\"front\": \"What is the standard statutory time period for realization and repatriation of export proceeds under FEMA?\", \"back\": \"Within 9 MONTHS from the date of export of goods or software.\\n(Extended to 15 months for goods exported to a warehouse established outside India).\", \"tag\": \"Statutory Limit\", \"section\": \"FEMA Export Regulations\", \"trap\": \"RBI has power to extend the 9-month realization period on sufficient cause.\"}]",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 196,
+    "set_name": "A",
+    "chapter_code": "A_IBC",
+    "category": "summary",
+    "title": "Insolvency and Bankruptcy Code (IBC), 2016",
+    "content_json": "{\"title\": \"Insolvency and Bankruptcy Code (IBC), 2016\", \"cheat_sheet\": \"Minimum Default Threshold: Rs 1 Crore (Sec 4). CIRP Initiation: Sec 7 by Financial Creditor, Sec 8 & 9 by Operational Creditor (10-day demand notice in Form 3/4), Sec 10 by Corporate Applicant. CIRP Duration (Sec 12): 180 days, one-time extension of 90 days by CoC (66% voting), absolute outer ceiling 330 days including litigation. Moratorium (Sec 14): From insolvency commencement date till completion of CIRP or liquidation order. CoC Voting Majorities: Ordinary matters & IRP to RP appointment = 51%; Resolution Plan approval (Sec 30(4)), Sec 28 actions, replacement of RP, and CIRP extension = 66%; Withdrawal of CIRP application under Sec 12A = 90%. Waterfall Mechanism (Sec 53): CIRP costs -> Workmen dues (24m) & secured creditors -> Unsecured -> Govt dues (2 yrs) -> Preference -> Equity.\", \"core_provisions\": [{\"title\": \"Section 4 Default Threshold\", \"provision\": \"Default must be minimum Rs 1 Crore. Central Govt notification raised threshold from Rs 1 Lakh to Rs 1 Crore.\"}, {\"title\": \"Section 12 CIRP Time-Limit\", \"provision\": \"180 days standard + 90 days extension by NCLT upon 66% CoC approval. Mandatorily completed within 330 days.\"}, {\"title\": \"Section 14 Moratorium\", \"provision\": \"Prohibits institution/continuation of suits, recovery actions, execution of judgments, alienation of corporate debtor assets.\"}, {\"title\": \"Section 53 Distribution Waterfall in Liquidation\", \"provision\": \"1. CIRP & liquidation costs, 2. Workmen dues (24 months) & secured creditors holding relinquished security (pari passu), 3. Wages to employees (12 months), 4. Unsecured financial creditors, 5. Govt dues (2 years) & remaining unpaid secured debt, 6. Preference shares, 7. Equity shares.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 198,
+    "set_name": "A",
+    "chapter_code": "A_IBC",
+    "category": "confused_concepts",
+    "title": "Confused Provisions: Section 7 vs Section 9 vs Section 12A",
+    "content_json": "{\"title\": \"Confused Provisions: Section 7 vs Section 9 vs Section 12A\", \"comparisons\": [{\"concept_a\": \"Sec 7 Financial Creditor\", \"concept_b\": \"Sec 9 Operational Creditor\", \"key_difference\": \"Financial creditor does not require a prior 10-day demand notice; default can be proved via Information Utility (NeSL). Operational creditor MUST mandatorily serve a 10-day statutory demand notice and application is rejected if a pre-existing dispute exists.\"}, {\"concept_a\": \"Resolution Plan CoC Majority (66%)\", \"concept_b\": \"Withdrawal Sec 12A Majority (90%)\", \"key_difference\": \"Passing a resolution plan requires 66% of voting share. Aborting/withdrawing the CIRP under Sec 12A requires a supermajority of 90% of CoC voting share.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 199,
+    "set_name": "A",
+    "chapter_code": "A_IBC",
+    "category": "exam_traps",
+    "title": "SPOM Center Recalls & Traps: IBC 2016",
+    "content_json": "{\"title\": \"SPOM Center Recalls & Traps: IBC 2016\", \"traps\": [{\"trap_title\": \"Workmen Dues Pari Passu with Secured Creditors\", \"trap_description\": \"In Section 53 waterfall, workmen dues for 24 months rank EQUALLY (pari passu) with debts owed to a secured creditor who has relinquished their security interest.\"}, {\"trap_title\": \"Sec 29A Disqualification for Resolution Applicants\", \"trap_description\": \"Undischarged insolvents, wilful defaulters, and promoters with NPA accounts for >= 1 year before CIRP commencement are strictly BARRED from submitting a resolution plan under Section 29A.\"}, {\"trap_title\": \"Moratorium Exclusions\", \"trap_description\": \"Moratorium does NOT apply to surety in a contract of guarantee to a corporate debtor (personal guarantors can be pursued simultaneously!).\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 200,
+    "set_name": "A",
+    "chapter_code": "A_IBC",
+    "category": "flashcards",
+    "title": "Revision Flashcards - A_IBC",
+    "content_json": "[{\"front\": \"What are the Committee of Creditors (CoC) voting thresholds under IBC for (a) Resolution Plan, (b) Routine Matters, (c) Sec 12A Withdrawal?\", \"back\": \"1. Resolution Plan Approval: 66% of voting share\\n2. Routine / Ordinary Decisions: 51% of voting share\\n3. Sec 12A Withdrawal: 90% of voting share.\", \"tag\": \"Voting Threshold\", \"section\": \"Sec 12A, 21, 30(4)\", \"trap\": \"Replacement of Resolution Professional (RP) requires 66%, NOT 51%!\"}, {\"front\": \"What is the priority order of distribution under Section 53 Waterfall Mechanism in Liquidation?\", \"back\": \"1. CIRP & Liquidation costs (Full)\\n2. Workmen dues (last 24m) & Secured Creditors who relinquished security (Pari Passu)\\n3. Other employee wages (last 12m)\\n4. Unsecured financial creditors\\n5. Govt dues (last 2 yrs) & Remaining secured debt\\n6. Preference shareholders\\n7. Equity shareholders.\", \"tag\": \"Statutory Priority\", \"section\": \"Section 53\", \"trap\": \"Workmen dues (24 months) and secured creditors rank EQUALLY in step 2.\"}, {\"front\": \"What is the maximum statutory timeline for completion of CIRP under Section 12?\", \"back\": \"Standard: 180 days.\\nOne-time extension: Up to 90 days (approved by 66% CoC).\\nMandatory outer limit: 330 days (including time taken in legal proceedings).\", \"tag\": \"Statutory Limit\", \"section\": \"Section 12(1), (2), (3)\", \"trap\": \"The 330-day cap includes litigation time, as upheld by Supreme Court in Essar Steel.\"}]",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 201,
+    "set_name": "B",
+    "chapter_code": "B_MBE",
+    "category": "summary",
+    "title": "Modern Business Environment & Theory of Constraints (TOC)",
+    "content_json": "{\"title\": \"Modern Business Environment & Theory of Constraints (TOC)\", \"cheat_sheet\": \"Theory of Constraints (TOC) focuses on identifying and managing the single bottleneck resource limiting organizational performance. Goldratt's 5 Steps: 1. Identify constraint, 2. Exploit constraint (maximize uptime and efficiency of bottleneck), 3. Subordinate everything else (pace non-bottlenecks to constraint rate via DBR: Drum-Buffer-Rope), 4. Elevate constraint (invest capex to expand capacity), 5. Repeat / Prevent inertia. Throughput Accounting (TA): Assumes ONLY Direct Material is variable in the short run; all other conversion costs are treated as Operating Expenses (OE). Key Formulas: Throughput (T) = Sales - Direct Material. Return on Bottleneck Minute = Throughput per unit / Bottleneck minutes per unit. Throughput Accounting Ratio (TA Ratio) = (Throughput per bottleneck minute) / (Operating Expense per bottleneck minute). Products with TA Ratio > 1 are profitable. Overall Equipment Effectiveness (OEE) = Availability x Performance x Quality (World class benchmark = 85%).\", \"core_provisions\": [{\"title\": \"Throughput Accounting Concept\", \"provision\": \"Inventory is valued strictly at direct material cost. Labor and overheads are operating expenses of the period.\"}, {\"title\": \"Goldratt's 5 Focusing Steps\", \"provision\": \"Identify -> Exploit -> Subordinate -> Elevate -> Prevent Inertia.\"}, {\"title\": \"Drum-Buffer-Rope (DBR)\", \"provision\": \"Drum = Bottleneck pace; Buffer = Time buffer before bottleneck; Rope = Material release mechanism.\"}, {\"title\": \"Overall Equipment Effectiveness (OEE)\", \"provision\": \"Quantifies equipment losses across 3 factors: Downtime (Availability), Speed loss (Performance), Defect loss (Quality).\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 202,
+    "set_name": "B",
+    "chapter_code": "B_MBE",
+    "category": "formulas_limits",
+    "title": "Throughput Accounting & OEE Formulas Compendium",
+    "content_json": "{\"title\": \"Throughput Accounting & OEE Formulas Compendium\", \"limits_table\": [{\"item\": \"Throughput (T)\", \"limit\": \"Sales Revenue - Direct Material Cost\", \"context\": \"Labor is treated as Operating Expense\"}, {\"item\": \"Return per Bottleneck Minute\", \"limit\": \"Throughput per unit / Bottleneck Minutes per unit\", \"context\": \"Basis for product mix ranking\"}, {\"item\": \"Cost per Bottleneck Minute\", \"limit\": \"Total Operating Expenses / Total Available Bottleneck Minutes\", \"context\": \"Factory cost rate per minute\"}, {\"item\": \"Throughput Accounting (TA) Ratio\", \"limit\": \"(Return per Bottleneck Min) / (Cost per Bottleneck Min)\", \"context\": \"TA > 1 means profitable product\"}, {\"item\": \"OEE Formula\", \"limit\": \"Availability x Performance Rate x Quality Rate\", \"context\": \"World-class standard >= 85%\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 203,
+    "set_name": "B",
+    "chapter_code": "B_MBE",
+    "category": "confused_concepts",
+    "title": "Confused Concepts: Throughput Accounting vs Traditional Marginal Costing",
+    "content_json": "{\"title\": \"Confused Concepts: Throughput Accounting vs Traditional Marginal Costing\", \"comparisons\": [{\"concept_a\": \"Throughput Accounting (TA)\", \"concept_b\": \"Marginal Costing\", \"key_difference\": \"Marginal costing treats direct labor and variable overheads as variable costs. Throughput accounting treats ONLY direct materials as truly variable; labor and variable overheads are fixed Operating Expenses (OE) in the short run.\"}, {\"concept_a\": \"Exploit the Constraint\", \"concept_b\": \"Elevate the Constraint\", \"key_difference\": \"Exploiting means getting the maximum throughput from the existing bottleneck WITHOUT spending capex (e.g. eliminate idle time, offload non-essential work). Elevating means spending capex to increase physical capacity (buying new machines, hiring).\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 204,
+    "set_name": "B",
+    "chapter_code": "B_MBE",
+    "category": "exam_traps",
+    "title": "SPOM Exam Traps: Throughput Accounting & TOC",
+    "content_json": "{\"title\": \"SPOM Exam Traps: Throughput Accounting & TOC\", \"traps\": [{\"trap_title\": \"Direct Labor Treatment in TA\", \"trap_description\": \"Exam questions frequently tempt students to subtract Direct Labor to calculate Throughput. In pure Throughput Accounting, Throughput = Sales - Direct Material ONLY!\"}, {\"trap_title\": \"Product Ranking by TA Ratio vs Contribution per unit\", \"trap_description\": \"When a bottleneck constraint exists, products MUST be prioritized by Return per Bottleneck Minute (or TA Ratio), NOT by contribution per unit or profit margin!\"}, {\"trap_title\": \"OEE Calculation Traps\", \"trap_description\": \"Availability uses Operating Time / Planned Production Time (excluding planned maintenance). Performance uses Actual Output / Standard Output during operating time.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 205,
+    "set_name": "B",
+    "chapter_code": "B_MBE",
+    "category": "flashcards",
+    "title": "Revision Flashcards - B_MBE",
+    "content_json": "[{\"front\": \"How is Throughput (T) calculated in Throughput Accounting?\", \"back\": \"Throughput = Sales Revenue - Truly Variable Costs (Direct Material Cost ONLY).\\nDirect Labor and Variable Overheads are NOT subtracted; they are treated as Operating Expenses (OE).\", \"tag\": \"Costing Formula\", \"section\": \"Throughput Accounting\", \"trap\": \"Never subtract Direct Labor when computing Throughput in Goldratt's framework!\"}, {\"front\": \"What is the Throughput Accounting (TA) Ratio and how is it interpreted?\", \"back\": \"TA Ratio = (Throughput per Bottleneck Minute) / (Operating Expense per Bottleneck Minute).\\nInterpretation:\\n- TA Ratio > 1.0: Product generates more cash than it costs to run the facility (Profitable).\\n- TA Ratio < 1.0: Product fails to cover factory costs (Loss-making).\", \"tag\": \"Costing Formula\", \"section\": \"TA Ratio\", \"trap\": \"Rank products in descending order of Throughput per Bottleneck Minute to maximize profit.\"}, {\"front\": \"What are Goldratt's 5 Focusing Steps in Theory of Constraints (TOC)?\", \"back\": \"1. IDENTIFY the system's constraint(s)\\n2. EXPLOIT the constraint(s) (maximize throughput with zero downtime)\\n3. SUBORDINATE everything else to the constraint (pace upstream operations)\\n4. ELEVATE the constraint (invest capex to expand capacity)\\n5. REPEAT (prevent inertia from becoming the new constraint).\", \"tag\": \"Framework\", \"section\": \"Theory of Constraints\", \"trap\": \"Step 3 (Subordination) is the most challenging culturally because non-bottlenecks must sit idle.\"}]",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 206,
+    "set_name": "B",
+    "chapter_code": "B_TP",
+    "category": "summary",
+    "title": "Divisional Transfer Pricing & International Tax",
+    "content_json": "{\"title\": \"Divisional Transfer Pricing & International Tax\", \"cheat_sheet\": \"Transfer Pricing determines internal prices for goods and services transferred between autonomous divisions. Core Objective: Goal Congruence (ensuring divisional managers making self-interested profit-maximizing decisions also maximize overall company profit). Minimum Transfer Price (Seller's Floor): Min TP = Additional Out-of-Pocket Cost (Variable Cost) + Opportunity Cost per unit. If seller has spare capacity: Opportunity Cost = 0 -> Min TP = Variable Cost. If seller has NO spare capacity: Opportunity Cost = Lost Contribution on external market -> Min TP = Market Price. Maximum Transfer Price (Buyer's Ceiling): Max TP = Lower of (External Market Purchase Price, Net Marginal Revenue). Negotiated Range: When Min TP <= Max TP, internal transfer is viable and mutually beneficial. Dual Pricing: Recording transfer at different prices for buyer and seller to preserve motivation and reporting.\", \"core_provisions\": [{\"title\": \"Minimum Transfer Price Formula\", \"provision\": \"Min TP = Incremental Out-of-Pocket Cost + Lost Opportunity Cost per unit.\"}, {\"title\": \"Maximum Transfer Price Formula\", \"provision\": \"Max TP = Lower of External Market Price and Net Marginal Revenue of buying division.\"}, {\"title\": \"Goal Congruence Decision Rule\", \"provision\": \"Internal transfer is optimal for the company as a whole if seller's incremental cost < buyer's net benefit.\"}, {\"title\": \"Dual-Rate Pricing System\", \"provision\": \"Crediting supplying division at market price while debiting receiving division at variable cost; difference adjusted in corporate account.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 207,
+    "set_name": "B",
+    "chapter_code": "B_TP",
+    "category": "formulas_limits",
+    "title": "Transfer Pricing Decision Rules & Formulas Compendium",
+    "content_json": "{\"title\": \"Transfer Pricing Decision Rules & Formulas Compendium\", \"limits_table\": [{\"item\": \"Seller's Floor (Min TP)\", \"limit\": \"Variable Cost + Opportunity Cost per unit\", \"context\": \"General economic transfer pricing rule\"}, {\"item\": \"Min TP with Excess Capacity\", \"limit\": \"Variable Cost (since Opportunity Cost = 0)\", \"context\": \"No external sales sacrificed\"}, {\"item\": \"Min TP at Full Capacity\", \"limit\": \"Market Price (Variable Cost + Lost Contribution)\", \"context\": \"Sacrifices external sales\"}, {\"item\": \"Buyer's Ceiling (Max TP)\", \"limit\": \"Lower of (Market Purchase Price, Net Marginal Revenue)\", \"context\": \"Maximum buyer is willing to pay\"}, {\"item\": \"Transfer Feasibility Condition\", \"limit\": \"Minimum TP <= Agreed TP <= Maximum TP\", \"context\": \"Range of negotiation\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 208,
+    "set_name": "B",
+    "chapter_code": "B_TP",
+    "category": "confused_concepts",
+    "title": "Confused Concepts: Cost-Plus vs Market-Based vs Negotiated Transfer Pricing",
+    "content_json": "{\"title\": \"Confused Concepts: Cost-Plus vs Market-Based vs Negotiated Transfer Pricing\", \"comparisons\": [{\"concept_a\": \"Market-Based Transfer Price\", \"concept_b\": \"Cost-Plus Transfer Price\", \"key_difference\": \"Market-based works best when a perfectly competitive external market exists with reliable prices. Cost-plus (full cost plus markup) leads to sub-optimal decisions because the buying division treats the supplying division's fixed markup as a variable cost.\"}, {\"concept_a\": \"Single Price\", \"concept_b\": \"Dual-Rate Pricing\", \"key_difference\": \"Dual pricing uses two separate prices: supplying division credited at Market Price (protects divisional ROI), receiving division charged at Variable Cost (ensures optimal buying decisions). Corporate account reconciles the gap.\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 210,
+    "set_name": "B",
+    "chapter_code": "B_TP",
+    "category": "flashcards",
+    "title": "Revision Flashcards - B_TP",
+    "content_json": "[{\"front\": \"What is the general formula for Minimum Transfer Price (Seller's perspective)?\", \"back\": \"Minimum Transfer Price = Incremental Out-of-Pocket Cost per unit + Opportunity Cost per unit.\\n\\n- If Spare Capacity exists: Opportunity Cost = Rs 0 -> Min TP = Variable Cost.\\n- At Full Capacity: Opportunity Cost = Lost Contribution per unit -> Min TP = Market Price.\", \"tag\": \"Costing Formula\", \"section\": \"Transfer Pricing\", \"trap\": \"If only PARTIAL capacity is sacrificed, opportunity cost is weighted over the total units transferred.\"}, {\"front\": \"What is the Maximum Transfer Price a buying division is willing to pay?\", \"back\": \"Maximum Transfer Price = LOWER of:\\n1. External Market Purchase Price available to the buying division, OR\\n2. Net Marginal Revenue (Final Selling Price - Buying Division's Own Additional Processing Costs).\", \"tag\": \"Costing Formula\", \"section\": \"Transfer Pricing\", \"trap\": \"The buyer will never pay more than the external market price.\"}, {\"front\": \"What is Dual Pricing in Transfer Pricing and why is it used?\", \"back\": \"Dual Pricing records internal transfer at two DIFFERENT prices:\\n- Supplying division is credited at Market Price (incentivizes production & fair ROI).\\n- Receiving division is debited at Standard Variable Cost (incentivizes buying & correct incremental decision making).\\nThe difference is absorbed by Corporate Head Office.\", \"tag\": \"Framework\", \"section\": \"Dual Pricing\", \"trap\": \"Dual pricing can cause confusion if division managers do not understand why divisional profits don't sum to company profit.\"}]",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 211,
+    "set_name": "B",
+    "chapter_code": "B_PERF",
+    "category": "summary",
+    "title": "Strategic Performance Measurement (Scorecard & Models)",
+    "content_json": "{\"title\": \"Strategic Performance Measurement (Scorecard & Models)\", \"cheat_sheet\": \"Strategic Performance Measurement shifts focus from lagging financial metrics to balanced, multidimensional drivers of long-term competitive advantage. Balanced Scorecard (Kaplan & Norton): 4 Perspectives: Financial (How do we look to shareholders?), Customer (How do customers see us?), Internal Business Processes (What must we excel at?), Learning & Growth (How can we continue to improve and create value?). Strategy Maps connect lead and lag indicators in a cause-and-effect chain. Performance Prism (Neely & Adams): 5 Interrelated Facets: Stakeholder Satisfaction -> Strategies -> Processes -> Capabilities -> Stakeholder Contribution. Covers multiple stakeholders (investors, customers, employees, suppliers, regulators). Fitzgerald & Moon Building Block Model for Services: 3 Blocks: Dimensions (What to measure: Financial & Competitiveness = Results; Quality, Flexibility, Resource Utilization, Innovation = Determinants), Standards (How to set targets: Ownership, Achievability, Equity), Rewards (How to motivate: Clarity, Motivation, Controllability).\", \"core_provisions\": [{\"title\": \"Balanced Scorecard 4 Perspectives\", \"provision\": \"Financial, Customer, Internal Business Processes, Learning and Growth. Balances financial/non-financial and lead/lag.\"}, {\"title\": \"Fitzgerald & Moon Building Block Model\", \"provision\": \"Dimensions (Results & Determinants), Standards (Ownership, Achievability, Equity), Rewards (Clarity, Motivation, Controllability).\"}, {\"title\": \"Performance Prism 5 Facets\", \"provision\": \"Stakeholder Satisfaction, Strategies, Processes, Capabilities, Stakeholder Contribution.\"}, {\"title\": \"Leading vs Lagging Indicators\", \"provision\": \"Lagging = outcome measures (profit, customer churn); Leading = performance drivers (training hours, machine setup time).\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 212,
+    "set_name": "B",
+    "chapter_code": "B_PERF",
+    "category": "formulas_limits",
+    "title": "Fitzgerald & Moon Framework Matrix Compendium",
+    "content_json": "{\"title\": \"Fitzgerald & Moon Framework Matrix Compendium\", \"limits_table\": [{\"item\": \"Dimensions: Results (Downstream)\", \"limit\": \"Financial Performance, Competitiveness\", \"context\": \"Reflects past performance outcomes\"}, {\"item\": \"Dimensions: Determinants (Upstream)\", \"limit\": \"Quality, Flexibility, Resource Utilization, Innovation\", \"context\": \"Drives future competitive success\"}, {\"item\": \"Standards: 3 Criteria\", \"limit\": \"Ownership, Achievability, Equity\", \"context\": \"Principles for goal setting\"}, {\"item\": \"Rewards: 3 Criteria\", \"limit\": \"Clarity, Motivation, Controllability\", \"context\": \"Principles for compensation design\"}, {\"item\": \"Performance Prism: 5 Facets\", \"limit\": \"Satisfaction, Strategies, Processes, Capabilities, Contribution\", \"context\": \"Two-way stakeholder exchange model\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 214,
+    "set_name": "B",
+    "chapter_code": "B_PERF",
+    "category": "exam_traps",
+    "title": "SPOM Center Recalls & Traps: Performance Models",
+    "content_json": "{\"title\": \"SPOM Center Recalls & Traps: Performance Models\", \"traps\": [{\"trap_title\": \"Building Block Controllability Principle\", \"trap_description\": \"Managers must NOT be evaluated or penalized on costs or revenues outside their control (e.g. corporate overhead allocations, global exchange rates).\"}, {\"trap_title\": \"Upstream Determinants Drive Downstream Results\", \"trap_description\": \"If asked how to improve financial performance in a service organization, the answer always points to upstream determinants: Quality, Flexibility, Resource Utilization, or Innovation!\"}, {\"trap_title\": \"BSC Learning & Growth Perspective\", \"trap_description\": \"Learning & Growth covers human capital (employee skills, retention), information capital (systems), and organization capital (culture, alignment).\"}]}",
+    "updated_at": "2026-11-27 13:09:18"
+  },
+  {
+    "id": 215,
+    "set_name": "B",
+    "chapter_code": "B_PERF",
+    "category": "flashcards",
+    "title": "Revision Flashcards - B_PERF",
+    "content_json": "[{\"front\": \"What are the 3 Building Blocks of the Fitzgerald & Moon Framework for Service Businesses?\", \"back\": \"1. DIMENSIONS (What to measure):\\n   - Results (Downstream): Financial Performance, Competitiveness\\n   - Determinants (Upstream): Quality, Flexibility, Resource Utilization, Innovation\\n2. STANDARDS (How to set targets):\\n   - Ownership, Achievability, Equity\\n3. REWARDS (How to motivate):\\n   - Clarity, Motivation, Controllability.\", \"tag\": \"Framework\", \"section\": \"Fitzgerald & Moon Model\", \"trap\": \"Determinants are leading drivers; Results are lagging outcomes.\"}, {\"front\": \"What are the 4 Perspectives of the Kaplan & Norton Balanced Scorecard?\", \"back\": \"1. Financial Perspective (Shareholder view: ROI, Profit Margins, EVA)\\n2. Customer Perspective (Customer view: Retention, Net Promoter Score, Market Share)\\n3. Internal Business Processes (Operational view: Cycle Time, Defect Rate, Quality)\\n4. Learning & Growth (Future view: Training hours, Employee turnover, Patents).\", \"tag\": \"Framework\", \"section\": \"Balanced Scorecard\", \"trap\": \"The cause-and-effect chain flows: Learning & Growth -> Internal Processes -> Customer -> Financial.\"}, {\"front\": \"What are the 5 Facets of the Performance Prism framework (Neely & Adams)?\", \"back\": \"1. Stakeholder Satisfaction (Who are our stakeholders and what do they want?)\\n2. Strategies (What strategies must we put in place?)\\n3. Processes (What processes do we need to execute our strategies?)\\n4. Capabilities (What capabilities do we need to operate our processes?)\\n5. Stakeholder Contribution (What do we want from our stakeholders in return?).\", \"tag\": \"Framework\", \"section\": \"Performance Prism\", \"trap\": \"Performance Prism recognizes a reciprocal relationship: Stakeholder Satisfaction AND Stakeholder Contribution.\"}]",
+    "updated_at": "2026-11-27 13:09:18"
+  }
+]

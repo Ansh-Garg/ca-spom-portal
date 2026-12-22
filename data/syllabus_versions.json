@@ -1,0 +1,22 @@
+[
+  {
+    "id": 1,
+    "set_name": "A",
+    "scheme_name": "ICAI New Education & Training Scheme 2024-2025",
+    "applicable_attempt": "May 2024 / Nov 2024 / May 2025 / Nov 2025",
+    "amendment_cutoff_date": "30th April / 31st October as applicable",
+    "law_applicable_notes": "Companies Act 2013 as amended up to cutoff; SEBI (LODR) 2015; FEMA 1999 & Foreign Exchange Rules; IBC 2016 as amended by Insolvency and Bankruptcy (Amendment) Acts; PMLA 2002; FCRA 2010 amended rules.",
+    "is_active": 1,
+    "created_at": "2026-11-29 11:07:22.631847"
+  },
+  {
+    "id": 2,
+    "set_name": "B",
+    "scheme_name": "ICAI New Education & Training Scheme 2024-2025",
+    "applicable_attempt": "May 2024 / Nov 2024 / May 2025 / Nov 2025",
+    "amendment_cutoff_date": "Current ICAI Study Material Edition",
+    "law_applicable_notes": "Part I: Strategic Cost Management (50 Marks) + Part II: Strategic Performance Management (50 Marks). Modern decision making, Throughput Accounting, Transfer Pricing, Fitzgerald & Moon, and Advanced Variances.",
+    "is_active": 1,
+    "created_at": "2026-11-29 11:07:22.631847"
+  }
+]
