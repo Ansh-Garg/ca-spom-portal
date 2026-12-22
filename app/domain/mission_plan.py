@@ -322,17 +322,36 @@ def build_mission_payload(
     current_assigned = False
     completed_count = 0
     overdue_count = 0
+    today_dt = _parse_iso(today_s) or date.today()
+    prev_boundary_dt = _parse_iso(prep_start) or today_dt
+
     for m in milestones:
         m_link = linked.get(m["id"], {})
         m["linked_label"] = m_link.get("label") or ""
         m["linked_pct"] = m_link.get("pct")
+
+        t_dt = _parse_iso(m.get("target_date"))
+        if t_dt:
+            # Originally Allotted Days = Milestone Target Date - Previous Milestone Date
+            # (prep_start_date for milestone 01). Unaffected by changes to today.
+            allotted = max(0, (t_dt - prev_boundary_dt).days)
+            days_left = (t_dt - today_dt).days
+            m["allotted_days"] = allotted
+            m["days_left"] = days_left
+            m["overdue_days"] = abs(days_left) if (days_left < 0 and not m["completed"]) else 0
+            m["prev_boundary_date"] = prev_boundary_dt.isoformat()
+            prev_boundary_dt = t_dt
+        else:
+            m["allotted_days"] = None
+            m["days_left"] = None
+            m["overdue_days"] = 0
+            m["prev_boundary_date"] = prev_boundary_dt.isoformat()
 
         if m["completed"]:
             m["state"] = "completed"
             m["is_current"] = False
             completed_count += 1
         else:
-            t_dt = _parse_iso(m.get("target_date"))
             is_overdue = bool(t_dt and t_dt.isoformat() < today_s)
             if is_overdue:
                 overdue_count += 1

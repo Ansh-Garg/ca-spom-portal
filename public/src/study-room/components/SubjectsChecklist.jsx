@@ -1,16 +1,23 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { CHECKLIST_STATUS_META, fmtMinutes, fmtNumIN } from '../utils.js';
 import { IconPlus, IconTrash, IconLayers } from '../icons.jsx';
 
 export default function SubjectsChecklist({
   subjects = [],
+  personalization,
   checklist = [],
   onUpsertChecklist,
   onImportChapters,
   onBulkAdd,
   onDeleteChecklist,
 }) {
-  const [selectedCode, setSelectedCode] = useState(subjects[0]?.code || 'FR');
+  const activeSubjects = useMemo(
+    () => subjects.filter((s) => s.is_active !== false),
+    [subjects]
+  );
+  const completedSpom = Array.isArray(personalization?.completed_spom) ? personalization.completed_spom : [];
+
+  const [selectedCode, setSelectedCode] = useState(activeSubjects[0]?.code || 'FR');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [newTitle, setNewTitle] = useState('');
@@ -18,7 +25,13 @@ export default function SubjectsChecklist({
   const [bulkText, setBulkText] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const activeSubject = subjects.find((s) => s.code === selectedCode) || subjects[0];
+  useEffect(() => {
+    if (activeSubjects.length && !activeSubjects.some((s) => s.code === selectedCode)) {
+      setSelectedCode(activeSubjects[0].code);
+    }
+  }, [activeSubjects, selectedCode]);
+
+  const activeSubject = activeSubjects.find((s) => s.code === selectedCode) || activeSubjects[0];
 
   const items = useMemo(() => {
     const ql = query.trim().toLowerCase();
@@ -71,16 +84,13 @@ export default function SubjectsChecklist({
 
   return (
     <div className="sr-stack">
-      {/* Subject-wise progress matrix */}
+      {/* Active Subject Progress (filtered to user's CA Final group + pending SPOM) */}
       <div className="card sr-panel">
         <div className="sr-panel-head">
-          <div>
-            <h3 className="sr-panel-title">Subject-wise Progress</h3>
-            <p className="sr-muted">Live rollup of MCQ mastery, syllabus checklist, targets, and focus time.</p>
-          </div>
+          <h3 className="sr-panel-title">Active Subjects</h3>
         </div>
         <div className="sr-subj-grid">
-          {subjects.map((s) => {
+          {activeSubjects.map((s) => {
             const active = s.code === selectedCode;
             return (
               <button
@@ -98,7 +108,7 @@ export default function SubjectsChecklist({
                   <div className="ui-progress__fill" style={{ width: `${s.overall_pct}%` }} />
                 </div>
                 <div className="sr-subj-stats">
-                  <span>Syllabus {s.checklist_completed}/{s.checklist_total}</span>
+                  <span>{s.checklist_completed}/{s.checklist_total} topics</span>
                   <span>{fmtMinutes(s.focus_minutes)}</span>
                   {s.mcq_total > 0 && <span>MCQ {fmtNumIN(s.mcq_mastered)}/{fmtNumIN(s.mcq_total)}</span>}
                 </div>
@@ -108,20 +118,17 @@ export default function SubjectsChecklist({
         </div>
       </div>
 
-      {/* Syllabus Checklist for selected subject */}
+      {/* Checklist */}
       <div className="card sr-panel">
         <div className="sr-panel-head">
-          <div>
-            <h3 className="sr-panel-title">Syllabus Checklist · {activeSubject?.name || selectedCode}</h3>
-            <p className="sr-muted">Click a status pill to cycle: Not started → In progress → Completed → Revised.</p>
-          </div>
+          <h3 className="sr-panel-title">{activeSubject?.name || selectedCode}</h3>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => onImportChapters(selectedCode)}>
               <IconLayers style={{ width: 14, height: 14 }} />
               Import Chapters
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBulkOpen((v) => !v)}>
-              Bulk Paste
+              Bulk Add
             </button>
           </div>
         </div>
@@ -130,7 +137,7 @@ export default function SubjectsChecklist({
           <input
             type="text"
             className="input"
-            placeholder="Add syllabus topic or chapter..."
+            placeholder="Add chapter or topic..."
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             required
@@ -145,17 +152,16 @@ export default function SubjectsChecklist({
         {bulkOpen && (
           <form className="sr-editor-card" onSubmit={handleBulk}>
             <label className="sr-field">
-              <span>Paste one topic per line</span>
+              <span>One topic per line</span>
               <textarea
                 className="textarea"
                 rows={4}
-                placeholder={'Ind AS 1: Presentation\nInd AS 115: Revenue\nInd AS 116: Leases'}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
               />
             </label>
             <div className="sr-form-btns">
-              <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>Add All Lines</button>
+              <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>Add Lines</button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBulkOpen(false)}>Cancel</button>
             </div>
           </form>
@@ -165,13 +171,13 @@ export default function SubjectsChecklist({
           <input
             type="search"
             className="input"
-            placeholder="Filter topics..."
+            placeholder="Filter..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            style={{ flex: '1 1 200px' }}
+            style={{ flex: '1 1 180px' }}
           />
-          <select className="select sr-compact-sel" aria-label="Filter syllabus status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="all">All statuses</option>
+          <select className="select sr-compact-sel" aria-label="Filter status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <option value="all">All</option>
             <option value="not_started">Not started</option>
             <option value="in_progress">In progress</option>
             <option value="completed">Completed</option>
@@ -181,9 +187,9 @@ export default function SubjectsChecklist({
 
         {items.length === 0 ? (
           <div className="empty-state sr-empty">
-            <p>No syllabus topics added for {activeSubject?.name || selectedCode} yet.</p>
+            <p>No topics</p>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => onImportChapters(selectedCode)}>
-              Import available paper chapters
+              Import chapters
             </button>
           </div>
         ) : (
@@ -200,12 +206,11 @@ export default function SubjectsChecklist({
                       type="button"
                       className={`badge ${meta.badge} sr-status-pill`}
                       onClick={() => handleCycleStatus(item)}
-                      title="Click to advance status"
                     >
                       {meta.label}
                     </button>
                     <button type="button" className="btn btn-ghost btn-sm sr-icon-btn" aria-label="Delete topic" onClick={() => onDeleteChecklist(item.id)}>
-                      <IconTrash style={{ width: 15, height: 15 }} />
+                      <IconTrash style={{ width: 14, height: 14 }} />
                     </button>
                   </div>
                 </div>
@@ -214,6 +219,23 @@ export default function SubjectsChecklist({
           </div>
         )}
       </div>
+
+      {/* Completed / Exempt SPOM History */}
+      {completedSpom.length > 0 && (
+        <div className="card sr-panel">
+          <h4 className="sr-panel-title">SPOM History</h4>
+          <div className="sr-list">
+            {completedSpom.map((s) => (
+              <div key={s.code} className="sr-item sr-item--compact is-done">
+                <div className="sr-item-body">
+                  <div className="sr-item-title">{s.short_label} · {s.name}</div>
+                </div>
+                <span className="badge badge-success">{s.status === 'exempt' ? 'Exempt' : 'Cleared'}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

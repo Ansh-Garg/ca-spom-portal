@@ -1,23 +1,48 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { studyRoomApi, loadCachedSnapshot } from './api.js';
 import { playChime, sendBrowserNotification } from './audio.js';
-import { todayISO, SUBJECT_LABEL_MAP } from './utils.js';
-import MissionCountdown from './components/MissionCountdown.jsx';
+import { todayISO, SUBJECT_LABEL_MAP, fmtDateOrdinal } from './utils.js';
+import LeftZone from './components/LeftZone.jsx';
+import CentreZone from './components/CentreZone.jsx';
+import AdvancedCalendar from './components/AdvancedCalendar.jsx';
 import TargetsPanel from './components/TargetsPanel.jsx';
-import CalendarTracker from './components/CalendarTracker.jsx';
-import PomodoroTimer from './components/PomodoroTimer.jsx';
-import RemindersPanel from './components/RemindersPanel.jsx';
 import SubjectsChecklist from './components/SubjectsChecklist.jsx';
 import RevisionPlanner from './components/RevisionPlanner.jsx';
-import { IconBell, IconTarget, IconClock, IconCalendar, IconLayers, IconRefresh } from './icons.jsx';
+import AnalyticsPanel from './components/AnalyticsPanel.jsx';
+import SettingsDrawer from './components/SettingsDrawer.jsx';
+import {
+  IconBarChart,
+  IconBell,
+  IconBook,
+  IconCalendar,
+  IconCheckSquare,
+  IconClose,
+  IconFileCheck,
+  IconLayers,
+  IconLayout,
+  IconRefresh,
+  IconSettings,
+  IconTarget,
+} from './icons.jsx';
 
-const SUBTABS = [
-  { id: 'overview', label: 'Overview', icon: IconTarget },
-  { id: 'targets', label: 'Targets & Calendar', icon: IconCalendar },
-  { id: 'syllabus', label: 'Syllabus & Progress', icon: IconLayers },
-  { id: 'focus', label: 'Pomodoro & Alarms', icon: IconClock },
-  { id: 'revisions', label: 'Revision Planner', icon: IconRefresh },
+const RAIL_ITEMS = [
+  { id: 'overview', label: 'Overview', icon: IconLayout },
+  { id: 'calendar', label: 'Calendar', icon: IconCalendar },
+  { id: 'targets', label: 'Targets', icon: IconTarget },
+  { id: 'syllabus', label: 'Syllabus', icon: IconLayers },
+  { id: 'revisions', label: 'Revision', icon: IconRefresh },
+  { id: 'analytics', label: 'Analytics', icon: IconBarChart },
+  { id: 'settings', label: 'Settings', icon: IconSettings },
 ];
+
+const DRAWER_TITLES = {
+  calendar: 'Calendar',
+  targets: 'Study Targets',
+  syllabus: 'Syllabus',
+  revisions: 'Revision Planner',
+  analytics: 'Focus Analytics',
+  settings: 'Settings',
+};
 
 export function StudyRoomAlarmWatcher() {
   const [activeAlarm, setActiveAlarm] = useState(null);
@@ -32,7 +57,7 @@ export function StudyRoomAlarmWatcher() {
       const now = new Date();
       const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
       const todayStr = todayISO();
-      const dow = now.getDay(); // 0=Sun, 6=Sat
+      const dow = now.getDay();
 
       reminders.forEach((r) => {
         if (!r.is_enabled) return;
@@ -45,7 +70,7 @@ export function StudyRoomAlarmWatcher() {
 
         firedLocalRef.current.add(key);
         playChime('alarm');
-        sendBrowserNotification('Study Session Reminder', `${r.label} (${SUBJECT_LABEL_MAP[r.subject_code] || r.subject_code})`);
+        sendBrowserNotification('Study Reminder', `${r.label} (${SUBJECT_LABEL_MAP[r.subject_code] || r.subject_code})`);
         studyRoomApi.markReminderFired(r.id).catch(() => {});
 
         if (document.body.classList.contains('exam-locked')) {
@@ -66,7 +91,6 @@ export function StudyRoomAlarmWatcher() {
   const handleSnooze = () => {
     const rem = activeAlarm;
     setActiveAlarm(null);
-    window.app?.showToast?.(`Snoozed "${rem.label}" for 5 minutes.`, 'info');
     setTimeout(() => {
       playChime('alarm');
       sendBrowserNotification('Snoozed Reminder', rem.label);
@@ -77,15 +101,15 @@ export function StudyRoomAlarmWatcher() {
   return (
     <div className="sr-alarm-toast card" role="alertdialog" aria-label="Study Reminder">
       <div className="sr-alarm-toast-head">
-        <IconBell style={{ width: 18, height: 18 }} />
-        <strong>Study Session Reminder</strong>
+        <IconBell style={{ width: 16, height: 16 }} />
+        <strong>{activeAlarm.label}</strong>
       </div>
-      <p style={{ margin: '6px 0 10px' }}>
-        {activeAlarm.label} · {SUBJECT_LABEL_MAP[activeAlarm.subject_code] || activeAlarm.subject_code}
-      </p>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <div className="sr-muted" style={{ fontSize: 12, margin: '4px 0 10px' }}>
+        {SUBJECT_LABEL_MAP[activeAlarm.subject_code] || activeAlarm.subject_code}
+      </div>
+      <div style={{ display: 'flex', gap: 8 }}>
         <button type="button" className="btn btn-primary btn-sm" onClick={() => { setActiveAlarm(null); window.app?.showTab?.('study-room'); }}>
-          Open Study Room
+          Open
         </button>
         <button type="button" className="btn btn-secondary btn-sm" onClick={handleSnooze}>
           Snooze 5m
@@ -99,57 +123,120 @@ export function StudyRoomAlarmWatcher() {
 }
 
 export default function StudyRoom() {
-  const [subtab, setSubtab] = useState('overview');
-  const [data, setData] = useState(() => loadCachedSnapshot());
-  const [loading, setLoading] = useState(() => !loadCachedSnapshot());
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [selectedCalDate, setSelectedCalDate] = useState(todayISO());
+  const [syncState, setSyncState] = useState('idle'); // idle | syncing | synced | error
+  const [activeTool, setActiveTool] = useState('overview'); // overview | calendar | targets | syllabus | revisions | analytics | settings
+  const [editingMs, setEditingMs] = useState(null);
+  const [msTitle, setMsTitle] = useState('');
+  const [msDate, setMsDate] = useState('');
+  const [msNotes, setMsNotes] = useState('');
+  const [msDone, setMsDone] = useState(false);
+  const [msSaving, setMsSaving] = useState(false);
+  const syncedTimerRef = useRef(null);
 
-  const refresh = useCallback(async (silent = false) => {
-    if (!silent && !data) setLoading(true);
+  const markSynced = useCallback(() => {
+    setSyncState('synced');
+    clearTimeout(syncedTimerRef.current);
+    syncedTimerRef.current = setTimeout(() => setSyncState('idle'), 2800);
+  }, []);
+
+  const refresh = useCallback(async (isInitial = false) => {
+    if (isInitial) setLoading(true);
     setError('');
+    setSyncState('syncing');
     try {
       const snap = await studyRoomApi.fetchSnapshot();
       setData(snap);
+      markSynced();
     } catch (err) {
-      setError(err.message || 'Could not load Study Room data.');
+      setSyncState('error');
+      setError(err.message || 'Server sync failed.');
     } finally {
       setLoading(false);
     }
-  }, [data]);
+  }, [markSynced]);
 
   useEffect(() => {
-    refresh(Boolean(data));
-  }, []);
+    refresh(true);
+    return () => clearTimeout(syncedTimerRef.current);
+  }, [refresh]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        if (editingMs) setEditingMs(null);
+        else if (activeTool !== 'overview') setActiveTool('overview');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editingMs, activeTool]);
 
   const toast = (msg, type = 'info') => window.app?.showToast?.(msg, type);
 
-  const act = async (fn, successMsg) => {
+  const act = async (fn, successMsg = null) => {
+    setSyncState('syncing');
     try {
       const res = await fn();
-      await refresh(true);
+      const fresh = await studyRoomApi.fetchSnapshot();
+      setData(fresh);
+      markSynced();
       if (successMsg) toast(successMsg, 'success');
       return res;
     } catch (err) {
-      toast(err.message || 'Action failed. Please retry.', 'error');
+      setSyncState('error');
+      toast(err.message || 'Sync failed. Please retry.', 'error');
       throw err;
+    }
+  };
+
+  const openMilestoneEditor = (m) => {
+    setEditingMs(m);
+    setMsTitle(m.title || '');
+    setMsDate(m.target_date || '');
+    setMsNotes(m.notes || '');
+    setMsDone(Boolean(m.completed));
+  };
+
+  const saveMilestone = async (e) => {
+    e.preventDefault();
+    if (!editingMs) return;
+    setMsSaving(true);
+    try {
+      await act(() =>
+        studyRoomApi.updateMission({
+          action: 'update',
+          id: editingMs.id,
+          title: msTitle.trim(),
+          target_date: msDate,
+          notes: msNotes.trim(),
+          completed: msDone,
+        })
+      );
+      setEditingMs(null);
+    } finally {
+      setMsSaving(false);
     }
   };
 
   if (loading && !data) {
     return (
-      <div className="sr-stack">
-        <div className="skeleton" style={{ height: 150, borderRadius: 12 }} />
-        <div className="skeleton" style={{ height: 220, borderRadius: 12 }} />
+      <div className="sr-desk sr-desk--loading">
+        <div className="skeleton" style={{ height: '100%' }} />
+        <div className="skeleton" style={{ height: '100%' }} />
+        <div className="skeleton" style={{ height: '100%' }} />
+        <div className="skeleton" style={{ height: '100%' }} />
       </div>
     );
   }
 
   if (error && !data) {
     return (
-      <div className="empty-state">
+      <div className="sr-desk-error">
         <p>{error}</p>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => refresh(false)}>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => refresh(true)}>
           Retry
         </button>
       </div>
@@ -158,189 +245,295 @@ export default function StudyRoom() {
 
   const snap = data || {};
   const handlers = {
-    onSaveExamDate: (exam_date, target_attempt) =>
-      act(() => studyRoomApi.saveExamDate(exam_date, target_attempt), 'Exam date updated.'),
-    onSaveCaFinalSchedule: (attempt, group) =>
-      act(() => studyRoomApi.saveCaFinalSchedule(attempt, group), 'CA Final attempt updated.'),
-    onSaveSpomDate: (spomSet, bookedDate) =>
-      act(
-        () => studyRoomApi.saveSpomDate(spomSet, bookedDate),
-        bookedDate ? 'SPOM booked date saved.' : 'SPOM date cleared.',
-      ),
-    onUpdateMission: (payload) =>
-      act(() => studyRoomApi.updateMission(payload), 'Mission updated.'),
-    onToggleMilestone: (id) =>
-      act(() => studyRoomApi.toggleMilestone(id)),
-    onResetMilestones: () =>
-      act(() => studyRoomApi.resetMilestones(), 'Milestones reset to recommended schedule.'),
-    onSaveTarget: (payload) =>
-      act(() => studyRoomApi.upsertTarget(payload), payload.id ? 'Target updated.' : 'Target added.'),
-    onToggleTarget: (id) =>
-      act(() => studyRoomApi.toggleTarget(id)),
-    onDeleteTarget: (id) =>
-      act(() => studyRoomApi.deleteTarget(id), 'Target removed.'),
-    onUpsertChecklist: (payload) =>
-      act(() => studyRoomApi.upsertChecklist(payload)),
-    onImportChapters: async (subjectCode) => {
-      const res = await act(() => studyRoomApi.importChapters(subjectCode));
-      toast(res.imported ? `Imported ${res.imported} chapters.` : 'No new chapters found to import.', 'info');
+    onSaveSettings: (patch) => act(() => studyRoomApi.saveSettings(patch)),
+    onToggleMilestone: (id) => act(() => studyRoomApi.toggleMilestone(id)),
+    onResetMilestones: () => act(() => studyRoomApi.resetMilestones(), 'Milestones reset'),
+    onLogSession: (payload) => act(() => studyRoomApi.logSession(payload)),
+    onSaveTarget: (payload) => act(() => studyRoomApi.upsertTarget(payload)),
+    onToggleTarget: (id) => act(() => studyRoomApi.toggleTarget(id)),
+    onDeleteTarget: (id) => act(() => studyRoomApi.deleteTarget(id)),
+    onUpsertChecklist: (payload) => act(() => studyRoomApi.upsertChecklist(payload)),
+    onImportChapters: async (code) => {
+      const r = await act(() => studyRoomApi.importChapters(code));
+      toast(r.imported ? `Imported ${r.imported} chapters` : 'No new chapters', 'info');
     },
-    onBulkAdd: async (subjectCode, lines) => {
-      const res = await act(() => studyRoomApi.bulkAddChecklist(subjectCode, lines));
-      toast(`Added ${res.imported || 0} syllabus topics.`, 'success');
+    onBulkAdd: async (code, lines) => {
+      const r = await act(() => studyRoomApi.bulkAddChecklist(code, lines));
+      toast(`Added ${r.imported || 0} topics`, 'success');
     },
-    onDeleteChecklist: (id) =>
-      act(() => studyRoomApi.deleteChecklist(id), 'Topic removed.'),
-    onSaveReminder: (payload) =>
-      act(() => studyRoomApi.upsertReminder(payload), payload.id ? 'Alarm updated.' : 'Alarm saved.'),
-    onToggleReminder: (id) =>
-      act(() => studyRoomApi.toggleReminder(id)),
-    onDeleteReminder: (id) =>
-      act(() => studyRoomApi.deleteReminder(id), 'Alarm deleted.'),
-    onLogSession: (payload) =>
-      act(() => studyRoomApi.logSession(payload), 'Focus session logged.'),
-    onSaveRevision: (payload) =>
-      act(() => studyRoomApi.upsertRevision(payload), 'Revision scheduled.'),
-    onAdvanceRevision: (id) =>
-      act(() => studyRoomApi.advanceRevision(id), 'Revision stage updated.'),
-    onDeleteRevision: (id) =>
-      act(() => studyRoomApi.deleteRevision(id), 'Revision removed.'),
+    onDeleteChecklist: (id) => act(() => studyRoomApi.deleteChecklist(id)),
+    onSaveRevision: (payload) => act(() => studyRoomApi.upsertRevision(payload)),
+    onAdvanceRevision: (id) => act(() => studyRoomApi.advanceRevision(id)),
+    onDeleteRevision: (id) => act(() => studyRoomApi.deleteRevision(id)),
+    onSaveReminder: (payload) => act(() => studyRoomApi.upsertReminder(payload)),
+    onToggleReminder: (id) => act(() => studyRoomApi.toggleReminder(id)),
+    onDeleteReminder: (id) => act(() => studyRoomApi.deleteReminder(id)),
+    onUpsertEvent: (payload) => act(() => studyRoomApi.upsertEvent(payload)),
+    onMoveEvent: (payload) => act(() => studyRoomApi.moveEvent(payload)),
+    onDeleteEvent: (id) => act(() => studyRoomApi.deleteEvent(id)),
   };
 
   return (
-    <div className="pl-react-enter sr-root">
-      <div className="sr-page-head">
-        <div>
-          <h2 className="page-header__title" style={{ margin: 0 }}>CA Final Study Room</h2>
-          <p className="sr-muted" style={{ margin: '2px 0 0' }}>
-            Targets, calendar tracker, Pomodoro focus timer, alarms, syllabus checklist, and spaced revision.
-          </p>
-        </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => refresh(false)}>
-          <IconRefresh style={{ width: 14, height: 14 }} />
-          Refresh
-        </button>
-      </div>
-
-      <MissionCountdown
+    <div className="sr-desk" data-sync={syncState}>
+      {/* LEFT ZONE (30%): Countdown & Milestone Timeline */}
+      <LeftZone
         examDate={snap.exam_date}
         targetAttempt={snap.target_attempt}
         icaiSchedule={snap.icai_schedule}
         mission={snap.mission}
-        streaks={snap.streaks}
-        stats={snap.stats}
-        onSaveCaFinalSchedule={handlers.onSaveCaFinalSchedule}
-        onSaveSpomDate={handlers.onSaveSpomDate}
-        onUpdateMission={handlers.onUpdateMission}
+        personalization={snap.personalization}
+        settings={snap.settings}
         onToggleMilestone={handlers.onToggleMilestone}
-        onResetMilestones={handlers.onResetMilestones}
+        onEditMilestone={openMilestoneEditor}
+        onOpenSettings={() => setActiveTool('settings')}
       />
 
-      <div className="sr-subtabs" role="tablist" aria-label="Study Room sections">
-        {SUBTABS.map((t) => {
-          const Icon = t.icon;
-          const active = subtab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={`sr-subtab-btn ${active ? 'is-active' : ''}`}
-              onClick={() => setSubtab(t.id)}
-            >
-              <Icon style={{ width: 15, height: 15 }} />
-              <span>{t.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* CENTRE ZONE (38%): Pomodoro Focus Environment & Quote */}
+      <CentreZone
+        personalization={snap.personalization}
+        settings={snap.settings}
+        dbChapters={snap.db_chapters}
+        checklist={snap.checklist}
+        onLogSession={handlers.onLogSession}
+        onSaveSettings={handlers.onSaveSettings}
+      />
 
-      {subtab === 'overview' && (
-        <div className="sr-overview-grid">
-          <div className="sr-stack">
-            <TargetsPanel
-              targets={snap.targets}
-              defaultDate={selectedCalDate}
-              onSaveTarget={handlers.onSaveTarget}
-              onToggleTarget={handlers.onToggleTarget}
-              onDeleteTarget={handlers.onDeleteTarget}
-            />
-            <CalendarTracker
-              calendar={snap.calendar}
-              targets={snap.targets}
-              onToggleTarget={handlers.onToggleTarget}
-              onSelectDate={setSelectedCalDate}
-            />
-          </div>
-          <div className="sr-stack">
-            <PomodoroTimer
-              targets={snap.targets}
-              sessions={snap.sessions}
-              onLogSession={handlers.onLogSession}
-            />
-            <RevisionPlanner
-              revisions={snap.revisions}
-              onSaveRevision={handlers.onSaveRevision}
-              onAdvanceRevision={handlers.onAdvanceRevision}
-              onDeleteRevision={handlers.onDeleteRevision}
-            />
-          </div>
+      {/* RIGHT ZONE (32%): Live Clock & Advanced Calendar */}
+      <AdvancedCalendar
+        events={snap.events}
+        targets={snap.targets}
+        revisions={snap.revisions}
+        sessions={snap.sessions}
+        milestones={snap.mission?.milestones || []}
+        icaiSchedule={snap.icai_schedule}
+        personalization={snap.personalization}
+        settings={snap.settings}
+        dbChapters={snap.db_chapters}
+        onSaveSettings={handlers.onSaveSettings}
+        onUpsertEvent={handlers.onUpsertEvent}
+        onMoveEvent={handlers.onMoveEvent}
+        onDeleteEvent={handlers.onDeleteEvent}
+        onToggleTarget={handlers.onToggleTarget}
+      />
+
+      {/* EXTREME-RIGHT VERTICAL NAVIGATION RAIL */}
+      <nav className="sr-rail" aria-label="Study Room tools">
+        <div className="sr-rail-group">
+          {RAIL_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTool === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`sr-rail-btn${active ? ' is-active' : ''}`}
+                data-tip={item.label}
+                aria-label={item.label}
+                aria-pressed={active}
+                onClick={() => setActiveTool(active && item.id !== 'overview' ? 'overview' : item.id)}
+              >
+                <Icon style={{ width: 18, height: 18 }} />
+              </button>
+            );
+          })}
         </div>
-      )}
 
-      {subtab === 'targets' && (
-        <div className="sr-two-col">
-          <TargetsPanel
-            targets={snap.targets}
-            defaultDate={selectedCalDate}
-            onSaveTarget={handlers.onSaveTarget}
-            onToggleTarget={handlers.onToggleTarget}
-            onDeleteTarget={handlers.onDeleteTarget}
-          />
-          <CalendarTracker
-            calendar={snap.calendar}
-            targets={snap.targets}
-            onToggleTarget={handlers.onToggleTarget}
-            onSelectDate={setSelectedCalDate}
-          />
+        <span className="sr-rail-div" aria-hidden="true" />
+
+        <div className="sr-rail-group">
+          <button
+            type="button"
+            className="sr-rail-btn"
+            data-tip="Practice"
+            aria-label="Practice"
+            onClick={() => window.app?.showTab?.('practice')}
+          >
+            <IconBook style={{ width: 17, height: 17 }} />
+          </button>
+          <button
+            type="button"
+            className="sr-rail-btn"
+            data-tip="Mocks"
+            aria-label="Mocks"
+            onClick={() => window.app?.showTab?.('mocks')}
+          >
+            <IconFileCheck style={{ width: 17, height: 17 }} />
+          </button>
+          <button
+            type="button"
+            className="sr-rail-btn"
+            data-tip="Mistakes"
+            aria-label="Mistakes"
+            onClick={() => window.app?.showTab?.('mistakes')}
+          >
+            <IconCheckSquare style={{ width: 17, height: 17 }} />
+          </button>
         </div>
-      )}
 
-      {subtab === 'syllabus' && (
-        <SubjectsChecklist
-          subjects={snap.subjects}
-          checklist={snap.checklist}
-          onUpsertChecklist={handlers.onUpsertChecklist}
-          onImportChapters={handlers.onImportChapters}
-          onBulkAdd={handlers.onBulkAdd}
-          onDeleteChecklist={handlers.onDeleteChecklist}
+        <div
+          className={`sr-sync-dot is-${syncState}`}
+          title={
+            syncState === 'synced' ? 'Synced to server'
+              : syncState === 'syncing' ? 'Syncing...'
+                : syncState === 'error' ? 'Sync error'
+                  : 'Server sync'
+          }
+          aria-label={`Sync status: ${syncState}`}
         />
-      )}
+      </nav>
 
-      {subtab === 'focus' && (
-        <div className="sr-two-col">
-          <PomodoroTimer
-            targets={snap.targets}
-            sessions={snap.sessions}
-            onLogSession={handlers.onLogSession}
-          />
-          <RemindersPanel
-            reminders={snap.reminders}
-            onSaveReminder={handlers.onSaveReminder}
-            onToggleReminder={handlers.onToggleReminder}
-            onDeleteReminder={handlers.onDeleteReminder}
-          />
+      {/* CONTEXTUAL RIGHT-SIDE TOOL DRAWER */}
+      {activeTool !== 'overview' && (
+        <div className="sr-drawer-backdrop" onClick={() => setActiveTool('overview')}>
+          <section
+            className="sr-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label={DRAWER_TITLES[activeTool] || 'Tool'}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="sr-drawer-head">
+              <h2 className="sr-drawer-title">{DRAWER_TITLES[activeTool]}</h2>
+              <button
+                type="button"
+                className="sr-micro-btn sr-micro-btn--icon"
+                aria-label="Close panel"
+                onClick={() => setActiveTool('overview')}
+              >
+                <IconClose style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+            <div className="sr-drawer-body">
+              {activeTool === 'calendar' && (
+                <AdvancedCalendar
+                  expanded
+                  events={snap.events}
+                  targets={snap.targets}
+                  revisions={snap.revisions}
+                  sessions={snap.sessions}
+                  milestones={snap.mission?.milestones || []}
+                  icaiSchedule={snap.icai_schedule}
+                  personalization={snap.personalization}
+                  settings={snap.settings}
+                  dbChapters={snap.db_chapters}
+                  onSaveSettings={handlers.onSaveSettings}
+                  onUpsertEvent={handlers.onUpsertEvent}
+                  onMoveEvent={handlers.onMoveEvent}
+                  onDeleteEvent={handlers.onDeleteEvent}
+                  onToggleTarget={handlers.onToggleTarget}
+                />
+              )}
+              {activeTool === 'targets' && (
+                <TargetsPanel
+                  targets={snap.targets}
+                  personalization={snap.personalization}
+                  defaultDate={snap.today}
+                  onSaveTarget={handlers.onSaveTarget}
+                  onToggleTarget={handlers.onToggleTarget}
+                  onDeleteTarget={handlers.onDeleteTarget}
+                />
+              )}
+              {activeTool === 'syllabus' && (
+                <SubjectsChecklist
+                  subjects={snap.subjects}
+                  personalization={snap.personalization}
+                  checklist={snap.checklist}
+                  onUpsertChecklist={handlers.onUpsertChecklist}
+                  onImportChapters={handlers.onImportChapters}
+                  onBulkAdd={handlers.onBulkAdd}
+                  onDeleteChecklist={handlers.onDeleteChecklist}
+                />
+              )}
+              {activeTool === 'revisions' && (
+                <RevisionPlanner
+                  revisions={snap.revisions}
+                  personalization={snap.personalization}
+                  dbChapters={snap.db_chapters}
+                  onSaveRevision={handlers.onSaveRevision}
+                  onAdvanceRevision={handlers.onAdvanceRevision}
+                  onDeleteRevision={handlers.onDeleteRevision}
+                />
+              )}
+              {activeTool === 'analytics' && (
+                <AnalyticsPanel
+                  subjects={snap.subjects}
+                  sessions={snap.sessions}
+                  streaks={snap.streaks}
+                  stats={snap.stats}
+                  mission={snap.mission}
+                />
+              )}
+              {activeTool === 'settings' && (
+                <SettingsDrawer
+                  icaiSchedule={snap.icai_schedule}
+                  mission={snap.mission}
+                  settings={snap.settings}
+                  reminders={snap.reminders}
+                  onSaveSettings={handlers.onSaveSettings}
+                  onResetMilestones={handlers.onResetMilestones}
+                  onSaveReminder={handlers.onSaveReminder}
+                  onToggleReminder={handlers.onToggleReminder}
+                  onDeleteReminder={handlers.onDeleteReminder}
+                />
+              )}
+            </div>
+          </section>
         </div>
       )}
 
-      {subtab === 'revisions' && (
-        <RevisionPlanner
-          revisions={snap.revisions}
-          onSaveRevision={handlers.onSaveRevision}
-          onAdvanceRevision={handlers.onAdvanceRevision}
-          onDeleteRevision={handlers.onDeleteRevision}
-        />
+      {/* Milestone Editor Modal */}
+      {editingMs && (
+        <div className="sr-modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit milestone" onClick={() => setEditingMs(null)}>
+          <div className="sr-modal card" onClick={(e) => e.stopPropagation()}>
+            <div className="sr-modal-head">
+              <h4 className="sr-modal-title">{editingMs.title}</h4>
+              <button type="button" className="sr-micro-btn sr-micro-btn--icon" aria-label="Close" onClick={() => setEditingMs(null)}>
+                <IconClose style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+            <form className="sr-modal-form" onSubmit={saveMilestone}>
+              <label className="sr-field">
+                <span>Title</span>
+                <input
+                  type="text"
+                  className="input"
+                  required
+                  minLength={2}
+                  maxLength={80}
+                  value={msTitle}
+                  onChange={(e) => setMsTitle(e.target.value)}
+                />
+              </label>
+              <label className="sr-field">
+                <span>Target Date ({msDate ? fmtDateOrdinal(msDate) : 'Unset'})</span>
+                <input
+                  type="date"
+                  className="input"
+                  value={msDate}
+                  onChange={(e) => setMsDate(e.target.value)}
+                />
+              </label>
+              <label className="sr-field">
+                <span>Notes</span>
+                <textarea
+                  className="input"
+                  rows={2}
+                  maxLength={300}
+                  value={msNotes}
+                  onChange={(e) => setMsNotes(e.target.value)}
+                />
+              </label>
+              <label className="sr-check-row">
+                <input type="checkbox" checked={msDone} onChange={(e) => setMsDone(e.target.checked)} />
+                <span>Completed</span>
+              </label>
+              <div className="sr-modal-foot">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingMs(null)}>Cancel</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={msSaving}>{msSaving ? 'Saving...' : 'Save'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

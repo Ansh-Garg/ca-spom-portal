@@ -1,19 +1,30 @@
+export const ALL_SUBJECT_OPTIONS = [
+  { code: 'FR', label: 'P1 · FR', name: 'Financial Reporting', group: 'group_1' },
+  { code: 'AFM', label: 'P2 · AFM', name: 'Advanced Financial Management', group: 'group_1' },
+  { code: 'AUDIT', label: 'P3 · Audit', name: 'Advanced Auditing, Assurance & Professional Ethics', group: 'group_1' },
+  { code: 'DT', label: 'P4 · DT', name: 'Direct Tax Laws & International Taxation', group: 'group_2' },
+  { code: 'IDT', label: 'P5 · IDT', name: 'Indirect Tax Laws', group: 'group_2' },
+  { code: 'IBS', label: 'P6 · IBS', name: 'Integrated Business Solutions', group: 'group_2' },
+  { code: 'LAW_SPOM', label: 'SPOM A · Law', name: 'Corporate and Economic Laws', isSpom: true },
+  { code: 'SCPM_SPOM', label: 'SPOM B · SCPM', name: 'Strategic Cost and Performance Management', isSpom: true },
+];
+
 export const SUBJECT_OPTIONS = [
-  { code: 'FR', label: 'P1 · FR' },
-  { code: 'AFM', label: 'P2 · AFM' },
-  { code: 'AUDIT', label: 'P3 · Audit' },
-  { code: 'DT', label: 'P4 · DT' },
-  { code: 'IDT', label: 'P5 · IDT' },
-  { code: 'IBS', label: 'P6 · IBS' },
-  { code: 'LAW_SPOM', label: 'SPOM A · Law' },
-  { code: 'SCPM_SPOM', label: 'SPOM B · SCPM' },
-  { code: 'GENERAL', label: 'General' },
+  ...ALL_SUBJECT_OPTIONS,
+  { code: 'GENERAL', label: 'General', name: 'General' },
 ];
 
 export const SUBJECT_LABEL_MAP = SUBJECT_OPTIONS.reduce((acc, s) => {
   acc[s.code] = s.label;
   return acc;
 }, {});
+
+export function getActiveSubjectOptions(personalization) {
+  const activeCodes = Array.isArray(personalization?.active_codes) ? personalization.active_codes : null;
+  if (!activeCodes || activeCodes.length === 0) return ALL_SUBJECT_OPTIONS.slice(0, 6);
+  const set = new Set(activeCodes);
+  return ALL_SUBJECT_OPTIONS.filter((s) => set.has(s.code));
+}
 
 export const CHECKLIST_STATUS_META = {
   not_started: { label: 'Not started', badge: 'badge-neutral', next: 'in_progress' },
@@ -23,11 +34,86 @@ export const CHECKLIST_STATUS_META = {
 };
 
 export const REVISION_STAGE_LABELS = {
-  1: 'R1 · First Revision',
-  2: 'R2 · 3-Day Recall',
-  3: 'R3 · 7-Day Recall',
-  4: 'R4 · Final Review',
+  1: 'R1',
+  2: 'R2',
+  3: 'R3',
+  4: 'R4',
 };
+
+const MONTHS_FULL = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const MONTHS_SHORT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
+const WEEKDAYS_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function ordinalSuffix(n) {
+  const num = Number(n);
+  const mod100 = num % 100;
+  if (mod100 >= 11 && mod100 <= 13) return 'th';
+  const mod10 = num % 10;
+  if (mod10 === 1) return 'st';
+  if (mod10 === 2) return 'nd';
+  if (mod10 === 3) return 'rd';
+  return 'th';
+}
+
+/** Format YYYY-MM-DD -> "3rd May, 2027" (canonical Study Room format). */
+export function fmtDateOrdinal(iso, includeYear = true) {
+  if (!iso) return '—';
+  const parts = String(iso).slice(0, 10).split('-');
+  if (parts.length !== 3) return String(iso);
+  const y = parts[0];
+  const mIdx = Number(parts[1]) - 1;
+  const d = Number(parts[2]);
+  if (!MONTHS_FULL[mIdx] || Number.isNaN(d)) return String(iso);
+  const core = `${d}${ordinalSuffix(d)} ${MONTHS_FULL[mIdx]}`;
+  return includeYear ? `${core}, ${y}` : core;
+}
+
+/** Compact ordinal format for tight columns -> "3rd May, 2027" / "15th Jan, 2027". */
+export function fmtDateOrdinalShort(iso, includeYear = true) {
+  if (!iso) return '—';
+  const parts = String(iso).slice(0, 10).split('-');
+  if (parts.length !== 3) return String(iso);
+  const y = parts[0];
+  const mIdx = Number(parts[1]) - 1;
+  const d = Number(parts[2]);
+  if (!MONTHS_SHORT[mIdx] || Number.isNaN(d)) return String(iso);
+  const core = `${d}${ordinalSuffix(d)} ${MONTHS_SHORT[mIdx]}`;
+  return includeYear ? `${core}, ${y}` : core;
+}
+
+export function fmtDateWithDayOrdinal(dt) {
+  const d = dt instanceof Date ? dt : new Date(dt);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${WEEKDAYS_FULL[d.getDay()]}, ${d.getDate()}${ordinalSuffix(d.getDate())} ${MONTHS_FULL[d.getMonth()]}, ${d.getFullYear()}`;
+}
+
+export function fmtClock(dt, format = '12h') {
+  const d = dt instanceof Date ? dt : new Date(dt);
+  const hh = d.getHours();
+  const mm = pad2(d.getMinutes());
+  const ss = pad2(d.getSeconds());
+  if (format === '24h') return `${pad2(hh)}:${mm}:${ss}`;
+  const ampm = hh >= 12 ? 'PM' : 'AM';
+  const h12 = hh % 12 || 12;
+  return `${h12}:${mm}:${ss} ${ampm}`;
+}
+
+export function fmtTimePref(hhmm, format = '12h') {
+  if (!hhmm || !/^\d{2}:\d{2}$/.test(hhmm)) return hhmm || '';
+  if (format === '24h') return hhmm;
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  return `${h % 12 || 12}:${mStr} ${ampm}`;
+}
 
 export function todayISO() {
   const now = new Date();
@@ -46,10 +132,7 @@ export function fmtNumIN(n) {
 }
 
 export function fmtDateIN(iso) {
-  if (!iso) return '—';
-  const parts = String(iso).slice(0, 10).split('-');
-  if (parts.length !== 3) return iso;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  return fmtDateOrdinal(iso);
 }
 
 export function fmtMinutes(mins) {

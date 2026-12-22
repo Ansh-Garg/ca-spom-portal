@@ -191,7 +191,7 @@
         if (s.preferences) {
           this.prefs = s.preferences;
           this.applyPreferences(s.preferences);
-          if (!s.preferences.onboarding_done && !this._onboardingShown) {
+          if (!s.preferences.onboarding_done && !this._onboardingShown && !document.body.classList.contains('sr-workspace-active')) {
             this._onboardingShown = true;
             this.openOnboardingWizard();
           }

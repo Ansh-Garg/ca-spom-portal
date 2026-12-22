@@ -696,6 +696,13 @@ def run_migrations():
             study_room_repo.ensure_schema(cursor, pk_auto=pk_auto)
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (8, '008_study_room')")
             conn.commit()
+
+        if 9 not in applied:
+            from app import study_room_repo
+            pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+            study_room_repo.ensure_schema(cursor, pk_auto=pk_auto)
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (9, '009_study_events')")
+            conn.commit()
     except Exception:
         conn.rollback()
         raise
@@ -3623,7 +3630,7 @@ def delete_user_account(user_id):
             "flashcard_progress", "question_reports", "practice_sessions", "mock_sessions",
             "attempt_events", "question_state", "daily_stats", "notifications", "practice_events",
             "user_notes", "identities",
-            "study_targets", "study_checklist", "study_reminders", "study_sessions", "study_revisions",
+            "study_targets", "study_checklist", "study_reminders", "study_sessions", "study_revisions", "study_events",
         ]:
             cursor.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (user_id,))
         cursor.execute("DELETE FROM mcqs WHERE created_by_user_id = ?", (user_id,))

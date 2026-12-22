@@ -413,6 +413,70 @@ class TestDomainUnit(unittest.TestCase):
         self.assertIsNone(reset_err)
         self.assertNotIn("milestones", reset_mp)
 
+        # Exact Days Left / Originally Allotted Days formula check
+        from datetime import date
+        self.assertEqual(m1["allotted_days"], (date.fromisoformat("2026-12-10") - date.fromisoformat("2026-10-01")).days)
+        self.assertEqual(m1["days_left"], -12)
+        self.assertEqual(m1["overdue_days"], 12)
+        self.assertEqual(m2["allotted_days"], (date.fromisoformat("2027-03-20") - date.fromisoformat("2026-12-10")).days)
+        # Moving today forward MUST NOT alter originally allotted days
+        payload_later = build_mission_payload(
+            {"prefs": {"mission_plan": past_mp}},
+            exam_date="2027-05-03",
+            attempt_label="May 2027",
+            today_iso="2027-01-05",
+        )
+        self.assertEqual(payload_later["milestones"][1]["allotted_days"], m2["allotted_days"])
+
+    def test_personalization_and_calendar_events(self):
+        from app.domain.personalization import get_personalized_subjects, merge_sr_settings, normalize_sr_settings
+        from app.domain.study_room import validate_calendar_event
+
+        # Group I only + SPOM A cleared -> only FR, AFM, AUDIT, SCPM_SPOM active
+        p_g1 = get_personalized_subjects("group_1", {"LAW_SPOM": "cleared", "SCPM_SPOM": "pending"})
+        self.assertEqual(p_g1["active_codes"], ["FR", "AFM", "AUDIT", "SCPM_SPOM"])
+        self.assertEqual([x["code"] for x in p_g1["completed_spom"]], ["LAW_SPOM"])
+        self.assertFalse(p_g1["all_spom_completed"])
+
+        # Group II only + both SPOM cleared -> only DT, IDT, IBS active
+        p_g2 = get_personalized_subjects("group_2", {"LAW_SPOM": "cleared", "SCPM_SPOM": "exempt"})
+        self.assertEqual(p_g2["active_codes"], ["DT", "IDT", "IBS"])
+        self.assertTrue(p_g2["all_spom_completed"])
+
+        # Settings merge + validation
+        base = normalize_sr_settings({})
+        nxt, err = merge_sr_settings(base, {
+            "profile_configured": True,
+            "start_beep_enabled": False,
+            "clock_format": "24h",
+            "calendar_view": "week",
+            "pomo_durations": {"focus": 50},
+            "quote_index": 3,
+        })
+        self.assertIsNone(err)
+        self.assertTrue(nxt["profile_configured"])
+        self.assertFalse(nxt["start_beep_enabled"])
+        self.assertEqual(nxt["clock_format"], "24h")
+        self.assertEqual(nxt["calendar_view"], "week")
+        self.assertEqual(nxt["pomo_durations"]["focus"], 50)
+        _, bad_err = merge_sr_settings(base, {"clock_format": "16h"})
+        self.assertIsNotNone(bad_err)
+
+        # Calendar event validation
+        ev, ev_err = validate_calendar_event({
+            "title": "Ind AS 115 Deep Dive",
+            "category": "revision",
+            "subject_code": "FR",
+            "event_date": "2027-01-15",
+            "start_time": "09:30",
+            "end_time": "11:00",
+            "duration_minutes": 90,
+        })
+        self.assertIsNone(ev_err)
+        self.assertEqual(ev["category"], "revision")
+        _, bad_ev_err = validate_calendar_event({"title": "X"})
+        self.assertIsNotNone(bad_ev_err)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

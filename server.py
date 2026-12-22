@@ -2522,6 +2522,35 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     _invalidate_user_cache(user_id)
                     self.send_json({"success": True, "data": item})
                 return
+            elif sub == "events":
+                item, err, code = study_room_repo.upsert_calendar_event(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=code)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
+            elif sub == "events/move":
+                item, err, code = study_room_repo.move_calendar_event(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=code)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": item})
+                return
+            elif sub == "events/delete":
+                ok = study_room_repo.delete_calendar_event(database, user_id, int(data.get("id", 0)))
+                _invalidate_user_cache(user_id)
+                self.send_json({"success": ok})
+                return
+            elif sub == "settings":
+                updated, err = study_room_repo.save_study_room_settings(database, user_id, data)
+                if err:
+                    self.send_json({"success": False, "error": err}, status_code=400)
+                else:
+                    _invalidate_user_cache(user_id)
+                    self.send_json({"success": True, "data": updated})
+                return
             elif sub == "exam-date":
                 from app.domain.icai_schedule import (
                     SPOM_CODES,
@@ -2737,6 +2766,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     "checklist": study_room_repo.delete_checklist_item,
                     "reminders": study_room_repo.delete_reminder,
                     "revisions": study_room_repo.delete_revision_item,
+                    "events": study_room_repo.delete_calendar_event,
                 }
                 fn = deleters.get(res_name)
                 if fn:

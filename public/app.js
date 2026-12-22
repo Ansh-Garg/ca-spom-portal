@@ -222,7 +222,7 @@ window.plSubjectCtx = (() => {
 const app = {
   // Global State
   currentSet: 'A', // Legacy alias synced from plSubjectCtx
-  activeTab: 'home',
+  activeTab: 'study-room',
   currentMockMode: 'full_mock_50', // 'full_mock_50', 'full_mock_70', 'quick_blitz'
   currentHandbookCategory: 'summary', // 'summary', 'limits', 'confused', 'traps', 'intelligence'
   currentHandbookChapter: null,
@@ -688,8 +688,8 @@ const app = {
   },
 
   async _ensureAppBundlesLoaded() {
-    await this._loadScriptOnce('dist/src/react-app.js?v=20261222h', 'pl-react-bundle');
-    await this._loadScriptOnce('dist/features.js?v=20261222h', 'pl-features-bundle');
+    await this._loadScriptOnce('dist/src/react-app.js?v=20261222i', 'pl-react-bundle');
+    await this._loadScriptOnce('dist/features.js?v=20261222i', 'pl-features-bundle');
   },
 
   openAuthScreen(mode = 'login', preferred = null) {
@@ -1106,6 +1106,8 @@ const app = {
       console.warn("switchSet error:", e);
     }
     this.flushSaveQueue();
+    // Default authenticated landing page: directly open the Study Room desk
+    this.showTab('study-room');
     if (window.plFeatures) {
       await window.plFeatures.initAfterAuth();
     }
@@ -1890,6 +1892,7 @@ const app = {
     }
 
     this.activeTab = tabName;
+    document.body.classList.toggle('sr-workspace-active', tabName === 'study-room');
     if (tabName !== 'mock' && tabName !== 'practice') {
       if (this.mockExam) this.mockExam.active = false;
       if (this.practiceState) this.practiceState.active = false;

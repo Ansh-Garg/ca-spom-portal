@@ -9,14 +9,26 @@ from datetime import date, datetime, timezone
 from typing import Any
 
 import config
-from app.domain.icai_schedule import build_schedule_payload
+from app.domain.icai_schedule import (
+    SPOM_CODES,
+    build_schedule_payload,
+    normalize_ca_final_group,
+    validate_ca_final_attempt,
+    validate_spom_date,
+)
 from app.domain.mission_plan import apply_mission_action, build_mission_payload
+from app.domain.personalization import (
+    get_personalized_subjects,
+    merge_sr_settings,
+    normalize_sr_settings,
+)
 from app.domain.study_room import (
     compute_calendar_status,
     compute_countdown_parts,
     compute_next_revision_stage,
     compute_study_streak,
     compute_subject_summary,
+    validate_calendar_event,
     validate_checklist_item,
     validate_pomodoro_session,
     validate_reminder,
@@ -31,6 +43,7 @@ STUDY_ROOM_TABLES = (
     "study_reminders",
     "study_sessions",
     "study_revisions",
+    "study_events",
 )
 
 
@@ -119,6 +132,26 @@ def ensure_schema(cursor: Any, pk_auto: str | None = None) -> None:
     """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_study_revisions_user_due ON study_revisions(user_id, due_date)")
 
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS study_events (
+        id {pk},
+        user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL DEFAULT 'study',
+        subject_code TEXT NOT NULL DEFAULT 'GENERAL',
+        chapter_code TEXT NOT NULL DEFAULT '',
+        event_date TEXT NOT NULL,
+        start_time TEXT,
+        end_time TEXT,
+        duration_minutes INTEGER NOT NULL DEFAULT 60,
+        notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'scheduled',
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_study_events_user_date ON study_events(user_id, event_date)")
+
 
 def _iso_row(row: Any) -> dict[str, Any]:
     d = dict(row)
@@ -201,6 +234,16 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
         )
         revisions = [_iso_row(r) for r in cur.fetchall()]
 
+        events = []
+        try:
+            cur.execute(
+                "SELECT * FROM study_events WHERE user_id = ? ORDER BY event_date ASC, COALESCE(start_time, '23:59') ASC, id ASC",
+                (user_id,),
+            )
+            events = [_iso_row(r) for r in cur.fetchall()]
+        except Exception:
+            events = []
+
         mcq_map = _get_mcq_progress_by_code(cur, user_id)
         portal_active_dates = _get_daily_stats_active_dates(cur, user_id)
 
@@ -251,6 +294,17 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
         start_time_ist=ca_final_info.get("start_time_ist") or "14:00",
     )
     subject_progress = compute_subject_summary(subjects, targets, checklist, sessions, mcq_progress_by_code=mcq_map)
+    prefs_obj = prefs.get("prefs") if isinstance(prefs.get("prefs"), dict) else {}
+    sr_settings = normalize_sr_settings(prefs_obj)
+    personalization = get_personalized_subjects(
+        ca_final_group=ca_final_info.get("group") or "both",
+        spom_status=sr_settings.get("spom_status"),
+    )
+    active_code_set = set(personalization["active_codes"])
+    for sp in subject_progress:
+        sp["is_active"] = sp["code"] in active_code_set
+        if sp["code"] in sr_settings["spom_status"]:
+            sp["spom_status"] = sr_settings["spom_status"][sp["code"]]
 
     today_focus_mins = sum(
         int(s.get("duration_minutes") or 0)
@@ -271,6 +325,8 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
         "target_attempt": ca_final_info.get("attempt") or prefs.get("target_attempt") or "",
         "icai_schedule": icai_schedule,
         "mission": mission,
+        "settings": sr_settings,
+        "personalization": personalization,
         "countdown": countdown,
         "streaks": streaks,
         "stats": {
@@ -282,10 +338,12 @@ def get_study_room_snapshot(database_mod: Any, user_id: str) -> dict[str, Any]:
             "total_targets": len(targets),
             "completed_targets": sum(1 for t in targets if t.get("status") == "completed"),
             "active_reminders": sum(1 for rem in reminders if rem.get("is_enabled")),
+            "mocks_completed": mocks_completed,
         },
         "subjects": subject_progress,
         "db_chapters": db_chapters,
         "targets": targets,
+        "events": events,
         "calendar": calendar,
         "checklist": checklist,
         "reminders": reminders,
@@ -698,3 +756,157 @@ def delete_revision_item(database_mod: Any, user_id: str, item_id: int) -> bool:
         ok = cur.rowcount > 0
         conn.commit()
         return ok
+
+
+def upsert_calendar_event(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None, int]:
+    """Create or update a calendar event with optional optimistic concurrency check."""
+    clean, err = validate_calendar_event(payload)
+    if err or not clean:
+        return None, (err or "Invalid calendar event."), 400
+    item_id = payload.get("id")
+    expected_updated_at = str(payload.get("expected_updated_at") or "").strip()
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        if item_id:
+            if expected_updated_at:
+                cur.execute("SELECT updated_at FROM study_events WHERE id = ? AND user_id = ?", (int(item_id), user_id))
+                existing = cur.fetchone()
+                if not existing:
+                    return None, "Event not found.", 404
+                cur_ts = _iso_row(existing).get("updated_at") or ""
+                if str(cur_ts)[:19] != expected_updated_at[:19]:
+                    return None, "This event was updated on another device. Refresh and retry.", 409
+            cur.execute("""
+                UPDATE study_events
+                SET title = ?, category = ?, subject_code = ?, chapter_code = ?,
+                    event_date = ?, start_time = ?, end_time = ?, duration_minutes = ?,
+                    notes = ?, status = ?, updated_at = ?
+                WHERE id = ? AND user_id = ?
+            """, (
+                clean["title"], clean["category"], clean["subject_code"], clean["chapter_code"],
+                clean["event_date"], clean["start_time"], clean["end_time"], clean["duration_minutes"],
+                clean["notes"], clean["status"], now_iso, int(item_id), user_id,
+            ))
+            if cur.rowcount == 0:
+                return None, "Event not found.", 404
+            eid = int(item_id)
+        else:
+            if config.IS_POSTGRES:
+                cur.execute("""
+                    INSERT INTO study_events (user_id, title, category, subject_code, chapter_code, event_date, start_time, end_time, duration_minutes, notes, status, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
+                """, (
+                    user_id, clean["title"], clean["category"], clean["subject_code"], clean["chapter_code"],
+                    clean["event_date"], clean["start_time"], clean["end_time"], clean["duration_minutes"],
+                    clean["notes"], clean["status"], now_iso,
+                ))
+                eid = int(dict(cur.fetchone())["id"])
+            else:
+                cur.execute("""
+                    INSERT INTO study_events (user_id, title, category, subject_code, chapter_code, event_date, start_time, end_time, duration_minutes, notes, status, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    user_id, clean["title"], clean["category"], clean["subject_code"], clean["chapter_code"],
+                    clean["event_date"], clean["start_time"], clean["end_time"], clean["duration_minutes"],
+                    clean["notes"], clean["status"], now_iso,
+                ))
+                eid = int(cur.lastrowid)
+        conn.commit()
+        cur.execute("SELECT * FROM study_events WHERE id = ? AND user_id = ?", (eid, user_id))
+        row = cur.fetchone()
+        return (_iso_row(row) if row else None), None, 200
+
+
+def move_calendar_event(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None, int]:
+    """Reschedule an event's date/time (drag-and-drop)."""
+    item_id = payload.get("id")
+    if not item_id or not str(item_id).isdigit():
+        return None, "Event id is required.", 400
+    raw_date = str(payload.get("event_date") or "").strip()[:10]
+    try:
+        date.fromisoformat(raw_date)
+    except ValueError:
+        return None, "event_date must be YYYY-MM-DD.", 400
+    start_time = payload.get("start_time")
+    end_time = payload.get("end_time")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        if "start_time" in payload or "end_time" in payload:
+            cur.execute("""
+                UPDATE study_events
+                SET event_date = ?, start_time = ?, end_time = ?, updated_at = ?
+                WHERE id = ? AND user_id = ?
+            """, (raw_date, start_time or None, end_time or None, now_iso, int(item_id), user_id))
+        else:
+            cur.execute("""
+                UPDATE study_events
+                SET event_date = ?, updated_at = ?
+                WHERE id = ? AND user_id = ?
+            """, (raw_date, now_iso, int(item_id), user_id))
+        if cur.rowcount == 0:
+            return None, "Event not found.", 404
+        conn.commit()
+        cur.execute("SELECT * FROM study_events WHERE id = ? AND user_id = ?", (int(item_id), user_id))
+        row = cur.fetchone()
+        return (_iso_row(row) if row else None), None, 200
+
+
+def delete_calendar_event(database_mod: Any, user_id: str, item_id: int) -> bool:
+    with database_mod.db_conn() as conn:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM study_events WHERE id = ? AND user_id = ?", (int(item_id), user_id))
+        ok = cur.rowcount > 0
+        conn.commit()
+        return ok
+
+
+def save_study_room_settings(database_mod: Any, user_id: str, payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """Persist personalized Study Room settings + optional CA Final group/attempt + SPOM dates atomically."""
+    prefs = database_mod.get_user_preferences(user_id)
+    prefs_obj = prefs.get("prefs") if isinstance(prefs.get("prefs"), dict) else {}
+    cur_sr = normalize_sr_settings(prefs_obj)
+    next_sr, err = merge_sr_settings(cur_sr, payload)
+    if err:
+        return None, err
+
+    save_patch: dict[str, Any] = {"prefs": {"study_room_settings": next_sr}}
+    if "ca_final_attempt" in payload:
+        att_ok, att_err = validate_ca_final_attempt(payload.get("ca_final_attempt"))
+        if att_err:
+            return None, att_err
+        save_patch["ca_final_attempt"] = att_ok
+        save_patch["sync_attempt_date"] = True
+    if "ca_final_group" in payload:
+        save_patch["ca_final_group"] = normalize_ca_final_group(payload.get("ca_final_group"))
+        save_patch["sync_attempt_date"] = True
+    if isinstance(payload.get("spom_dates"), dict):
+        spom_clean: dict[str, str] = {}
+        for code in SPOM_CODES:
+            if code in payload["spom_dates"]:
+                d_ok, d_err = validate_spom_date(payload["spom_dates"].get(code))
+                if d_err:
+                    return None, d_err
+                spom_clean[code] = d_ok or ""
+        save_patch["spom_dates"] = spom_clean
+
+    if "prep_start_date" in payload:
+        cur_mp = prefs_obj.get("mission_plan") if isinstance(prefs_obj.get("mission_plan"), dict) else {}
+        icai_sched = build_schedule_payload(prefs)
+        ca_final_info = icai_sched.get("ca_final") or {}
+        eff_date = ca_final_info.get("exam_date") or prefs.get("exam_date") or None
+        next_mp, mp_err = apply_mission_action(
+            cur_mp,
+            {"action": "prep_start", "prep_start_date": payload.get("prep_start_date")},
+            exam_date=eff_date,
+            today_iso=date.today().isoformat(),
+        )
+        if mp_err:
+            return None, mp_err
+        save_patch["prefs"]["mission_plan"] = next_mp
+
+    updated = database_mod.save_user_preferences(user_id, save_patch)
+    return updated, None

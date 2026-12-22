@@ -58,6 +58,18 @@ export const studyRoomApi = {
   resetMilestones() {
     return req('/api/v1/study-room/mission', { method: 'POST', body: { action: 'reset_defaults' } });
   },
+  upsertEvent(payload) {
+    return req('/api/v1/study-room/events', { method: 'POST', body: payload });
+  },
+  moveEvent(payload) {
+    return req('/api/v1/study-room/events/move', { method: 'POST', body: payload });
+  },
+  deleteEvent(id) {
+    return req('/api/v1/study-room/events/delete', { method: 'POST', body: { id } });
+  },
+  saveSettings(payload) {
+    return req('/api/v1/study-room/settings', { method: 'POST', body: payload });
+  },
   upsertTarget(payload) {
     return req('/api/v1/study-room/targets', { method: 'POST', body: payload });
   },

@@ -1,25 +1,41 @@
-import React, { useState, useMemo } from 'react';
-import { SUBJECT_OPTIONS, SUBJECT_LABEL_MAP, fmtDateIN, fmtMinutes, todayISO } from '../utils.js';
+import React, { useState, useMemo, useEffect } from 'react';
+import { SUBJECT_LABEL_MAP, fmtDateOrdinal, fmtMinutes, getActiveSubjectOptions, todayISO } from '../utils.js';
 import { IconPlus, IconCheck, IconEdit, IconTrash } from '../icons.jsx';
 
-const EMPTY_FORM = (defaultDate) => ({
-  id: null,
-  title: '',
-  period: 'daily',
-  subject_code: 'FR',
-  target_date: defaultDate || todayISO(),
-  target_minutes: 60,
-  notes: '',
-});
+export default function TargetsPanel({
+  targets = [],
+  personalization,
+  defaultDate,
+  onSaveTarget,
+  onToggleTarget,
+  onDeleteTarget,
+}) {
+  const activeSubjects = useMemo(() => getActiveSubjectOptions(personalization), [personalization]);
+  const defaultCode = activeSubjects[0]?.code || 'FR';
 
-export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, onToggleTarget, onDeleteTarget }) {
+  const makeEmpty = (period = 'daily') => ({
+    id: null,
+    title: '',
+    period,
+    subject_code: defaultCode,
+    target_date: defaultDate || todayISO(),
+    target_minutes: 60,
+    notes: '',
+  });
+
   const [periodFilter, setPeriodFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [subjectFilter, setSubjectFilter] = useState('all');
   const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState(() => EMPTY_FORM(defaultDate));
+  const [form, setForm] = useState(() => makeEmpty('daily'));
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+
+  useEffect(() => {
+    if (subjectFilter !== 'all' && !activeSubjects.some((s) => s.code === subjectFilter)) {
+      setSubjectFilter('all');
+    }
+  }, [activeSubjects, subjectFilter]);
 
   const filtered = useMemo(() => {
     return targets.filter((t) => {
@@ -39,7 +55,7 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
   }, [targets]);
 
   const openCreate = (period = 'daily') => {
-    setForm({ ...EMPTY_FORM(defaultDate), period });
+    setForm(makeEmpty(period));
     setFormOpen(true);
   };
 
@@ -48,7 +64,7 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
       id: t.id,
       title: t.title || '',
       period: t.period || 'daily',
-      subject_code: t.subject_code || 'FR',
+      subject_code: t.subject_code || defaultCode,
       target_date: t.target_date || todayISO(),
       target_minutes: t.target_minutes || 60,
       notes: t.notes || '',
@@ -64,7 +80,7 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
     try {
       await onSaveTarget(form);
       setFormOpen(false);
-      setForm(EMPTY_FORM(defaultDate));
+      setForm(makeEmpty('daily'));
     } finally {
       setSaving(false);
     }
@@ -73,18 +89,15 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
   return (
     <div className="card sr-panel">
       <div className="sr-panel-head">
-        <div>
-          <h3 className="sr-panel-title">Study Targets</h3>
-          <p className="sr-muted">Manage daily, weekly, and monthly goals linked to your calendar.</p>
-        </div>
+        <h3 className="sr-panel-title">Study Targets</h3>
         <button type="button" className="btn btn-primary btn-sm" onClick={() => openCreate(periodFilter === 'all' ? 'daily' : periodFilter)}>
           <IconPlus style={{ width: 14, height: 14 }} />
-          Add Target
+          Add
         </button>
       </div>
 
       <div className="sr-filter-row">
-        <div className="sr-seg" role="tablist" aria-label="Target Period">
+        <div className="sr-seg" role="tablist" aria-label="Target period">
           {[
             { id: 'all', label: `All (${targets.length})` },
             { id: 'daily', label: `Daily (${counts.daily})` },
@@ -107,14 +120,14 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
         <div className="sr-filter-selects">
           <select className="select sr-compact-sel" aria-label="Filter by subject" value={subjectFilter} onChange={(e) => setSubjectFilter(e.target.value)}>
             <option value="all">All subjects</option>
-            {SUBJECT_OPTIONS.map((s) => (
+            {activeSubjects.map((s) => (
               <option key={s.code} value={s.code}>{s.label}</option>
             ))}
           </select>
           <select className="select sr-compact-sel" aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-            <option value="all">All statuses</option>
+            <option value="all">All</option>
             <option value="pending">Pending</option>
-            <option value="completed">Completed</option>
+            <option value="completed">Done</option>
           </select>
         </div>
       </div>
@@ -123,11 +136,10 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
         <form className="sr-editor-card" onSubmit={handleSubmit}>
           <div className="sr-editor-grid">
             <label className="sr-field sr-field--wide">
-              <span>Target Title</span>
+              <span>Title</span>
               <input
                 type="text"
                 className="input"
-                placeholder="e.g. Complete Ind AS 116 illustrations & 10 MCQs"
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
                 required
@@ -145,17 +157,18 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
             <label className="sr-field">
               <span>Subject</span>
               <select className="select" value={form.subject_code} onChange={(e) => setForm((f) => ({ ...f, subject_code: e.target.value }))}>
-                {SUBJECT_OPTIONS.map((s) => (
+                {activeSubjects.map((s) => (
                   <option key={s.code} value={s.code}>{s.label}</option>
                 ))}
+                <option value="GENERAL">General</option>
               </select>
             </label>
             <label className="sr-field">
-              <span>Target Date</span>
+              <span>Date ({fmtDateOrdinal(form.target_date)})</span>
               <input type="date" className="input" value={form.target_date} onChange={(e) => setForm((f) => ({ ...f, target_date: e.target.value }))} required />
             </label>
             <label className="sr-field">
-              <span>Estimated Minutes</span>
+              <span>Minutes</span>
               <input
                 type="number"
                 className="input"
@@ -167,11 +180,10 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
               />
             </label>
             <label className="sr-field sr-field--wide">
-              <span>Notes (optional)</span>
+              <span>Notes</span>
               <input
                 type="text"
                 className="input"
-                placeholder="Key sections, RTP reference, or milestone..."
                 value={form.notes}
                 onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
               />
@@ -179,7 +191,7 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
           </div>
           <div className="sr-form-btns">
             <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
-              {saving ? 'Saving...' : form.id ? 'Update Target' : 'Save Target'}
+              {saving ? 'Saving...' : form.id ? 'Update' : 'Save'}
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFormOpen(false)}>Cancel</button>
           </div>
@@ -188,9 +200,9 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
 
       {filtered.length === 0 ? (
         <div className="empty-state sr-empty">
-          <p>No study targets match this filter yet.</p>
+          <p>No targets</p>
           <button type="button" className="btn btn-secondary btn-sm" onClick={() => openCreate(periodFilter === 'all' ? 'daily' : periodFilter)}>
-            Create your first target
+            Add target
           </button>
         </div>
       ) : (
@@ -202,7 +214,7 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
                 <button
                   type="button"
                   className={`sr-check-btn ${done ? 'is-checked' : ''}`}
-                  aria-label={done ? 'Mark target pending' : 'Mark target complete'}
+                  aria-label={done ? 'Mark pending' : 'Mark complete'}
                   onClick={() => onToggleTarget(t.id)}
                 >
                   {done && <IconCheck style={{ width: 14, height: 14 }} />}
@@ -212,14 +224,14 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
                   <div className="sr-item-meta">
                     <span className="badge badge-neutral">{t.period}</span>
                     <span className="badge badge-info">{SUBJECT_LABEL_MAP[t.subject_code] || t.subject_code}</span>
-                    <span>{fmtDateIN(t.target_date)}</span>
+                    <span>{fmtDateOrdinal(t.target_date)}</span>
                     <span>{fmtMinutes(t.target_minutes)}</span>
                   </div>
                   {t.notes && <div className="sr-item-note">{t.notes}</div>}
                 </div>
                 <div className="sr-item-actions">
                   <button type="button" className="btn btn-ghost btn-sm sr-icon-btn" aria-label="Edit target" onClick={() => openEdit(t)}>
-                    <IconEdit style={{ width: 15, height: 15 }} />
+                    <IconEdit style={{ width: 14, height: 14 }} />
                   </button>
                   {confirmDeleteId === t.id ? (
                     <button
@@ -231,7 +243,7 @@ export default function TargetsPanel({ targets = [], defaultDate, onSaveTarget, 
                     </button>
                   ) : (
                     <button type="button" className="btn btn-ghost btn-sm sr-icon-btn" aria-label="Delete target" onClick={() => setConfirmDeleteId(t.id)}>
-                      <IconTrash style={{ width: 15, height: 15 }} />
+                      <IconTrash style={{ width: 14, height: 14 }} />
                     </button>
                   )}
                 </div>

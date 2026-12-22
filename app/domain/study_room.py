@@ -14,6 +14,8 @@ VALID_CHECKLIST_STATUSES = ("not_started", "in_progress", "completed", "revised"
 VALID_REPEAT_MODES = ("once", "daily", "weekdays")
 VALID_SESSION_MODES = ("focus", "short_break", "long_break")
 VALID_SUBJECT_CODES = ("FR", "AFM", "AUDIT", "DT", "IDT", "IBS", "LAW_SPOM", "SCPM_SPOM", "GENERAL")
+VALID_EVENT_CATEGORIES = ("study", "revision", "focus", "exam", "custom")
+VALID_EVENT_STATUSES = ("scheduled", "completed")
 
 REVISION_INTERVAL_DAYS: dict[int, int] = {
     1: 3,   # R1 -> R2 in 3 days
@@ -391,3 +393,41 @@ def compute_subject_summary(
             "overall_pct": overall_pct,
         })
     return out
+
+
+def validate_calendar_event(payload: dict[str, Any], today_iso: str | None = None) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate a custom/scheduled calendar event for Study Room."""
+    title = _clean_str(payload.get("title"), 160)
+    if len(title) < 2:
+        return None, "Event title must be at least 2 characters."
+
+    category = _clean_str(payload.get("category") or "study", 20).lower()
+    if category not in VALID_EVENT_CATEGORIES:
+        return None, "Event category must be study, revision, focus, exam, or custom."
+
+    event_date = _parse_iso_date(payload.get("event_date")) or today_iso or date.today().isoformat()
+    start_time = _parse_hhmm(payload.get("start_time")) if payload.get("start_time") else None
+    end_time = _parse_hhmm(payload.get("end_time")) if payload.get("end_time") else None
+
+    try:
+        dur = int(payload.get("duration_minutes") if payload.get("duration_minutes") is not None else 60)
+    except (TypeError, ValueError):
+        dur = 60
+    dur = max(5, min(720, dur))
+
+    status = _clean_str(payload.get("status") or "scheduled", 16).lower()
+    if status not in VALID_EVENT_STATUSES:
+        status = "scheduled"
+
+    return {
+        "title": title,
+        "category": category,
+        "subject_code": _normalize_subject_code(payload.get("subject_code")),
+        "chapter_code": _clean_str(payload.get("chapter_code"), 48) or "",
+        "event_date": event_date,
+        "start_time": start_time,
+        "end_time": end_time,
+        "duration_minutes": dur,
+        "notes": _clean_str(payload.get("notes"), 500),
+        "status": status,
+    }, None
