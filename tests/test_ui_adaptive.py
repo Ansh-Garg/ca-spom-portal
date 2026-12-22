@@ -151,6 +151,15 @@ def run_ui_tests():
                 page.screenshot(path=f"docs/ui-checks/after_practice_{label}.png")
                 print(f"[PASS] Practice viewport {label} (overflow={overflow}px)")
 
+            # Verify primary tap targets >= 44px at phone width
+            page.set_viewport_size({"width": 390, "height": 844})
+            time.sleep(0.2)
+            for sel in ["#btn-practice-primary-mobile", ".practice-sticky-bar button"]:
+                for box in [page.locator(sel).nth(i).bounding_box() for i in range(page.locator(sel).count())]:
+                    if box:
+                        assert box["height"] >= 44, f"Tap target {sel} height {box['height']} < 44px"
+            print("[PASS] Primary touch tap targets >= 44px verified")
+
             # 5. Mock screen check at mobile (390x844) & desktop (1440x900)
             page.evaluate("app.startMockTest(app.currentSet || 'A', 'full_mock_50');")
             page.wait_for_selector("#curr-options-container .option-item", state="visible", timeout=15000)

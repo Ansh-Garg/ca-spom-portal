@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="styles.css?v=20261216b">
-  <link rel="stylesheet" href="design-system.css?v=20261216b">
-  <link rel="stylesheet" href="adaptive.css?v=20261216b">
+  <link rel="stylesheet" href="styles.css?v=20261222a">
+  <link rel="stylesheet" href="design-system.css?v=20261222a">
+  <link rel="stylesheet" href="adaptive.css?v=20261222a">
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
@@ -1810,9 +1810,9 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="dist/src/react-app.js?v=20261216b"></script>
-  <script src="app.js?v=20261216b"></script>
-  <script src="features.js?v=20261216b"></script>
+  <script src="dist/src/react-app.js?v=20261222a"></script>
+  <script src="app.js?v=20261222a"></script>
+  <script src="features.js?v=20261222a"></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
@@ -1851,7 +1851,7 @@
           <div class="ui-field"><label for="pref-set">Default Subject</label><select id="pref-set"><option value="1">Corporate &amp; Economic Laws (SPOM Set A)</option><option value="2">Strategic Cost &amp; Performance Management (SPOM Set B)</option></select></div>
           <div class="ui-field"><label for="pref-attempt">Target Attempt</label><select id="pref-attempt"><option value="May 2027">May 2027</option><option value="Nov 2027">Nov 2027</option><option value="May 2028">May 2028</option></select></div>
           <div class="ui-field"><label for="pref-theme">Theme</label><select id="pref-theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option><option value="high-contrast">High Contrast (AAA)</option></select></div>
-          <div class="ui-field"><label for="pref-exam-date">Target Exam Date</label><input id="pref-exam-date" type="date"></div>
+          <div class="ui-field"><label for="pref-exam-date">Target Exam Date (dd/mm/yyyy)</label><input id="pref-exam-date" type="date" lang="en-IN" placeholder="dd/mm/yyyy"></div>
           <div class="ui-field"><label for="pref-goal">Daily Question Target</label><input id="pref-goal" type="number" min="5" max="200" value="20"></div>
           <div class="ui-field"><label for="pref-goal-minutes">Daily Study Minutes</label><input id="pref-goal-minutes" type="number" min="10" max="480" value="30"></div>
           <div class="ui-field"><label for="pref-density">Density</label><select id="pref-density"><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></div>
@@ -1882,7 +1882,7 @@
       <div id="onb-step-1" class="onb-step">
         <div class="ui-field"><label for="onb-exam-code">Target Exam</label><select id="onb-exam-code"><option value="CA_FINAL">CA Final</option></select></div>
         <div class="ui-field"><label for="onb-attempt">Target Attempt</label><select id="onb-attempt"><option value="May 2027">May 2027</option><option value="Nov 2027">Nov 2027</option><option value="May 2028">May 2028</option></select></div>
-        <div class="ui-field"><label for="onb-exam">Exam Date (optional)</label><input id="onb-exam" type="date"></div>
+        <div class="ui-field"><label for="onb-exam">Exam Date (dd/mm/yyyy, optional)</label><input id="onb-exam" type="date" lang="en-IN" placeholder="dd/mm/yyyy"></div>
       </div>
 
       <div id="onb-step-2" class="onb-step" style="display:none">

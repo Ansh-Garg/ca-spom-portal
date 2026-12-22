@@ -955,6 +955,16 @@ body.modal-open {
 .u-surface-row { background: var(--ds-surface); border: 1px solid var(--ds-border); border-radius: var(--rad-sm); padding: 0.85rem 1rem; margin-bottom: 0.9rem; }
 .u-settings-pane { display: none; padding-top: 14px; }
 .u-skel-h108 { height: 108px; }
+.u-text-center { text-align: center; }
+.u-fw-600 { font-weight: 600; }
+.u-grid-auto { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 0.75rem; }
+.u-text-muted { color: var(--ds-text-muted); font-size: 0.85rem; }
+.u-tap-44 { min-height: 44px; min-width: 44px; }
+@media (pointer: coarse) {
+  .btn, .ui-btn, .nav-item-btn, .testing-subtab-btn, .bottom-nav-item, .pl-seg-btn {
+    min-height: 44px !important;
+  }
+}
 
 /* Slim Exam Lock Header Bar */
 body.exam-locked .nav-links,
