@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { IconSearch } from '../icons.jsx';
+import { loadRecentCommandIds, rankCommands, recordRecentCommandId } from '../../ui/command-palette.js';
 
 export default function CommandPalette({ open, onClose, commands = [] }) {
   const [query, setQuery] = useState('');
@@ -16,14 +17,10 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
   }, [open]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return commands.slice(0, 28);
-    return commands.filter((c) => (
-      String(c.label || '').toLowerCase().includes(q)
-      || String(c.group || '').toLowerCase().includes(q)
-      || String(c.keywords || '').toLowerCase().includes(q)
-    )).slice(0, 32);
-  }, [commands, query]);
+    const recent = open ? loadRecentCommandIds() : [];
+    const ranked = rankCommands(commands, query, recent);
+    return ranked.slice(0, 32);
+  }, [commands, query, open]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -40,6 +37,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
       } else if (e.key === 'Enter' && filtered[activeIdx]) {
         e.preventDefault();
         const cmd = filtered[activeIdx];
+        recordRecentCommandId(cmd.id);
         onClose();
         cmd.run();
       }
@@ -78,7 +76,7 @@ export default function CommandPalette({ open, onClose, commands = [] }) {
                 aria-selected={idx === activeIdx}
                 className={`sr-cmd-item${idx === activeIdx ? ' is-active' : ''}`}
                 onMouseEnter={() => setActiveIdx(idx)}
-                onClick={() => { onClose(); cmd.run(); }}
+                onClick={() => { recordRecentCommandId(cmd.id); onClose(); cmd.run(); }}
               >
                 <span className="sr-cmd-item-main">
                   <span className="sr-cmd-item-lbl">{cmd.label}</span>

@@ -1,3 +1,6 @@
+@import "./src/styles/columns-left-center.css";
+@import "./src/styles/planner-right.css";
+@import "./src/styles/themes-a11y-print.css";
 /* PrepLedger Design System Tokens & Reusable Components (Single Contract) */
 :root {
   /* Color Tokens (Light — Editorial Warm Ivory & Deep Ink, WCAG AA >= 4.5:1) */
@@ -4814,3 +4817,4 @@ body.sr-workspace-active #study-room-host {
     animation: none !important;
   }
 }
+

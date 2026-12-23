@@ -1,0 +1,20 @@
+/* Modular layer: Left (Countdown/Milestones) & Center (Timer/Combobox/Quotes) enhancements */
+.sr-vtl-item.is-due-soon .sr-vtl-badge {
+  border-color: var(--ds-warning);
+  background: var(--ds-warning-bg);
+  color: var(--ds-warning);
+}
+.sr-quiet-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ds-warning);
+  pointer-events: none;
+}
+.sr-calm-mode .sr-quote {
+  opacity: 0;
+  pointer-events: none;
+}

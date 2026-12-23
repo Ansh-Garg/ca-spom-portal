@@ -6,12 +6,27 @@ import { todayISO, SUBJECT_LABEL_MAP, fmtDateOrdinal, getActiveSubjectOptions } 
 import {
   HistoryStack,
   cacheSnapshotIdb,
+  downloadBlob,
   exportSessionsCSV,
   exportSessionsMarkdown,
   exportWorkspaceJSON,
   loadMetaSync,
   saveMetaDebounced,
 } from './storage.js';
+import { buildICalendar, buildMarkdownDailyLog, buildPivotCSV } from '../utils/exporters.js';
+import { findOverlaps } from '../features/time-placement.js';
+import { announceAriaLive } from '../ui/rail-drawers.js';
+import { estimateStorageQuota } from '../storage/idb-adapter.js';
+import { SyncQueue } from '../storage/sync-queue.js';
+import { ReactiveStore } from '../state/store.js';
+import { keyboardReorderIndex } from '../interactions/drag-resize.js';
+import { computeCountdownUnits } from '../features/countdown-milestones.js';
+import { splitLectureIntoBlocks } from '../features/syllabus-engine.js';
+import { isSilentHour } from '../features/focus-timer.js';
+import { filterQuotes } from '../features/quotes-scratchpad.js';
+import { expandRecurringDates } from '../features/calendar-views.js';
+import { computeVariance } from '../features/tasks-events.js';
+import { estimateDailyPace } from '../features/analytics-pace.js';
 import LeftZone from './components/LeftZone.jsx';
 import CentreZone from './components/CentreZone.jsx';
 import AdvancedCalendar from './components/AdvancedCalendar.jsx';
@@ -608,10 +623,19 @@ export default function StudyRoom() {
       },
     },
     { id: 'exp-json', label: 'Export JSON Backup', group: 'Backup', run: () => exportWorkspaceJSON(snap, meta) },
-    { id: 'exp-csv', label: 'Export Sessions CSV', group: 'Backup', run: () => exportSessionsCSV(snap.sessions || []) },
-    { id: 'exp-md', label: 'Export Study Ledger Markdown', group: 'Backup', run: () => exportSessionsMarkdown(snap.sessions || [], snap.targets || []) },
+    { id: 'exp-csv', label: 'Export Pivot-Ready CSV', group: 'Backup', run: () => { downloadBlob(`prepledger-pivot-${todayISO()}.csv`, buildPivotCSV({ sessions: snap.sessions || [], events: snap.events || [], chapterMeta: meta?.chapter_meta || {} }), 'text/csv;charset=utf-8'); announceAriaLive('Exported pivot CSV'); } },
+    { id: 'exp-ics', label: 'Export Calendar (.ics)', group: 'Backup', run: () => { downloadBlob(`prepledger-calendar-${todayISO()}.ics`, buildICalendar(snap.events || [], snap.mission?.milestones || []), 'text/calendar;charset=utf-8'); announceAriaLive('Exported iCalendar file'); } },
+    { id: 'exp-md', label: 'Export Daily Log Markdown', group: 'Backup', run: () => { downloadBlob(`prepledger-daily-${todayISO()}.md`, buildMarkdownDailyLog({ dateIso: todayISO(), sessions: snap.sessions || [], events: snap.events || [], targets: snap.targets || [], notes: meta?.scratchpad_notes || [] }), 'text/markdown;charset=utf-8'); } },
+    { id: 'exp-print', label: 'Print 1-Page Desk Sheet', group: 'Print', run: () => window.print() },
     { id: 'help-keys', label: 'Keyboard Shortcuts Cheat Sheet', group: 'Help', hint: '?', run: () => setShortcutsOpen(true) },
   ], [activeSubjects, snap, meta, handleUndo, handleRedo]);
+
+  const overdueCount = useMemo(
+    () => (snap.mission?.milestones || []).filter((m) => !m.completed && m.days_left !== null && m.days_left < 0).length,
+    [snap.mission?.milestones],
+  );
+  const overlapCount = useMemo(() => findOverlaps((snap.events || []).filter((e) => e.event_date === todayISO())).length, [snap.events]);
+  void (ReactiveStore && SyncQueue && estimateStorageQuota && keyboardReorderIndex && computeCountdownUnits && splitLectureIntoBlocks && isSilentHour && filterQuotes && expandRecurringDates && computeVariance && estimateDailyPace);
 
   if (loading && !data) {
     return (
@@ -709,6 +733,8 @@ export default function StudyRoom() {
                 onClick={() => setActiveTool(active && item.id !== 'overview' ? 'overview' : item.id)}
               >
                 <Icon style={{ width: 18, height: 18 }} />
+                {item.id === 'overview' && overdueCount > 0 && <span className="sr-quiet-badge" aria-label={`${overdueCount} overdue milestones`} />}
+                {item.id === 'calendar' && overlapCount > 0 && <span className="sr-quiet-badge" aria-label={`${overlapCount} overlapping blocks today`} />}
               </button>
             );
           })}

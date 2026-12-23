@@ -706,8 +706,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261223h', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261223h', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261223i', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261223i', 'pl-features-bundle')
     ]);
   },
 
