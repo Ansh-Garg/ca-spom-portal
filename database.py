@@ -73,7 +73,9 @@ class _PgCursorWrapper:
             self._cur.execute(pg_sql)
             metrics.record_db_query(pg_sql, (time.perf_counter() - t0) * 1000.0)
         self._last_id = None
-        if pg_sql.lstrip().upper().startswith("INSERT ") and "ON CONFLICT" not in pg_sql.upper():
+        upper_sql = pg_sql.upper()
+        has_returning = bool(re.search(r"\bRETURNING\b", upper_sql))
+        if pg_sql.lstrip().upper().startswith("INSERT ") and "ON CONFLICT" not in upper_sql and not has_returning:
             try:
                 self._cur.execute("SAVEPOINT _pl_lastval")
                 self._cur.execute("SELECT LASTVAL() AS id")

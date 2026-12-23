@@ -22,21 +22,50 @@ function computeDaysLeft(examDateIso, startTimeIst = '14:00') {
   return { days, isPast: days < 0 };
 }
 
-function formatMilestoneDays(m) {
+function renderMilestoneBadge(m, stateCls) {
   if (m.completed) {
-    return m.allotted_days !== null && m.allotted_days !== undefined
-      ? `Completed · ${m.allotted_days}d`
-      : 'Completed';
+    return (
+      <span className={`sr-vtl-badge ${stateCls}`}>
+        <strong className="sr-vtl-badge-num">Done</strong>
+        {m.allotted_days !== null && m.allotted_days !== undefined && (
+          <span className="sr-vtl-badge-sub">{m.allotted_days}d</span>
+        )}
+      </span>
+    );
   }
-  if (m.days_left === null || m.days_left === undefined) return 'Date unset';
+  if (m.days_left === null || m.days_left === undefined) {
+    return (
+      <span className={`sr-vtl-badge ${stateCls}`}>
+        <strong className="sr-vtl-badge-num">—</strong>
+        <span className="sr-vtl-badge-sub">unset</span>
+      </span>
+    );
+  }
   if (m.days_left < 0) {
     const ov = Math.abs(m.days_left);
-    return `Overdue by ${ov} ${ov === 1 ? 'day' : 'days'}`;
+    return (
+      <span
+        className={`sr-vtl-badge ${stateCls}`}
+        title={`Overdue by ${ov} ${ov === 1 ? 'day' : 'days'}${m.allotted_days !== null ? ` (${m.allotted_days}d allotted)` : ''}`}
+      >
+        <strong className="sr-vtl-badge-num">{fmtNumIN(ov)}d</strong>
+        <span className="sr-vtl-badge-sub">OVER</span>
+      </span>
+    );
   }
-  if (m.allotted_days !== null && m.allotted_days !== undefined) {
-    return `${m.days_left} / ${m.allotted_days} days`;
-  }
-  return `${m.days_left} ${m.days_left === 1 ? 'day' : 'days'} left`;
+  return (
+    <span
+      className={`sr-vtl-badge ${stateCls}`}
+      title={`${m.days_left} ${m.days_left === 1 ? 'day' : 'days'} left${m.allotted_days !== null && m.allotted_days !== undefined ? ` of ${m.allotted_days} allotted` : ''}`}
+    >
+      <strong className="sr-vtl-badge-num">{fmtNumIN(m.days_left)}</strong>
+      <span className="sr-vtl-badge-sub">
+        {m.allotted_days !== null && m.allotted_days !== undefined
+          ? `/ ${m.allotted_days}d`
+          : (m.days_left === 1 ? 'day' : 'days')}
+      </span>
+    </span>
+  );
 }
 
 function LeftZone({
@@ -143,7 +172,7 @@ function LeftZone({
         <div className="sr-vtl" role="list" aria-label="Preparation milestone timeline">
           {milestones.map((m) => {
             const stateCls = m.completed ? 'is-completed' : (m.state === 'overdue' ? 'is-overdue' : (m.is_current ? 'is-current' : 'is-upcoming'));
-            const ratioText = formatMilestoneDays(m);
+            const isOverdue = !m.completed && m.days_left !== null && m.days_left !== undefined && m.days_left < 0;
             return (
               <div key={m.id} className={`sr-vtl-item ${stateCls}`} role="listitem">
                 <div className="sr-vtl-rail">
@@ -164,22 +193,18 @@ function LeftZone({
 
                 <button
                   type="button"
-                  className="sr-vtl-body"
+                  className="sr-vtl-body sr-vtl-body--split"
                   onClick={() => onEditMilestone(m)}
                   title={`Edit ${m.title}`}
                 >
-                  <div className="sr-vtl-title-row">
+                  <span className="sr-vtl-meta-col">
                     <span className="sr-vtl-title">{m.title}</span>
-                  </div>
-                  <div className="sr-vtl-date">
-                    {m.target_date ? fmtDateOrdinal(m.target_date) : 'No target date'}
-                  </div>
-                  <div className={`sr-vtl-days ${stateCls}`}>
-                    <span>{ratioText}</span>
-                    {m.days_left < 0 && !m.completed && m.allotted_days !== null && (
-                      <span className="sr-vtl-allot"> ({m.allotted_days}d allotted)</span>
-                    )}
-                  </div>
+                    <span className="sr-vtl-date">
+                      {m.target_date ? fmtDateOrdinal(m.target_date) : 'No target date'}
+                      {isOverdue && m.allotted_days !== null && m.allotted_days !== undefined ? ` · ${m.allotted_days}d plan` : ''}
+                    </span>
+                  </span>
+                  {renderMilestoneBadge(m, stateCls)}
                 </button>
               </div>
             );

@@ -612,6 +612,11 @@ const app = {
   showLandingOrApp(authenticated) {
     const landing = document.getElementById('landing-view');
     const shell = document.getElementById('app-shell');
+    const inStudyRoom = Boolean(authenticated) && (this.activeTab === 'study-room' || !this.activeTab);
+    document.body.classList.toggle('sr-workspace-active', inStudyRoom);
+    if (!authenticated) {
+      document.body.classList.remove('sr-topnav-pinned');
+    }
     if (landing) landing.style.display = authenticated ? 'none' : 'block';
     if (shell) shell.style.display = authenticated ? 'block' : 'none';
   },
@@ -688,8 +693,10 @@ const app = {
   },
 
   async _ensureAppBundlesLoaded() {
-    await this._loadScriptOnce('dist/src/react-app.js?v=20261222k', 'pl-react-bundle');
-    await this._loadScriptOnce('dist/features.js?v=20261222k', 'pl-features-bundle');
+    await Promise.all([
+      this._loadScriptOnce('dist/src/react-app.js?v=20261223a', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261223a', 'pl-features-bundle')
+    ]);
   },
 
   openAuthScreen(mode = 'login', preferred = null) {

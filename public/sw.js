@@ -1,11 +1,11 @@
-const CACHE_NAME = 'prepledger-static-v20261222k';
+const CACHE_NAME = 'prepledger-static-v20261223a';
 const READONLY_CACHE = 'prepledger-readonly-v1';
 const STATIC_ASSETS = [
   '/',
-  '/dist/styles.css?v=20261222k',
-  '/dist/design-system.css?v=20261222k',
-  '/dist/adaptive.css?v=20261222k',
-  '/dist/app.js?v=20261222k',
+  '/dist/styles.css?v=20261223a',
+  '/dist/design-system.css?v=20261223a',
+  '/dist/adaptive.css?v=20261223a',
+  '/dist/app.js?v=20261223a',
   '/manifest.json',
   '/favicon.svg'
 ];
@@ -49,6 +49,22 @@ self.addEventListener('fetch', (event) => {
 
   // Never cache user-private API calls or health checks
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/health')) return;
+
+  // Network-first for HTML navigations so deploys never flash an old cached shell
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
+    event.respondWith(
+      fetch(event.request)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then((cached) => {

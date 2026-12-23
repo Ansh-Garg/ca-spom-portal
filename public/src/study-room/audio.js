@@ -16,30 +16,77 @@ function ensureCtx() {
   }
 }
 
+function createMasterBus(ctx, gainValue = 1.0) {
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.setValueAtTime(-10, ctx.currentTime);
+  comp.knee.setValueAtTime(12, ctx.currentTime);
+  comp.ratio.setValueAtTime(4, ctx.currentTime);
+  comp.attack.setValueAtTime(0.003, ctx.currentTime);
+  comp.release.setValueAtTime(0.18, ctx.currentTime);
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(gainValue, ctx.currentTime);
+  master.connect(comp);
+  comp.connect(ctx.destination);
+  return master;
+}
+
+function triggerLayeredNote(ctx, dest, startTime, freq, duration, peakGain, endFreq = null) {
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(Math.min(freq * 4.5, 4200), startTime);
+  lp.Q.setValueAtTime(1.1, startTime);
+  lp.connect(dest);
+
+  // Body (triangle gives clear punch on small laptop speakers)
+  const oscMain = ctx.createOscillator();
+  oscMain.type = 'triangle';
+  oscMain.frequency.setValueAtTime(freq, startTime);
+  if (endFreq) oscMain.frequency.exponentialRampToValueAtTime(endFreq, startTime + Math.min(0.1, duration * 0.45));
+
+  // Crisp upper harmonic (sine an octave higher)
+  const oscHarm = ctx.createOscillator();
+  oscHarm.type = 'sine';
+  oscHarm.frequency.setValueAtTime(freq * 2, startTime);
+  if (endFreq) oscHarm.frequency.exponentialRampToValueAtTime(endFreq * 2, startTime + Math.min(0.1, duration * 0.45));
+
+  const gMain = ctx.createGain();
+  gMain.gain.setValueAtTime(0.0001, startTime);
+  gMain.gain.linearRampToValueAtTime(peakGain, startTime + 0.008);
+  gMain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+  const gHarm = ctx.createGain();
+  gHarm.gain.setValueAtTime(0.0001, startTime);
+  gHarm.gain.linearRampToValueAtTime(peakGain * 0.28, startTime + 0.006);
+  gHarm.gain.exponentialRampToValueAtTime(0.0001, startTime + duration * 0.72);
+
+  oscMain.connect(gMain);
+  oscHarm.connect(gHarm);
+  gMain.connect(lp);
+  gHarm.connect(lp);
+
+  oscMain.start(startTime);
+  oscHarm.start(startTime);
+  oscMain.stop(startTime + duration + 0.03);
+  oscHarm.stop(startTime + duration + 0.03);
+}
+
 /** Call directly inside a user gesture handler to satisfy browser autoplay rules. */
 export function unlockAudio() {
   return Boolean(ensureCtx());
 }
 
-/** Short, calm, single-note starting beep for Pomodoro focus session initiation. */
+/** Impactful, crisp two-pulse studio focus-lock cue audible on laptop speakers. */
 export function playStartBeep() {
   const ctx = ensureCtx();
   if (!ctx) return;
   try {
     const playTone = () => {
       const now = ctx.currentTime;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(523.25, now); // Clean C5 cue
-      osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.09); // Soft lift to E5
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.exponentialRampToValueAtTime(0.09, now + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now);
-      osc.stop(now + 0.18);
+      const bus = createMasterBus(ctx, 1.0);
+      // Resonant fifth lock: crisp E5 pulse followed by bright B5 anchor
+      triggerLayeredNote(ctx, bus, now, 659.25, 0.22, 0.44);
+      triggerLayeredNote(ctx, bus, now + 0.13, 987.77, 0.34, 0.48);
     };
     if (ctx.state === 'suspended') {
       ctx.resume().then(playTone).catch(() => {});
@@ -53,21 +100,22 @@ export function playChime(kind = 'timer') {
   const ctx = ensureCtx();
   if (!ctx) return;
   try {
-    const now = ctx.currentTime;
-    const notes = kind === 'alarm' ? [523.25, 659.25, 783.99, 659.25] : [587.33, 880];
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.18);
-      gain.gain.setValueAtTime(0.0001, now + idx * 0.18);
-      gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.18 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.18 + 0.42);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.18);
-      osc.stop(now + idx * 0.18 + 0.45);
-    });
+    const playTone = () => {
+      const now = ctx.currentTime;
+      const bus = createMasterBus(ctx, 1.0);
+      const notes = kind === 'alarm'
+        ? [523.25, 659.25, 783.99, 1046.5]
+        : [587.33, 880, 1174.66];
+      const step = kind === 'alarm' ? 0.17 : 0.19;
+      notes.forEach((freq, idx) => {
+        triggerLayeredNote(ctx, bus, now + idx * step, freq, 0.46, 0.40);
+      });
+    };
+    if (ctx.state === 'suspended') {
+      ctx.resume().then(playTone).catch(() => {});
+    } else {
+      playTone();
+    }
   } catch (e) {}
 }
 

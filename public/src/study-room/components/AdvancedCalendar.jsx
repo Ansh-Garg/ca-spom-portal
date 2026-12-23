@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, memo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
 import {
   SUBJECT_LABEL_MAP,
   fmtClock,
@@ -7,12 +7,338 @@ import {
   fmtDateWithDayOrdinal,
   fmtTimePref,
   getActiveSubjectOptions,
+  pad2,
   todayISO,
 } from '../utils.js';
 import { IconChevLeft, IconChevRight, IconClose, IconPlus, IconTrash } from '../icons.jsx';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const GRID_START_HOUR = 5;
+const GRID_END_HOUR = 23;
+const STRIP_START_MIN = 6 * 60;
+const STRIP_END_MIN = 23 * 60;
+const STRIP_SPAN_MIN = STRIP_END_MIN - STRIP_START_MIN;
+
+function parseTimeMinutes(hhmm) {
+  if (!hhmm || !/^\d{2}:\d{2}$/.test(String(hhmm))) return null;
+  const [h, m] = String(hhmm).split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function formatMinutesHHMM(mins) {
+  const clamped = Math.max(0, Math.min(23 * 60 + 55, Math.round(mins)));
+  return `${pad2(Math.floor(clamped / 60))}:${pad2(clamped % 60)}`;
+}
+
+function fmtHourLabel(hour, clockFormat = '12h') {
+  if (clockFormat === '24h') return `${pad2(hour)}:00`;
+  const ampm = hour >= 12 ? 'PM' : 'AM';
+  return `${hour % 12 || 12} ${ampm}`;
+}
+
+function getEventRange(item) {
+  const s = parseTimeMinutes(item.start_time);
+  if (s === null) return null;
+  let e = parseTimeMinutes(item.end_time);
+  const fallbackDur = Math.max(30, Number(item.duration_minutes) || 60);
+  if (e === null || e <= s) e = Math.min(24 * 60, s + fallbackDur);
+  return { startMin: s, endMin: e, durMin: Math.max(15, e - s) };
+}
+
+function getExecutionState(item, isToday, nowMin) {
+  if (item.status === 'completed') return 'done';
+  const range = getEventRange(item);
+  if (!range || !isToday) return 'upcoming';
+  if (nowMin >= range.startMin && nowMin < range.endMin) return 'active';
+  if (nowMin >= range.endMin) return 'past';
+  return 'upcoming';
+}
+
+function layoutDayBlocks(timedItems) {
+  const entries = timedItems
+    .map((it) => ({ item: it, range: getEventRange(it) }))
+    .filter((x) => x.range)
+    .sort((a, b) => a.range.startMin - b.range.startMin || b.range.durMin - a.range.durMin);
+
+  const active = [];
+  const placed = entries.map((entry) => {
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      if (active[i].endMin <= entry.range.startMin) active.splice(i, 1);
+    }
+    const used = new Set(active.map((a) => a.col));
+    let col = 0;
+    while (used.has(col)) col += 1;
+    const obj = { ...entry, col, cols: 1 };
+    active.push({ endMin: entry.range.endMin, col, ref: obj });
+    const maxCols = Math.max(active.length, ...active.map((a) => a.col + 1));
+    active.forEach((a) => {
+      if (a.ref.cols < maxCols) a.ref.cols = maxCols;
+    });
+    return obj;
+  });
+  return placed;
+}
+
+function useNowMinutes() {
+  const get = () => {
+    const n = new Date();
+    return n.getHours() * 60 + n.getMinutes();
+  };
+  const [mins, setMins] = useState(get);
+  useEffect(() => {
+    const id = setInterval(() => setMins(get()), 30000);
+    return () => clearInterval(id);
+  }, []);
+  return mins;
+}
+
+const DayTimeStrip = memo(function DayTimeStrip({
+  dateIso,
+  isToday,
+  items,
+  clockFormat,
+  onSelectBlock,
+  onCreateAtHour,
+  onOpenDayView,
+}) {
+  const nowMin = useNowMinutes();
+  const timed = useMemo(() => items.filter((it) => getEventRange(it)), [items]);
+  const showNow = isToday && nowMin >= STRIP_START_MIN && nowMin <= STRIP_END_MIN;
+  const nowPct = ((nowMin - STRIP_START_MIN) / STRIP_SPAN_MIN) * 100;
+
+  const handleTrackClick = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const pct = Math.max(0, Math.min(0.99, (e.clientX - rect.left) / rect.width));
+    const clickedHour = Math.min(22, Math.max(6, Math.floor((STRIP_START_MIN + pct * STRIP_SPAN_MIN) / 60)));
+    onCreateAtHour(dateIso, clickedHour);
+  };
+
+  const ticks = [6, 10, 14, 18, 22];
+
+  return (
+    <div className="sr-timestrip" aria-label="Time placement overview">
+      <div className="sr-timestrip-head">
+        <span className="sr-timestrip-lbl">
+          Time placement
+          {timed.length > 0 && <strong className="sr-timestrip-cnt">{timed.length}</strong>}
+        </span>
+        <button type="button" className="sr-link-btn" onClick={onOpenDayView}>
+          Day grid
+        </button>
+      </div>
+      <div
+        className="sr-timestrip-track"
+        onClick={handleTrackClick}
+        title="Click any hour to place a time block"
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenDayView(); } }}
+      >
+        {ticks.map((h) => {
+          const left = ((h * 60 - STRIP_START_MIN) / STRIP_SPAN_MIN) * 100;
+          return <span key={h} className="sr-timestrip-tick" style={{ left: `${left}%` }} />;
+        })}
+        {timed.map((it) => {
+          const r = getEventRange(it);
+          const s = Math.max(STRIP_START_MIN, r.startMin);
+          const en = Math.min(STRIP_END_MIN, r.endMin);
+          if (en <= s) return null;
+          const left = ((s - STRIP_START_MIN) / STRIP_SPAN_MIN) * 100;
+          const width = Math.max(3.5, ((en - s) / STRIP_SPAN_MIN) * 100);
+          const execState = getExecutionState(it, isToday, nowMin);
+          return (
+            <button
+              key={it.uid}
+              type="button"
+              className={`sr-timestrip-blk is-${it.category} is-exec-${execState}`}
+              style={{ left: `${left}%`, width: `${width}%` }}
+              onClick={(e) => { e.stopPropagation(); onSelectBlock(it); }}
+              title={`${it.title} · ${fmtTimePref(it.start_time, clockFormat)}${it.end_time ? `–${fmtTimePref(it.end_time, clockFormat)}` : ''}${execState === 'active' ? ' (Active now)' : execState === 'done' ? ' (Done)' : ''}`}
+              aria-label={it.title}
+            />
+          );
+        })}
+        {showNow && (
+          <span
+            className="sr-timestrip-now"
+            style={{ left: `${nowPct}%` }}
+            title={`Now · ${formatMinutesHHMM(nowMin)}`}
+            aria-hidden="true"
+          />
+        )}
+      </div>
+      <div className="sr-timestrip-axis" aria-hidden="true">
+        {ticks.map((h) => (
+          <span key={h}>{clockFormat === '24h' ? pad2(h) : `${h > 12 ? h - 12 : h}${h >= 12 ? 'p' : 'a'}`}</span>
+        ))}
+      </div>
+    </div>
+  );
+});
+
+const DayTimeGrid = memo(function DayTimeGrid({
+  dateIso,
+  isToday,
+  items,
+  clockFormat,
+  expanded,
+  onSelectBlock,
+  onCreateAtHour,
+  onMoveBlock,
+}) {
+  const nowMin = useNowMinutes();
+  const scrollRef = useRef(null);
+  const [dragBlock, setDragBlock] = useState(null);
+  const [dropHour, setDropHour] = useState(null);
+
+  const hourPx = expanded ? 50 : 40;
+  const hours = useMemo(
+    () => Array.from({ length: GRID_END_HOUR - GRID_START_HOUR + 1 }, (_, i) => GRID_START_HOUR + i),
+    [],
+  );
+
+  const { timed, untimed } = useMemo(() => {
+    const t = [];
+    const u = [];
+    items.forEach((it) => {
+      if (getEventRange(it)) t.push(it);
+      else u.push(it);
+    });
+    return { timed: t, untimed: u };
+  }, [items]);
+
+  const placed = useMemo(() => layoutDayBlocks(timed), [timed]);
+
+  const gridStartMin = GRID_START_HOUR * 60;
+  const gridEndMin = (GRID_END_HOUR + 1) * 60;
+  const showNow = isToday && nowMin >= gridStartMin && nowMin <= gridEndMin;
+  const nowTop = ((nowMin - gridStartMin) / 60) * hourPx;
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const targetHour = isToday ? Math.max(GRID_START_HOUR, Math.floor(nowMin / 60) - 2) : 8;
+    el.scrollTop = Math.max(0, (targetHour - GRID_START_HOUR) * hourPx);
+    // Scroll once per date switch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dateIso, expanded]);
+
+  const handleDropOnHour = (h) => {
+    setDropHour(null);
+    if (!dragBlock) return;
+    const moving = dragBlock;
+    setDragBlock(null);
+    if (!moving.draggable) return;
+    const r = getEventRange(moving);
+    const dur = r ? r.durMin : 60;
+    const nextStart = h * 60;
+    const nextEnd = Math.min(23 * 60 + 55, nextStart + dur);
+    onMoveBlock({
+      id: moving.id,
+      event_date: dateIso,
+      start_time: formatMinutesHHMM(nextStart),
+      end_time: formatMinutesHHMM(nextEnd),
+    });
+  };
+
+  return (
+    <div className="sr-tgrid-wrap">
+      {untimed.length > 0 && (
+        <div className="sr-tgrid-allday">
+          <span className="sr-tgrid-allday-lbl">Unscheduled</span>
+          <div className="sr-tgrid-allday-chips">
+            {untimed.map((it) => (
+              <button
+                key={it.uid}
+                type="button"
+                className={`sr-ev-pill sr-ev-pill--inline is-${it.category}${it.status === 'completed' ? ' is-done' : ''}`}
+                onClick={() => onSelectBlock(it)}
+                title={it.title}
+              >
+                <span className={`sr-ev-dot is-${it.category}`} aria-hidden="true" />
+                <span className="sr-ev-pill-txt">{it.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="sr-tgrid-scroll" ref={scrollRef}>
+        <div className="sr-tgrid" style={{ height: `${hours.length * hourPx}px` }}>
+          {hours.map((h) => (
+            <button
+              key={h}
+              type="button"
+              className={`sr-tgrid-slot${dropHour === h ? ' is-drop' : ''}`}
+              style={{ top: `${(h - GRID_START_HOUR) * hourPx}px`, height: `${hourPx}px` }}
+              onClick={() => onCreateAtHour(dateIso, h)}
+              onDragOver={(e) => { e.preventDefault(); setDropHour((prev) => (prev === h ? prev : h)); }}
+              onDragLeave={() => setDropHour((prev) => (prev === h ? null : prev))}
+              onDrop={(e) => { e.preventDefault(); handleDropOnHour(h); }}
+              title={`Add block at ${fmtHourLabel(h, clockFormat)}`}
+            >
+              <span className="sr-tgrid-hr">{fmtHourLabel(h, clockFormat)}</span>
+              <span className="sr-tgrid-line" aria-hidden="true" />
+            </button>
+          ))}
+
+          <div className="sr-tgrid-layer">
+            {placed.map(({ item, range, col, cols }) => {
+              const clampedStart = Math.max(gridStartMin, range.startMin);
+              const clampedEnd = Math.min(gridEndMin, range.endMin);
+              if (clampedEnd <= clampedStart) return null;
+              const top = ((clampedStart - gridStartMin) / 60) * hourPx;
+              const height = Math.max(22, ((clampedEnd - clampedStart) / 60) * hourPx - 2);
+              const widthPct = 100 / cols;
+              const leftPct = col * widthPct;
+              const execState = getExecutionState(item, isToday, nowMin);
+              return (
+                <button
+                  key={item.uid}
+                  type="button"
+                  draggable={item.draggable}
+                  onDragStart={(e) => {
+                    if (!item.draggable) return;
+                    e.stopPropagation();
+                    setDragBlock(item);
+                  }}
+                  onDragEnd={() => { setDragBlock(null); setDropHour(null); }}
+                  onClick={(e) => { e.stopPropagation(); onSelectBlock(item); }}
+                  className={`sr-tgrid-blk is-${item.category} is-exec-${execState}`}
+                  style={{
+                    top: `${top}px`,
+                    height: `${height}px`,
+                    left: `calc(${leftPct}% + 2px)`,
+                    width: `calc(${widthPct}% - 4px)`,
+                  }}
+                  title={`${item.title} · ${fmtTimePref(item.start_time, clockFormat)}–${fmtTimePref(formatMinutesHHMM(range.endMin), clockFormat)}${item.draggable ? ' (drag to move)' : ''}`}
+                >
+                  <span className="sr-tgrid-blk-title">{item.title}</span>
+                  {height >= 34 && (
+                    <span className="sr-tgrid-blk-time">
+                      {fmtTimePref(item.start_time, clockFormat)}
+                      {execState === 'active' ? ' · NOW' : execState === 'done' ? ' · Done' : ''}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+
+            {showNow && (
+              <div className="sr-tgrid-now" style={{ top: `${nowTop}px` }} aria-hidden="true">
+                <span className="sr-tgrid-now-dot" />
+                <span className="sr-tgrid-now-line" />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 const CAT_LABELS = {
   study: 'Study',
@@ -226,7 +552,8 @@ function AdvancedCalendar({
     if (view === 'day') setSelectedDate(iso);
   };
 
-  const openCreate = (dateIso = selectedDate) => {
+  const openCreate = useCallback((dateIso = selectedDate, startHour = 9) => {
+    const h = Math.max(0, Math.min(22, Number.isFinite(startHour) ? startHour : 9));
     setEvForm({
       id: null,
       title: '',
@@ -234,17 +561,17 @@ function AdvancedCalendar({
       subject_code: activeSubjects[0]?.code || 'FR',
       chapter_code: '',
       event_date: dateIso || todayStr,
-      start_time: '09:00',
-      end_time: '10:30',
-      duration_minutes: 90,
+      start_time: `${pad2(h)}:00`,
+      end_time: `${pad2(h + 1)}:00`,
+      duration_minutes: 60,
       notes: '',
       status: 'scheduled',
       expected_updated_at: '',
     });
     setEvModal(true);
-  };
+  }, [selectedDate, activeSubjects, todayStr]);
 
-  const openItem = (item) => {
+  const openItem = useCallback((item) => {
     if (item.kind === 'event') {
       setEvForm({
         id: item.id,
@@ -264,14 +591,24 @@ function AdvancedCalendar({
     } else if (item.kind === 'target') {
       onToggleTarget(item.id);
     }
-  };
+  }, [activeSubjects, onToggleTarget]);
+
+  const handleOpenDayView = useCallback(() => {
+    setCursorIso(selectedDate);
+    setView('day');
+  }, [selectedDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleSaveEvent = async (e) => {
     e.preventDefault();
     if (!evForm?.title?.trim()) return;
+    const sMin = parseTimeMinutes(evForm.start_time);
+    const eMin = parseTimeMinutes(evForm.end_time);
+    const computedDur = (sMin !== null && eMin !== null && eMin > sMin)
+      ? Math.max(15, Math.min(720, eMin - sMin))
+      : (evForm.duration_minutes || 60);
     setSaving(true);
     try {
-      await onUpsertEvent(evForm);
+      await onUpsertEvent({ ...evForm, duration_minutes: computedDur });
       setEvModal(false);
     } finally {
       setSaving(false);
@@ -431,7 +768,7 @@ function AdvancedCalendar({
         </div>
       </div>
 
-      <div className="sr-cal-heading">{headerTitle}</div>
+      {view !== 'day' && <div className="sr-cal-heading">{headerTitle}</div>}
 
       {/* MONTH VIEW */}
       {view === 'month' && (
@@ -468,6 +805,16 @@ function AdvancedCalendar({
               );
             })}
           </div>
+
+          <DayTimeStrip
+            dateIso={selectedDate}
+            isToday={selectedDate === todayStr}
+            items={selectedItems}
+            clockFormat={clockFormat}
+            onSelectBlock={openItem}
+            onCreateAtHour={openCreate}
+            onOpenDayView={handleOpenDayView}
+          />
 
           <div className="sr-cal-day-feed">
             <div className="sr-day-feed-head">
@@ -517,20 +864,23 @@ function AdvancedCalendar({
         </div>
       )}
 
-      {/* DAY VIEW */}
+      {/* DAY VIEW: Interactive Hourly Time-Block Grid */}
       {view === 'day' && (
         <div key="day" className="sr-day-view sr-view-enter">
           <div className="sr-day-feed-head">
             <strong>{fmtDateOrdinal(selectedDate)}</strong>
-            <button type="button" className="sr-link-btn" onClick={() => openCreate(selectedDate)}>+ Add event</button>
+            <button type="button" className="sr-link-btn" onClick={() => openCreate(selectedDate, 9)}>+ Block</button>
           </div>
-          {selectedItems.length === 0 ? (
-            <div className="sr-cal-empty">No events scheduled.</div>
-          ) : (
-            <div className="sr-ev-list">
-              {selectedItems.map(renderPill)}
-            </div>
-          )}
+          <DayTimeGrid
+            dateIso={selectedDate}
+            isToday={selectedDate === todayStr}
+            items={selectedItems}
+            clockFormat={clockFormat}
+            expanded={expanded}
+            onSelectBlock={openItem}
+            onCreateAtHour={openCreate}
+            onMoveBlock={onMoveEvent}
+          />
         </div>
       )}
 

@@ -410,7 +410,10 @@ def upsert_target(database_mod: Any, user_id: str, payload: dict[str, Any]) -> t
                     user_id, clean["subject_code"], clean["title"], clean["notes"], clean["period"],
                     clean["target_date"], clean["target_minutes"], clean["status"], comp_at,
                 ))
-                tid = int(dict(cur.fetchone())["id"])
+                ret_row = cur.fetchone()
+                if not ret_row:
+                    raise RuntimeError("Failed to read inserted target id.")
+                tid = int(dict(ret_row)["id"])
             else:
                 cur.execute("""
                     INSERT INTO study_targets (user_id, subject_code, title, notes, period, target_date, target_minutes, status, completed_at)
