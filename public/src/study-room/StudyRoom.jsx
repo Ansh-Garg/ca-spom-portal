@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { studyRoomApi, loadCachedSnapshot } from './api.js';
 import { playChime, sendBrowserNotification } from './audio.js';
 import { todayISO, SUBJECT_LABEL_MAP, fmtDateOrdinal } from './utils.js';
@@ -184,7 +185,6 @@ export default function StudyRoom() {
     return () => {
       window.removeEventListener('online', onOnline);
       clearTimeout(syncedTimerRef.current);
-      document.body.classList.remove('sr-topnav-pinned');
     };
   }, [refresh]);
 
@@ -333,6 +333,33 @@ export default function StudyRoom() {
       (cur) => ({ ...cur, reminders: (cur.reminders || []).filter((r) => r.id !== id) }),
     ),
     onUpsertEvent: (payload) => act(() => studyRoomApi.upsertEvent(payload)),
+    onToggleEventStatus: (item) => {
+      const nextStatus = item.status === 'completed' ? 'scheduled' : 'completed';
+      const payload = {
+        id: item.id,
+        title: item.title,
+        category: item.category || 'study',
+        subject_code: item.subject_code || 'GENERAL',
+        chapter_code: item.chapter_code || '',
+        event_date: item.date || item.event_date,
+        start_time: item.start_time || '',
+        end_time: item.end_time || '',
+        duration_minutes: item.duration_minutes || 60,
+        notes: item.notes || '',
+        status: nextStatus,
+        expected_updated_at: item.updated_at || '',
+      };
+      return act(
+        () => studyRoomApi.upsertEvent(payload),
+        null,
+        (cur) => ({
+          ...cur,
+          events: (cur.events || []).map((ev) => (
+            ev.id === item.id ? { ...ev, status: nextStatus } : ev
+          )),
+        }),
+      );
+    },
     onMoveEvent: (payload) => act(
       () => studyRoomApi.moveEvent(payload),
       null,
@@ -441,6 +468,7 @@ export default function StudyRoom() {
         dbChapters={snap.db_chapters}
         onSaveSettings={handlers.onSaveSettings}
         onUpsertEvent={handlers.onUpsertEvent}
+        onToggleEventStatus={handlers.onToggleEventStatus}
         onMoveEvent={handlers.onMoveEvent}
         onDeleteEvent={handlers.onDeleteEvent}
         onToggleTarget={handlers.onToggleTarget}
@@ -548,6 +576,7 @@ export default function StudyRoom() {
                   dbChapters={snap.db_chapters}
                   onSaveSettings={handlers.onSaveSettings}
                   onUpsertEvent={handlers.onUpsertEvent}
+                  onToggleEventStatus={handlers.onToggleEventStatus}
                   onMoveEvent={handlers.onMoveEvent}
                   onDeleteEvent={handlers.onDeleteEvent}
                   onToggleTarget={handlers.onToggleTarget}
@@ -597,6 +626,7 @@ export default function StudyRoom() {
                 <SettingsDrawer
                   icaiSchedule={snap.icai_schedule}
                   mission={snap.mission}
+                  personalization={snap.personalization}
                   settings={snap.settings}
                   reminders={snap.reminders}
                   onSaveSettings={handlers.onSaveSettings}
@@ -611,8 +641,8 @@ export default function StudyRoom() {
         </div>
       )}
 
-      {/* Milestone Editor Modal */}
-      {editingMs && (
+      {/* Milestone Editor Modal (portaled to body for reliable full-viewport centering) */}
+      {editingMs && createPortal(
         <div className="sr-modal-backdrop" role="dialog" aria-modal="true" aria-label="Edit milestone" onClick={() => setEditingMs(null)}>
           <div className="sr-modal card" onClick={(e) => e.stopPropagation()}>
             <div className="sr-modal-head">
@@ -663,7 +693,8 @@ export default function StudyRoom() {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

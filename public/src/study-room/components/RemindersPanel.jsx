@@ -1,23 +1,37 @@
-import React, { useState } from 'react';
-import { SUBJECT_OPTIONS, SUBJECT_LABEL_MAP, todayISO } from '../utils.js';
+import React, { useState, useMemo, useEffect } from 'react';
+import { SUBJECT_LABEL_MAP, getActiveSubjectOptions, todayISO } from '../utils.js';
 import { getNotificationPermission, requestNotificationPermission, playChime } from '../audio.js';
 import { IconBell, IconPlus, IconTrash, IconEdit, IconVolume } from '../icons.jsx';
 
-const EMPTY_REM = () => ({
-  id: null,
-  label: '',
-  subject_code: 'FR',
-  remind_time: '07:00',
-  repeat_mode: 'daily',
-  specific_date: todayISO(),
-  is_enabled: true,
-});
+export default function RemindersPanel({
+  reminders = [],
+  personalization,
+  onSaveReminder,
+  onToggleReminder,
+  onDeleteReminder,
+}) {
+  const activeSubjects = useMemo(() => getActiveSubjectOptions(personalization), [personalization]);
+  const defaultCode = activeSubjects[0]?.code || 'GENERAL';
+  const makeEmpty = () => ({
+    id: null,
+    label: '',
+    subject_code: defaultCode,
+    remind_time: '07:00',
+    repeat_mode: 'daily',
+    specific_date: todayISO(),
+    is_enabled: true,
+  });
 
-export default function RemindersPanel({ reminders = [], onSaveReminder, onToggleReminder, onDeleteReminder }) {
   const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState(EMPTY_REM);
+  const [form, setForm] = useState(() => makeEmpty());
   const [perm, setPerm] = useState(() => getNotificationPermission());
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!form.id && form.subject_code !== 'GENERAL' && !activeSubjects.some((s) => s.code === form.subject_code)) {
+      setForm((f) => ({ ...f, subject_code: defaultCode }));
+    }
+  }, [activeSubjects, defaultCode, form.id, form.subject_code]);
 
   const handleEnableNotifications = async () => {
     const res = await requestNotificationPermission();
@@ -31,7 +45,7 @@ export default function RemindersPanel({ reminders = [], onSaveReminder, onToggl
     try {
       await onSaveReminder(form);
       setFormOpen(false);
-      setForm(EMPTY_REM());
+      setForm(makeEmpty());
     } finally {
       setSaving(false);
     }
@@ -41,7 +55,7 @@ export default function RemindersPanel({ reminders = [], onSaveReminder, onToggl
     setForm({
       id: r.id,
       label: r.label || '',
-      subject_code: r.subject_code || 'FR',
+      subject_code: r.subject_code || defaultCode,
       remind_time: r.remind_time || '07:00',
       repeat_mode: r.repeat_mode || 'daily',
       specific_date: r.specific_date || todayISO(),
@@ -62,7 +76,7 @@ export default function RemindersPanel({ reminders = [], onSaveReminder, onToggl
             <IconVolume style={{ width: 14, height: 14 }} />
             Test Chime
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => { setForm(EMPTY_REM()); setFormOpen(true); }}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => { setForm(makeEmpty()); setFormOpen(true); }}>
             <IconPlus style={{ width: 14, height: 14 }} />
             Add Alarm
           </button>
@@ -94,7 +108,7 @@ export default function RemindersPanel({ reminders = [], onSaveReminder, onToggl
               />
             </label>
             <label className="sr-field">
-              <span>Time (24h)</span>
+              <span>Time</span>
               <input type="time" className="input" value={form.remind_time} onChange={(e) => setForm((f) => ({ ...f, remind_time: e.target.value }))} required />
             </label>
             <label className="sr-field">
@@ -114,9 +128,13 @@ export default function RemindersPanel({ reminders = [], onSaveReminder, onToggl
             <label className="sr-field">
               <span>Subject</span>
               <select className="select" value={form.subject_code} onChange={(e) => setForm((f) => ({ ...f, subject_code: e.target.value }))}>
-                {SUBJECT_OPTIONS.map((s) => (
+                {activeSubjects.map((s) => (
                   <option key={s.code} value={s.code}>{s.label}</option>
                 ))}
+                {form.id && form.subject_code && form.subject_code !== 'GENERAL' && !activeSubjects.some((s) => s.code === form.subject_code) && (
+                  <option value={form.subject_code}>{SUBJECT_LABEL_MAP[form.subject_code] || form.subject_code} (inactive)</option>
+                )}
+                <option value="GENERAL">General</option>
               </select>
             </label>
           </div>

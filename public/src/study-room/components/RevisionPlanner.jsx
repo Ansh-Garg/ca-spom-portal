@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { SUBJECT_LABEL_MAP, REVISION_STAGE_LABELS, fmtDateOrdinal, getActiveSubjectOptions, todayISO } from '../utils.js';
+import { SUBJECT_LABEL_MAP, REVISION_STAGE_LABELS, fmtDateOrdinal, getActiveSubjectOptions, getChaptersForSubject, todayISO } from '../utils.js';
 import { IconPlus, IconCheck, IconTrash, IconRefresh } from '../icons.jsx';
 
 export default function RevisionPlanner({
@@ -25,13 +25,10 @@ export default function RevisionPlanner({
     }
   }, [activeSubjects, subjectCode]);
 
-  const chapterSuggestions = useMemo(() => {
-    const sc = subjectCode.toUpperCase();
-    return dbChapters.filter((ch) => {
-      const sn = String(ch.set_name || '').toUpperCase();
-      return (sc === 'LAW_SPOM' && sn === 'A') || (sc === 'SCPM_SPOM' && sn === 'B') || sn === sc || String(ch.code || '').toUpperCase().startsWith(`${sc}_`);
-    });
-  }, [dbChapters, subjectCode]);
+  const chapterSuggestions = useMemo(
+    () => getChaptersForSubject(subjectCode, dbChapters),
+    [dbChapters, subjectCode],
+  );
 
   const buckets = useMemo(() => {
     const due = [];

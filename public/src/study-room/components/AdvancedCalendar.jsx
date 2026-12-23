@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   SUBJECT_LABEL_MAP,
   fmtClock,
@@ -7,10 +8,11 @@ import {
   fmtDateWithDayOrdinal,
   fmtTimePref,
   getActiveSubjectOptions,
+  getChaptersForSubject,
   pad2,
   todayISO,
 } from '../utils.js';
-import { IconChevLeft, IconChevRight, IconClose, IconPlus, IconTrash } from '../icons.jsx';
+import { IconCheck, IconChevLeft, IconChevRight, IconClose, IconEdit, IconPlus, IconTrash } from '../icons.jsx';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -186,6 +188,8 @@ const DayTimeGrid = memo(function DayTimeGrid({
   clockFormat,
   expanded,
   onSelectBlock,
+  onToggleDone,
+  onDeleteBlock,
   onCreateAtHour,
   onMoveBlock,
 }) {
@@ -251,16 +255,48 @@ const DayTimeGrid = memo(function DayTimeGrid({
           <span className="sr-tgrid-allday-lbl">Unscheduled</span>
           <div className="sr-tgrid-allday-chips">
             {untimed.map((it) => (
-              <button
-                key={it.uid}
-                type="button"
-                className={`sr-ev-pill sr-ev-pill--inline is-${it.category}${it.status === 'completed' ? ' is-done' : ''}`}
-                onClick={() => onSelectBlock(it)}
-                title={it.title}
-              >
-                <span className={`sr-ev-dot is-${it.category}`} aria-hidden="true" />
-                <span className="sr-ev-pill-txt">{it.title}</span>
-              </button>
+              <div key={it.uid} className={`sr-ev-row sr-ev-row--inline${it.status === 'completed' ? ' is-done' : ''}`}>
+                <button
+                  type="button"
+                  className={`sr-ev-pill sr-ev-pill--inline is-${it.category}${it.status === 'completed' ? ' is-done' : ''}`}
+                  onClick={() => onSelectBlock(it)}
+                  title={it.title}
+                >
+                  <span className={`sr-ev-dot is-${it.category}`} aria-hidden="true" />
+                  <span className="sr-ev-pill-txt">{it.title}</span>
+                </button>
+                {it.kind === 'event' && (
+                  <div className="sr-ev-actions sr-ev-actions--inline">
+                    <button
+                      type="button"
+                      className="sr-ev-act-btn is-done"
+                      aria-label={it.status === 'completed' ? `Reopen ${it.title}` : `Complete ${it.title}`}
+                      title={it.status === 'completed' ? 'Mark scheduled' : 'Mark complete'}
+                      onClick={(e) => { e.stopPropagation(); onToggleDone(it); }}
+                    >
+                      <IconCheck style={{ width: 11, height: 11 }} />
+                    </button>
+                    <button
+                      type="button"
+                      className="sr-ev-act-btn"
+                      aria-label={`Edit ${it.title}`}
+                      title="Edit event"
+                      onClick={(e) => { e.stopPropagation(); onSelectBlock(it); }}
+                    >
+                      <IconEdit style={{ width: 11, height: 11 }} />
+                    </button>
+                    <button
+                      type="button"
+                      className="sr-ev-act-btn is-del"
+                      aria-label={`Delete ${it.title}`}
+                      title="Delete event"
+                      onClick={(e) => { e.stopPropagation(); onDeleteBlock(it.id); }}
+                    >
+                      <IconTrash style={{ width: 11, height: 11 }} />
+                    </button>
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         </div>
@@ -296,9 +332,10 @@ const DayTimeGrid = memo(function DayTimeGrid({
               const leftPct = col * widthPct;
               const execState = getExecutionState(item, isToday, nowMin);
               return (
-                <button
+                <div
                   key={item.uid}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   draggable={item.draggable}
                   onDragStart={(e) => {
                     if (!item.draggable) return;
@@ -307,6 +344,13 @@ const DayTimeGrid = memo(function DayTimeGrid({
                   }}
                   onDragEnd={() => { setDragBlock(null); setDropHour(null); }}
                   onClick={(e) => { e.stopPropagation(); onSelectBlock(item); }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      onSelectBlock(item);
+                    }
+                  }}
                   className={`sr-tgrid-blk is-${item.category} is-exec-${execState}`}
                   style={{
                     top: `${top}px`,
@@ -323,7 +367,38 @@ const DayTimeGrid = memo(function DayTimeGrid({
                       {execState === 'active' ? ' · NOW' : execState === 'done' ? ' · Done' : ''}
                     </span>
                   )}
-                </button>
+                  {item.kind === 'event' && (
+                    <div className="sr-tgrid-blk-actions" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="sr-ev-act-btn is-done"
+                        aria-label={item.status === 'completed' ? `Reopen ${item.title}` : `Complete ${item.title}`}
+                        title={item.status === 'completed' ? 'Mark scheduled' : 'Mark complete'}
+                        onClick={(e) => { e.stopPropagation(); onToggleDone(item); }}
+                      >
+                        <IconCheck style={{ width: 11, height: 11 }} />
+                      </button>
+                      <button
+                        type="button"
+                        className="sr-ev-act-btn"
+                        aria-label={`Edit ${item.title}`}
+                        title="Edit event"
+                        onClick={(e) => { e.stopPropagation(); onSelectBlock(item); }}
+                      >
+                        <IconEdit style={{ width: 11, height: 11 }} />
+                      </button>
+                      <button
+                        type="button"
+                        className="sr-ev-act-btn is-del"
+                        aria-label={`Delete ${item.title}`}
+                        title="Delete event"
+                        onClick={(e) => { e.stopPropagation(); onDeleteBlock(item.id); }}
+                      >
+                        <IconTrash style={{ width: 11, height: 11 }} />
+                      </button>
+                    </div>
+                  )}
+                </div>
               );
             })}
 
@@ -401,6 +476,7 @@ function AdvancedCalendar({
   expanded = false,
   onSaveSettings,
   onUpsertEvent,
+  onToggleEventStatus,
   onMoveEvent,
   onDeleteEvent,
   onToggleTarget,
@@ -669,14 +745,35 @@ function AdvancedCalendar({
 
   const selectedItems = itemsByDate[selectedDate] || [];
 
-  const evChapters = useMemo(() => {
-    if (!evForm?.subject_code) return [];
-    const sc = evForm.subject_code.toUpperCase();
-    return dbChapters.filter((ch) => {
-      const sn = String(ch.set_name || '').toUpperCase();
-      return (sc === 'LAW_SPOM' && sn === 'A') || (sc === 'SCPM_SPOM' && sn === 'B') || sn === sc || String(ch.code || '').toUpperCase().startsWith(`${sc}_`);
-    });
-  }, [evForm?.subject_code, dbChapters]);
+  const handleToggleItemDone = useCallback((item) => {
+    if (item.kind === 'event') {
+      if (onToggleEventStatus) {
+        onToggleEventStatus(item);
+      } else {
+        onUpsertEvent({
+          id: item.id,
+          title: item.title,
+          category: item.category || 'study',
+          subject_code: item.subject_code || 'GENERAL',
+          chapter_code: item.chapter_code || '',
+          event_date: item.date,
+          start_time: item.start_time || '',
+          end_time: item.end_time || '',
+          duration_minutes: item.duration_minutes || 60,
+          notes: item.notes || '',
+          status: item.status === 'completed' ? 'scheduled' : 'completed',
+          expected_updated_at: item.updated_at || '',
+        });
+      }
+    } else if (item.kind === 'target') {
+      onToggleTarget(item.id);
+    }
+  }, [onToggleEventStatus, onUpsertEvent, onToggleTarget]);
+
+  const evChapters = useMemo(
+    () => getChaptersForSubject(evForm?.subject_code, dbChapters),
+    [evForm?.subject_code, dbChapters],
+  );
 
   const headerTitle = (() => {
     if (view === 'month') return `${MONTH_NAMES[cursorDt.getMonth()]} ${cursorDt.getFullYear()}`;
@@ -689,24 +786,67 @@ function AdvancedCalendar({
     return 'Next 30 Days';
   })();
 
-  const renderPill = (it) => (
-    <button
-      key={it.uid}
-      type="button"
-      draggable={it.draggable}
-      onDragStart={() => it.draggable && setDragEvent(it)}
-      onDragEnd={() => { setDragEvent(null); setDropDate(null); }}
-      className={`sr-ev-pill is-${it.category}${it.status === 'completed' ? ' is-done' : ''}`}
-      onClick={() => openItem(it)}
-      title={it.draggable ? `${it.title} (drag to reschedule)` : it.title}
-    >
-      <span className={`sr-ev-dot is-${it.category}`} aria-hidden="true" />
-      <span className="sr-ev-pill-txt">
-        {it.start_time ? `${fmtTimePref(it.start_time, clockFormat)} ` : ''}
-        {it.title}
-      </span>
-    </button>
-  );
+  const renderPill = (it) => {
+    const canModify = it.kind === 'event';
+    const canToggle = it.kind === 'event' || it.kind === 'target';
+    return (
+      <div
+        key={it.uid}
+        draggable={it.draggable}
+        onDragStart={() => it.draggable && setDragEvent(it)}
+        onDragEnd={() => { setDragEvent(null); setDropDate(null); }}
+        className={`sr-ev-row is-${it.category}${it.status === 'completed' ? ' is-done' : ''}${canModify ? ' is-editable' : ''}`}
+      >
+        <button
+          type="button"
+          className={`sr-ev-pill is-${it.category}${it.status === 'completed' ? ' is-done' : ''}`}
+          onClick={() => openItem(it)}
+          title={it.draggable ? `${it.title} (click to edit or drag to reschedule)` : it.title}
+        >
+          <span className={`sr-ev-dot is-${it.category}`} aria-hidden="true" />
+          <span className="sr-ev-pill-txt">
+            {it.start_time ? `${fmtTimePref(it.start_time, clockFormat)} ` : ''}
+            {it.title}
+          </span>
+        </button>
+        {canToggle && (
+          <div className="sr-ev-actions">
+            <button
+              type="button"
+              className="sr-ev-act-btn is-done"
+              aria-label={it.status === 'completed' ? `Reopen ${it.title}` : `Complete ${it.title}`}
+              title={it.status === 'completed' ? 'Mark pending' : 'Mark complete'}
+              onClick={(e) => { e.stopPropagation(); handleToggleItemDone(it); }}
+            >
+              <IconCheck style={{ width: 12, height: 12 }} />
+            </button>
+            {canModify && (
+              <>
+                <button
+                  type="button"
+                  className="sr-ev-act-btn"
+                  aria-label={`Edit ${it.title}`}
+                  title="Edit event"
+                  onClick={(e) => { e.stopPropagation(); openItem(it); }}
+                >
+                  <IconEdit style={{ width: 12, height: 12 }} />
+                </button>
+                <button
+                  type="button"
+                  className="sr-ev-act-btn is-del"
+                  aria-label={`Delete ${it.title}`}
+                  title="Delete event"
+                  onClick={(e) => { e.stopPropagation(); onDeleteEvent(it.id); }}
+                >
+                  <IconTrash style={{ width: 12, height: 12 }} />
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <aside className={`sr-zone sr-zone-right${expanded ? ' is-expanded' : ''}`} aria-label="Calendar and Live Clock">
@@ -878,6 +1018,8 @@ function AdvancedCalendar({
             clockFormat={clockFormat}
             expanded={expanded}
             onSelectBlock={openItem}
+            onToggleDone={handleToggleItemDone}
+            onDeleteBlock={onDeleteEvent}
             onCreateAtHour={openCreate}
             onMoveBlock={onMoveEvent}
           />
@@ -912,8 +1054,8 @@ function AdvancedCalendar({
         <span><i className="sr-ev-dot is-exam" />Exam</span>
       </div>
 
-      {/* Event Editor Modal */}
-      {evModal && evForm && (
+      {/* Event Editor Modal (portaled to body to escape zone layout containment) */}
+      {evModal && evForm && createPortal(
         <div className="sr-modal-backdrop" role="dialog" aria-modal="true" aria-label="Calendar event" onClick={() => setEvModal(false)}>
           <div className="sr-modal card" onClick={(e) => e.stopPropagation()}>
             <div className="sr-modal-head">
@@ -954,6 +1096,9 @@ function AdvancedCalendar({
                     {activeSubjects.map((s) => (
                       <option key={s.code} value={s.code}>{s.label}</option>
                     ))}
+                    {evForm.id && evForm.subject_code && evForm.subject_code !== 'GENERAL' && !activeSubjects.some((s) => s.code === evForm.subject_code) && (
+                      <option value={evForm.subject_code}>{SUBJECT_LABEL_MAP[evForm.subject_code] || evForm.subject_code} (inactive)</option>
+                    )}
                     <option value="GENERAL">General</option>
                   </select>
                 </label>
@@ -968,16 +1113,17 @@ function AdvancedCalendar({
                     </select>
                   </label>
                 )}
-                <label className="sr-field">
+                <label className="sr-field sr-field--wide">
                   <span>Date ({fmtDateOrdinal(evForm.event_date)})</span>
                   <input type="date" className="input" value={evForm.event_date} onChange={(e) => setEvForm((f) => ({ ...f, event_date: e.target.value }))} required />
                 </label>
                 <label className="sr-field">
-                  <span>Time (Start / End)</span>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <input type="time" className="input" value={evForm.start_time} onChange={(e) => setEvForm((f) => ({ ...f, start_time: e.target.value }))} />
-                    <input type="time" className="input" value={evForm.end_time} onChange={(e) => setEvForm((f) => ({ ...f, end_time: e.target.value }))} />
-                  </div>
+                  <span>Start Time</span>
+                  <input type="time" className="input" style={{ width: '100%', minWidth: 0 }} value={evForm.start_time} onChange={(e) => setEvForm((f) => ({ ...f, start_time: e.target.value }))} />
+                </label>
+                <label className="sr-field">
+                  <span>End Time</span>
+                  <input type="time" className="input" style={{ width: '100%', minWidth: 0 }} value={evForm.end_time} onChange={(e) => setEvForm((f) => ({ ...f, end_time: e.target.value }))} />
                 </label>
               </div>
               <label className="sr-field">
@@ -1010,7 +1156,8 @@ function AdvancedCalendar({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </aside>
   );

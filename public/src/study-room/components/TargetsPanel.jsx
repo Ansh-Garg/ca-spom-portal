@@ -160,6 +160,9 @@ export default function TargetsPanel({
                 {activeSubjects.map((s) => (
                   <option key={s.code} value={s.code}>{s.label}</option>
                 ))}
+                {form.id && form.subject_code && form.subject_code !== 'GENERAL' && !activeSubjects.some((s) => s.code === form.subject_code) && (
+                  <option value={form.subject_code}>{SUBJECT_LABEL_MAP[form.subject_code] || form.subject_code} (inactive)</option>
+                )}
                 <option value="GENERAL">General</option>
               </select>
             </label>

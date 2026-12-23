@@ -627,7 +627,7 @@ const app = {
     const inStudyRoom = Boolean(authenticated) && (this.activeTab === 'study-room' || !this.activeTab);
     document.body.classList.toggle('sr-workspace-active', inStudyRoom);
     if (!authenticated) {
-      document.body.classList.remove('sr-topnav-pinned');
+      document.body.classList.remove('sr-workspace-active');
     }
     if (landing) landing.style.display = authenticated ? 'none' : 'block';
     if (shell) shell.style.display = authenticated ? 'block' : 'none';
@@ -706,8 +706,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261223d', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261223d', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261223f', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261223f', 'pl-features-bundle')
     ]);
   },
 
@@ -1988,9 +1988,6 @@ const app = {
 
     this.activeTab = tabName;
     document.body.classList.toggle('sr-workspace-active', tabName === 'study-room');
-    if (tabName !== 'study-room') {
-      document.body.classList.remove('sr-topnav-pinned');
-    }
     if (tabName !== 'mock' && tabName !== 'practice') {
       if (this.mockExam) this.mockExam.active = false;
       if (this.practiceState) this.practiceState.active = false;

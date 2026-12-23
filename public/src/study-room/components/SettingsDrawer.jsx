@@ -14,6 +14,7 @@ const FALLBACK_ATTEMPTS = [
 export default function SettingsDrawer({
   icaiSchedule,
   mission,
+  personalization,
   settings,
   reminders = [],
   onSaveSettings,
@@ -231,6 +232,7 @@ export default function SettingsDrawer({
       {/* Study Alarms */}
       <RemindersPanel
         reminders={reminders}
+        personalization={personalization}
         onSaveReminder={onSaveReminder}
         onToggleReminder={onToggleReminder}
         onDeleteReminder={onDeleteReminder}

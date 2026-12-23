@@ -9,12 +9,10 @@ export const ALL_SUBJECT_OPTIONS = [
   { code: 'SCPM_SPOM', label: 'SPOM B · SCPM', name: 'Strategic Cost and Performance Management', isSpom: true },
 ];
 
-export const SUBJECT_OPTIONS = [
+export const SUBJECT_LABEL_MAP = [
   ...ALL_SUBJECT_OPTIONS,
   { code: 'GENERAL', label: 'General', name: 'General' },
-];
-
-export const SUBJECT_LABEL_MAP = SUBJECT_OPTIONS.reduce((acc, s) => {
+].reduce((acc, s) => {
   acc[s.code] = s.label;
   return acc;
 }, {});
@@ -24,6 +22,42 @@ export function getActiveSubjectOptions(personalization) {
   if (!activeCodes || activeCodes.length === 0) return ALL_SUBJECT_OPTIONS.slice(0, 6);
   const set = new Set(activeCodes);
   return ALL_SUBJECT_OPTIONS.filter((s) => set.has(s.code));
+}
+
+/** Return chapter objects matching a subject code (plus optional checklist items). */
+export function getChaptersForSubject(subjectCode, dbChapters = [], checklist = null) {
+  const sub = String(subjectCode || '').toUpperCase();
+  if (!sub || sub === 'GENERAL') return [];
+  const out = [];
+  const seen = new Set();
+  const push = (code, name) => {
+    const cleanName = String(name || '').trim();
+    if (!cleanName) return;
+    const key = cleanName.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ code: String(code || cleanName), name: cleanName });
+  };
+  (Array.isArray(dbChapters) ? dbChapters : []).forEach((ch) => {
+    const setCode = String(ch.set_name || '').toUpperCase();
+    const chCode = String(ch.code || '').toUpperCase();
+    if (
+      (sub === 'LAW_SPOM' && setCode === 'A') ||
+      (sub === 'SCPM_SPOM' && setCode === 'B') ||
+      setCode === sub ||
+      chCode.startsWith(`${sub}_`)
+    ) {
+      push(ch.code || ch.name, ch.name);
+    }
+  });
+  if (Array.isArray(checklist)) {
+    checklist.forEach((c) => {
+      if (String(c.subject_code || '').toUpperCase() === sub && c.status !== 'revised') {
+        push(c.chapter_code || c.title, c.title);
+      }
+    });
+  }
+  return out;
 }
 
 export const CHECKLIST_STATUS_META = {
@@ -129,10 +163,6 @@ export function fmtNumIN(n) {
   } catch (e) {
     return String(n || 0);
   }
-}
-
-export function fmtDateIN(iso) {
-  return fmtDateOrdinal(iso);
 }
 
 export function fmtMinutes(mins) {

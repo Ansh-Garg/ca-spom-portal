@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, memo } from 'react';
-import { SUBJECT_LABEL_MAP, getActiveSubjectOptions, pad2 } from '../utils.js';
+import { SUBJECT_LABEL_MAP, getActiveSubjectOptions, getChaptersForSubject, pad2 } from '../utils.js';
 import { playChime, playStartBeep, sendBrowserNotification, unlockAudio } from '../audio.js';
 import { STUDY_QUOTES } from '../quotes.js';
 import { IconPause, IconPlay, IconRefresh, IconReset, IconSkip, IconVolume, IconVolumeOff } from '../icons.jsx';
@@ -72,35 +72,10 @@ function CentreZone({
   }, [activeSubjects, subjectCode]);
 
   // Dependent chapter list filtered exclusively for the selected subject
-  const chapterOptions = useMemo(() => {
-    const names = [];
-    const seen = new Set();
-    const push = (t) => {
-      const s = String(t || '').trim();
-      if (s && !seen.has(s.toLowerCase())) {
-        seen.add(s.toLowerCase());
-        names.push(s);
-      }
-    };
-    const subMatch = subjectCode.toUpperCase();
-    dbChapters.forEach((ch) => {
-      const setCode = String(ch.set_name || '').toUpperCase();
-      if (
-        (subMatch === 'LAW_SPOM' && setCode === 'A') ||
-        (subMatch === 'SCPM_SPOM' && setCode === 'B') ||
-        setCode === subMatch ||
-        String(ch.code || '').toUpperCase().startsWith(`${subMatch}_`)
-      ) {
-        push(ch.name);
-      }
-    });
-    checklist.forEach((c) => {
-      if (String(c.subject_code || '').toUpperCase() === subMatch && c.status !== 'revised') {
-        push(c.title);
-      }
-    });
-    return names;
-  }, [dbChapters, checklist, subjectCode]);
+  const chapterOptions = useMemo(
+    () => getChaptersForSubject(subjectCode, dbChapters, checklist).map((c) => c.name),
+    [dbChapters, checklist, subjectCode],
+  );
 
   const totalSec = Math.max(60, Number(durations[mode] || 25) * 60);
 

@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261223d">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261223d">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261223d">
+  <link rel="stylesheet" href="dist/styles.css?v=20261223f">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261223f">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261223f">
 </head>
 <body>
 
@@ -1815,13 +1815,11 @@
 
   <!-- App Scripts -->
   <!-- Forced Password Reset Modal (shown when must_reset_password=1 or API returns password_reset_required) -->
-  <div id="force-reset-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="force-reset-title">
-    <div class="modal-card u-modal-auth">
-      <div class="u-modal-head">
-        <div>
-          <h2 id="force-reset-title" class="modal-title">Reset your password</h2>
-          <p class="u-modal-sub">A password reset is required before continuing.</p>
-        </div>
+  <div id="force-reset-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="force-reset-title">
+    <div class="modal-content u-m-0" style="max-width:420px;width:calc(100% - 32px);">
+      <div class="u-mb-3">
+        <h3 id="force-reset-title" class="modal-title u-m-0">Reset your password</h3>
+        <p class="u-modal-sub" style="margin:4px 0 0;">A password reset is required before continuing.</p>
       </div>
       <form onsubmit="app.submitForcePasswordReset(event)">
         <div class="form-group">
@@ -1844,7 +1842,7 @@
     </div>
   </div>
 
-  <script src="dist/app.js?v=20261223d" defer></script>
+  <script src="dist/app.js?v=20261223f" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
