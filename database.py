@@ -2730,8 +2730,10 @@ def _format_user_row(row):
     pw_hash = d.pop('password_hash', None)
     d.pop('totp_secret', None)
     d.pop('totp_backup_codes_json', None)
+    d.pop('totp_last_used_step', None)
     d['has_password'] = bool(pw_hash)
     d['totp_enabled'] = bool(d.get('totp_enabled'))
+    d['must_reset_password'] = bool(d.get('must_reset_password'))
     d['is_internal'] = bool(d.get('is_internal'))
     d['is_suspended'] = bool(d.get('is_suspended'))
     if not d.get('handle') and d.get('username'):
@@ -3168,9 +3170,9 @@ def set_user_password(user_id, new_password):
         cursor.execute("INSERT INTO users (user_id, username, auth_type, password_hash, name) VALUES (?, ?, ?, ?, ?)",
                        (user_id, user_id, auth_type, pw_hash, "Guest Student" if auth_type == 'guest' else "Google User"))
     else:
-        cursor.execute("UPDATE users SET password_hash = ? WHERE user_id = ?", (pw_hash, user_id))
+        cursor.execute("UPDATE users SET password_hash = ?, must_reset_password = 0 WHERE user_id = ?", (pw_hash, user_id))
     conn.commit()
-    cursor.execute("SELECT user_id, username, auth_type, password_hash, email, name, picture, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
+    cursor.execute("SELECT user_id, username, handle, auth_type, role, password_hash, email, name, display_name, picture, must_reset_password, totp_enabled, is_internal, is_suspended, created_at, last_login_at FROM users WHERE user_id = ?", (user_id,))
     row = cursor.fetchone()
     conn.close()
     return _format_user_row(row) if row else None

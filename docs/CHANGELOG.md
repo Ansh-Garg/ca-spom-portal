@@ -1,5 +1,9 @@
 # Changelog (`docs/CHANGELOG.md`)
 
+## 2026-12-23 — Forced Password Reset Flow & Admin Change Password UI (`v=20261223d`)
+- **Backend fix (`database.py`, `server.py`):** Fixed `set_user_password()` to clear `must_reset_password = 0`, normalized `must_reset_password` as a boolean (and stripped `totp_last_used_step`) in `_format_user_row()`, allowed `/api/auth/set-password` in the `must_reset_password` gate, and aliased `/api/user/password` to the same handler.
+- **Main App & Admin Console UI (`public/index.html`, `public/app.js`, `private_admin/admin.html`, `private_admin/admin.js`):** Added `#force-reset-modal` (auto-opens whenever `profile.must_reset_password` is true or any API returns `403 password_reset_required`), added a **Change Password** button and modal inside the Admin Console sidebar (auto-opens when reset is required), and rotated `csrfToken` cleanly after password updates. Bumped cache version to `20261223d`.
+
 ## 2026-12-23 — Live Neon Postgres `COALESCE` Crash Fix & ~10x Study Room Speedup (`v=20261223c`)
 - **Root-cause crash fix (`app/study_room_repo.py`):** Fixed `psycopg.errors.DatatypeMismatch: COALESCE types text and integer cannot be matched` in `get_unified_recommendations()` by casting `COALESCE(CAST(c.weightage AS TEXT), '10')` and switching `qs.due_at <= ?` to `qs.due_at <= CURRENT_TIMESTAMP`. This resolved `"Temporary server error. Please retry."` on initial load in production.
 - **Single round-trip Postgres snapshot (`app/study_room_repo.py`, `server.py`):** Added `_fetch_pg_snapshot_bundle()` using one `json_build_object(...)` query on PostgreSQL (cutting 11+ sequential `~270ms` Neon round-trips down to 1 round-trip), cached `global:sr_subjects` alongside `global:sr_chapters` for 300s, and parallelised `/api/user/preferences` + `/api/v1/subjects` during app boot in `public/app.js`. Bumped cache version to `20261223c`.

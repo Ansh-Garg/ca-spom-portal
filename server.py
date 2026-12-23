@@ -1577,7 +1577,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             if not self.verify_csrf(sess):
                 self.send_json({"success": False, "error": "Invalid or missing CSRF token"}, status_code=403)
                 return
-            if profile.get("must_reset_password") and path not in ("/api/user/password", "/api/auth/recover", "/api/auth/logout"):
+            if profile.get("must_reset_password") and path not in ("/api/auth/set-password", "/api/user/password", "/api/auth/recover", "/api/auth/logout"):
                 self.send_json({"success": False, "error": "password_reset_required", "message": "Password reset required before continuing."}, status_code=403)
                 return
 
@@ -2304,8 +2304,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": False, "error": str(e)}, status_code=400)
             return
 
-        # 17. Set / Update Password + Invalidate All Other Sessions
-        elif path == "/api/auth/set-password":
+        # 17. Set / Update Password + Clear must_reset_password + Rotate Session
+        elif path in ("/api/auth/set-password", "/api/user/password"):
             try:
                 data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
                 password = (data.get('password') or '').strip()

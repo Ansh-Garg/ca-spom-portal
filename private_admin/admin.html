@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>PrepLedger Admin Console</title>
-  <link rel="stylesheet" href="/design-system.css?v=20261223c">
-  <link rel="stylesheet" href="/admin.css?v=20261223c">
+  <link rel="stylesheet" href="/design-system.css?v=20261223d">
+  <link rel="stylesheet" href="/admin.css?v=20261223d">
 </head>
 <body>
   <div class="adm-shell">
@@ -21,7 +21,8 @@
       <button type="button" class="adm-nav-btn" data-sec="analytics" onclick="adm.show('analytics')">Analytics</button>
       <button type="button" class="adm-nav-btn" data-sec="system" onclick="adm.show('system')">System &amp; Flags</button>
       <button type="button" class="adm-nav-btn" data-sec="audit" onclick="adm.show('audit')">Audit Log</button>
-      <div class="adm-sidebar-foot">
+      <div class="adm-sidebar-foot adm-col">
+        <button type="button" class="ui-btn ui-btn--secondary adm-btn-full" onclick="adm.openPasswordModal()">Change Password</button>
         <button type="button" class="ui-btn ui-btn--secondary adm-btn-full" onclick="adm.switchToStudent()">Student View</button>
       </div>
     </aside>
@@ -89,6 +90,29 @@
     </div>
   </div>
 
-  <script src="/admin.js?v=20261223c"></script>
+  <!-- Reset / Change Password Modal -->
+  <div id="adm-pw-modal" class="adm-modal-backdrop" hidden>
+    <div class="adm-modal ui-card" role="dialog" aria-modal="true" aria-labelledby="adm-pw-title">
+      <h2 id="adm-pw-title" class="adm-modal-h2">Change Password</h2>
+      <p id="adm-pw-sub" class="adm-muted-sm">Enter a new strong password (at least 8 characters).</p>
+      <form class="adm-col" onsubmit="event.preventDefault(); adm.submitPasswordReset()">
+        <label class="adm-field">
+          <span>New Password</span>
+          <input id="adm-pw-new" type="password" class="adm-input" minlength="8" autocomplete="new-password" aria-label="New password" required>
+        </label>
+        <label class="adm-field">
+          <span>Confirm New Password</span>
+          <input id="adm-pw-confirm" type="password" class="adm-input" minlength="8" autocomplete="new-password" aria-label="Confirm new password" required>
+        </label>
+        <div id="adm-pw-err" class="adm-err" style="display:none"></div>
+        <div class="adm-modal-actions">
+          <button type="button" id="adm-pw-cancel" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.closePasswordModal()">Cancel</button>
+          <button type="submit" id="adm-pw-submit" class="ui-btn ui-btn--primary adm-ctl">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/admin.js?v=20261223d"></script>
 </body>
 </html>

@@ -263,6 +263,9 @@ def main() -> None:
         _, _, fr_lg = fr_c("POST", "/api/auth/login", {"identifier": uid_a, "password": "AlicePassword#1"})
         st_frb, _, frb = fr_c("POST", "/api/bookmark/toggle", {"mcq_id": 1}, csrf=fr_lg["csrf_token"])
         check("Force-reset blocks non-reset APIs with 403 password_reset_required", st_fr == 200 and st_frb == 403 and frb.get("error") == "password_reset_required")
+        st_rst, _, rst = fr_c("POST", "/api/auth/set-password", {"password": "AliceNewPassword#9"}, csrf=fr_lg["csrf_token"])
+        st_unblk, _, _ = fr_c("POST", "/api/bookmark/toggle", {"mcq_id": 1}, csrf=rst.get("csrf_token")) if st_rst == 200 else (0, {}, {})
+        check("Force-reset completes via /api/auth/set-password and unlocks account", st_rst == 200 and rst.get("user", {}).get("must_reset_password") is False and st_unblk == 200)
 
         # 10. Answer-Key Change Audit & Versioning (Item 9)
         with database.db_conn() as conn:

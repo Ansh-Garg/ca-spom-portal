@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261223c">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261223c">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261223c">
+  <link rel="stylesheet" href="dist/styles.css?v=20261223d">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261223d">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261223d">
 </head>
 <body>
 
@@ -1814,7 +1814,37 @@
   </div>
 
   <!-- App Scripts -->
-  <script src="dist/app.js?v=20261223c" defer></script>
+  <!-- Forced Password Reset Modal (shown when must_reset_password=1 or API returns password_reset_required) -->
+  <div id="force-reset-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="force-reset-title">
+    <div class="modal-card u-modal-auth">
+      <div class="u-modal-head">
+        <div>
+          <h2 id="force-reset-title" class="modal-title">Reset your password</h2>
+          <p class="u-modal-sub">A password reset is required before continuing.</p>
+        </div>
+      </div>
+      <form onsubmit="app.submitForcePasswordReset(event)">
+        <div class="form-group">
+          <label for="force-reset-pw">New password</label>
+          <div class="pw-input-wrap">
+            <input type="password" id="force-reset-pw" class="form-control" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required>
+            <button type="button" class="pw-toggle-btn" onclick="app.togglePwVisibility('force-reset-pw', this)" aria-label="Show new password">Show</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="force-reset-pw2">Confirm new password</label>
+          <input type="password" id="force-reset-pw2" class="form-control" minlength="8" autocomplete="new-password" placeholder="Re-enter new password" required>
+        </div>
+        <p id="force-reset-error" class="form-error-msg" style="display: none;" role="alert"></p>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+          <button type="button" class="btn btn-secondary btn-sm" onclick="app.signOutToGuest()">Sign out</button>
+          <button type="submit" id="force-reset-submit" class="btn btn-primary btn-sm">Update password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="dist/app.js?v=20261223d" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

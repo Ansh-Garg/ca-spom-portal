@@ -52,6 +52,9 @@
       if (!ok) return data;
       return api(url, Object.assign({}, opts, { _retried: true }));
     }
+    if (res.status === 403 && data.error === 'password_reset_required') {
+      window.adm.openPasswordModal(true);
+    }
     return data;
   }
 
@@ -85,7 +88,66 @@
       this.actor = me.profile;
       const badge = document.getElementById('adm-actor-badge');
       if (badge) badge.textContent = `@${me.profile.handle || me.profile.user_id} (${me.profile.role || 'user'})`;
+      if (me.profile.must_reset_password) {
+        this.openPasswordModal(true);
+        return;
+      }
       await this.show('overview');
+    },
+
+    openPasswordModal(forced = false) {
+      const modal = document.getElementById('adm-pw-modal');
+      const title = document.getElementById('adm-pw-title');
+      const sub = document.getElementById('adm-pw-sub');
+      const cancel = document.getElementById('adm-pw-cancel');
+      const err = document.getElementById('adm-pw-err');
+      const p1 = document.getElementById('adm-pw-new');
+      const p2 = document.getElementById('adm-pw-confirm');
+      if (title) title.textContent = forced ? 'Password Reset Required' : 'Change Password';
+      if (sub) sub.textContent = forced ? 'You must set a new password before continuing in the Admin Console.' : 'Enter a new strong password (at least 8 characters).';
+      if (cancel) cancel.style.display = forced ? 'none' : 'inline-flex';
+      if (err) err.style.display = 'none';
+      if (p1) p1.value = '';
+      if (p2) p2.value = '';
+      if (modal) modal.hidden = false;
+      if (p1) setTimeout(() => p1.focus(), 50);
+    },
+
+    closePasswordModal() {
+      const modal = document.getElementById('adm-pw-modal');
+      if (modal) modal.hidden = true;
+    },
+
+    async submitPasswordReset() {
+      const p1 = document.getElementById('adm-pw-new')?.value.trim() || '';
+      const p2 = document.getElementById('adm-pw-confirm')?.value.trim() || '';
+      const err = document.getElementById('adm-pw-err');
+      const btn = document.getElementById('adm-pw-submit');
+      if (err) err.style.display = 'none';
+      if (p1.length < 8) { if (err) { err.textContent = 'Password must be at least 8 characters.'; err.style.display = 'block'; } return; }
+      if (p1 !== p2) { if (err) { err.textContent = 'Passwords do not match.'; err.style.display = 'block'; } return; }
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/auth/set-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': _csrf },
+          credentials: 'same-origin',
+          body: JSON.stringify({ password: p1 }),
+        });
+        const d = await res.json().catch(() => ({}));
+        if (res.ok && d.success) {
+          if (d.csrf_token) _csrf = d.csrf_token;
+          if (this.actor) this.actor.must_reset_password = false;
+          this.closePasswordModal();
+          this.toast('Password updated successfully.', 'success');
+          await this.show(this.section || 'overview');
+        } else if (err) {
+          err.textContent = d.error || 'Could not update password.';
+          err.style.display = 'block';
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
     },
 
     toast(msg, kind = 'success') {

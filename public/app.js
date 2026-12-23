@@ -418,6 +418,10 @@ const app = {
       this.showLandingOrApp(false);
       this.openAuthScreen('login');
       this.showToast("Session expired. Please log in again.", 'warning');
+    } else if (res.status === 403 && !url.startsWith('/api/auth/')) {
+      res.clone().json().then(d => {
+        if (d && d.error === 'password_reset_required') this.openForceResetModal();
+      }).catch(() => {});
     }
     return res;
   },
@@ -574,6 +578,9 @@ const app = {
         }
         this.showLandingOrApp(true);
         this.updateWorkspaceUI();
+        if (me.profile.must_reset_password) {
+          this.openForceResetModal();
+        }
         return true;
       } else {
         this.isAuthenticated = false;
@@ -699,8 +706,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261223c', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261223c', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261223d', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261223d', 'pl-features-bundle')
     ]);
   },
 
@@ -889,7 +896,11 @@ const app = {
         this.closeAuthScreen();
         this.showLandingOrApp(true);
         await this.bootstrapAuthenticatedApp();
-        this.showToast(`Welcome back, @${data.user.handle || data.user.user_id}`, 'success');
+        if (data.user.must_reset_password) {
+          this.openForceResetModal();
+        } else {
+          this.showToast(`Welcome back, @${data.user.handle || data.user.user_id}`, 'success');
+        }
       } else if (data.totp_required) {
         if (totpWrap) totpWrap.style.display = 'block';
         if (totpEl) totpEl.focus();
@@ -1403,6 +1414,57 @@ const app = {
     }
   },
 
+  openForceResetModal() {
+    const modal = document.getElementById('force-reset-modal');
+    const errEl = document.getElementById('force-reset-error');
+    const p1 = document.getElementById('force-reset-pw');
+    const p2 = document.getElementById('force-reset-pw2');
+    if (errEl) errEl.style.display = 'none';
+    if (p1) p1.value = '';
+    if (p2) p2.value = '';
+    if (modal) modal.classList.add('active');
+    if (p1) setTimeout(() => p1.focus(), 50);
+  },
+
+  async submitForcePasswordReset(e) {
+    e.preventDefault();
+    const p1 = (document.getElementById('force-reset-pw')?.value || '').trim();
+    const p2 = (document.getElementById('force-reset-pw2')?.value || '').trim();
+    const errEl = document.getElementById('force-reset-error');
+    const btn = document.getElementById('force-reset-submit');
+    if (errEl) errEl.style.display = 'none';
+    if (p1.length < 8) {
+      if (errEl) { errEl.textContent = 'Password must be at least 8 characters.'; errEl.style.display = 'block'; }
+      return;
+    }
+    if (p1 !== p2) {
+      if (errEl) { errEl.textContent = 'Passwords do not match.'; errEl.style.display = 'block'; }
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const res = await this.apiFetch('/api/auth/set-password', {
+        method: 'POST',
+        body: { password: p1 }
+      });
+      const data = await res.json();
+      if (res.ok && data.success && data.user) {
+        if (data.csrf_token) this.csrfToken = data.csrf_token;
+        this.userProfile = data.user;
+        document.getElementById('force-reset-modal')?.classList.remove('active');
+        this.updateWorkspaceUI();
+        this.showToast('Password updated. You can now continue.', 'success');
+      } else if (errEl) {
+        errEl.textContent = data.error || 'Could not update password.';
+        errEl.style.display = 'block';
+      }
+    } catch (err) {
+      if (errEl) { errEl.textContent = 'Network error. Please retry.'; errEl.style.display = 'block'; }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+
   async saveAccountPassword() {
     const pwInput = document.getElementById('account-password-input');
     const password = (pwInput ? pwInput.value : '').trim();
@@ -1417,6 +1479,7 @@ const app = {
       });
       const data = await res.json();
       if (data.success && data.user) {
+        if (data.csrf_token) this.csrfToken = data.csrf_token;
         this.userProfile = data.user;
         if (pwInput) pwInput.value = '';
         this.updateWorkspaceUI();
