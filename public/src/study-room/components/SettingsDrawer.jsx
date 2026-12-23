@@ -45,6 +45,7 @@ export default function SettingsDrawer({
   const [completeChime, setCompleteChime] = useState(st.complete_chime_enabled !== false);
   const [clockFormat, setClockFormat] = useState(st.clock_format || '12h');
   const [calView, setCalView] = useState(st.calendar_view || 'month');
+  const [defaultLanding, setDefaultLanding] = useState(st.default_landing || 'home');
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
@@ -68,6 +69,7 @@ export default function SettingsDrawer({
         complete_chime_enabled: completeChime,
         clock_format: clockFormat,
         calendar_view: calView,
+        default_landing: defaultLanding,
       });
     } finally {
       setSaving(false);
@@ -220,6 +222,13 @@ export default function SettingsDrawer({
                 <option value="week">Week</option>
                 <option value="day">Day</option>
                 <option value="agenda">Agenda</option>
+              </select>
+            </label>
+            <label className="sr-field sr-field--wide">
+              <span>Default Landing Page</span>
+              <select className="select" value={defaultLanding} onChange={(e) => setDefaultLanding(e.target.value)}>
+                <option value="home">Dashboard (Default)</option>
+                <option value="study-room">Study Room</option>
               </select>
             </label>
           </div>

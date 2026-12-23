@@ -39,8 +39,9 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
 /* Toast container: max 2 visible, positioned safely away from primary buttons */
 #toast-container {
   position: fixed;
-  top: calc(12px + env(safe-area-inset-top));
-  right: 16px;
+  top: auto;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  right: 20px;
   z-index: 11000;
   display: flex;
   flex-direction: column;

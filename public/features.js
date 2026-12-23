@@ -440,6 +440,8 @@
       if (prefDensity) prefDensity.value = p.prefs?.density || 'comfortable';
       const prefFont = document.getElementById('pref-font');
       if (prefFont) prefFont.value = p.prefs?.font_size || 'md';
+      const prefLanding = document.getElementById('pref-default-landing');
+      if (prefLanding) prefLanding.value = p.prefs?.study_room_settings?.default_landing || 'home';
 
       // Active sessions
       try {
@@ -478,6 +480,7 @@
         daily_goal_questions: dailyQs,
         daily_goal_minutes: dailyMins,
         onboarding_done: 1,
+        default_landing: document.getElementById('pref-default-landing')?.value || 'home',
         prefs: {
           density: document.getElementById('pref-density')?.value || 'comfortable',
           font_size: document.getElementById('pref-font')?.value || 'md',
@@ -1155,9 +1158,11 @@
         const spomDates = sched.spom_dates || {};
         const curAtt = ca.attempt || (['May 2027', 'Nov 2027', 'May 2028', 'Nov 2028'].includes(prefs.target_attempt) ? prefs.target_attempt : 'May 2027');
         const curGrp = ca.group || 'both';
+        const curLanding = (prefs.prefs?.study_room_settings?.default_landing) || 'home';
         body.innerHTML = `
           <h3>Study Preferences</h3>
           <form id="sp-prefs-form">
+            <div class="ui-field"><label for="sp-default-landing">Default Landing Page</label><select id="sp-default-landing"><option value="home">Dashboard (Default)</option><option value="study-room">Study Room</option></select></div>
             <div class="ui-field"><label for="sp-set">Default Subject</label><select id="sp-set">${(window.plSubjectCtx ? window.plSubjectCtx.getSubjects().filter(s => s.is_published) : [{ id: 1, name: 'Corporate & Economic Laws (SPOM Set A)' }, { id: 2, name: 'Strategic Cost & Performance Management (SPOM Set B)' }]).map(s => `<option value="${s.id}">${s.name}</option>`).join('')}</select></div>
             <div class="ui-field"><label for="sp-attempt">CA Final Attempt (May / November only)</label><select id="sp-attempt"><option value="May 2027">May 2027 · Official ICAI timetable</option><option value="Nov 2027">Nov 2027 · Tentative (dates awaited)</option><option value="May 2028">May 2028 · Tentative (dates awaited)</option><option value="Nov 2028">Nov 2028 · Tentative (dates awaited)</option></select></div>
             <div class="ui-field"><label for="sp-ca-group">CA Final Target Group</label><select id="sp-ca-group"><option value="both">Both Groups (I &amp; II)</option><option value="group_1">Group I (Papers 1–3)</option><option value="group_2">Group II (Papers 4–6)</option></select><div id="sp-ca-date-hint" class="sr-meta-note" style="margin-top:4px"></div></div>
@@ -1167,6 +1172,7 @@
             <div class="ui-field"><label for="sp-goal">Daily Question Target</label><input id="sp-goal" type="number" min="5" max="200" value="${prefs.daily_goal_questions || prefs.daily_goal || 20}"></div>
             <button type="submit" class="ui-btn ui-btn--primary">Save Preferences</button>
           </form>`;
+        body.querySelector('#sp-default-landing').value = curLanding;
         body.querySelector('#sp-set').value = String(prefs.preferred_subject_id || (window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : 1));
         body.querySelector('#sp-attempt').value = curAtt;
         body.querySelector('#sp-ca-group').value = curGrp;
@@ -1191,6 +1197,7 @@
               SCPM_SPOM: document.getElementById('sp-spom-b-date').value || '',
             },
             theme: document.getElementById('sp-theme').value,
+            default_landing: document.getElementById('sp-default-landing').value || 'home',
             daily_goal: Number(document.getElementById('sp-goal').value || 20),
             daily_goal_questions: Number(document.getElementById('sp-goal').value || 20),
           };

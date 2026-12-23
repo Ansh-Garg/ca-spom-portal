@@ -27,6 +27,7 @@ SPOM_SETS: tuple[dict[str, Any], ...] = (
 VALID_SPOM_STATUSES = ("pending", "cleared", "exempt")
 VALID_CLOCK_FORMATS = ("12h", "24h")
 VALID_CALENDAR_VIEWS = ("month", "week", "day", "agenda")
+VALID_LANDING_PAGES = ("home", "study-room")
 
 DEFAULT_SR_SETTINGS: dict[str, Any] = {
     "profile_configured": False,
@@ -38,6 +39,7 @@ DEFAULT_SR_SETTINGS: dict[str, Any] = {
     "calendar_view": "month",
     "quote_index": 0,
     "show_top_nav": False,
+    "default_landing": "home",
 }
 
 
@@ -71,6 +73,10 @@ def normalize_sr_settings(prefs_json_obj: dict[str, Any] | None) -> dict[str, An
     if cal_view not in VALID_CALENDAR_VIEWS:
         cal_view = "month"
 
+    def_landing = str(src.get("default_landing") or "home").strip().lower()
+    if def_landing not in VALID_LANDING_PAGES:
+        def_landing = "home"
+
     return {
         "profile_configured": bool(src.get("profile_configured", False)),
         "spom_status": normalize_spom_status(src.get("spom_status")),
@@ -85,6 +91,7 @@ def normalize_sr_settings(prefs_json_obj: dict[str, Any] | None) -> dict[str, An
         "calendar_view": cal_view,
         "quote_index": _clamp_int(src.get("quote_index"), 0, 1000, 0),
         "show_top_nav": bool(src.get("show_top_nav", False)),
+        "default_landing": def_landing,
     }
 
 
@@ -141,6 +148,12 @@ def merge_sr_settings(current: dict[str, Any], patch: dict[str, Any]) -> tuple[d
 
     if "show_top_nav" in patch:
         nxt["show_top_nav"] = bool(patch["show_top_nav"])
+
+    if "default_landing" in patch:
+        dl = str(patch.get("default_landing") or "").strip().lower()
+        if dl not in VALID_LANDING_PAGES:
+            return nxt, "default_landing must be home or study-room."
+        nxt["default_landing"] = dl
 
     return nxt, None
 

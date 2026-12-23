@@ -222,7 +222,7 @@ window.plSubjectCtx = (() => {
 const app = {
   // Global State
   currentSet: 'A', // Legacy alias synced from plSubjectCtx
-  activeTab: 'study-room',
+  activeTab: 'home',
   currentMockMode: 'full_mock_50', // 'full_mock_50', 'full_mock_70', 'quick_blitz'
   currentHandbookCategory: 'summary', // 'summary', 'limits', 'confused', 'traps', 'intelligence'
   currentHandbookChapter: null,
@@ -624,7 +624,7 @@ const app = {
   showLandingOrApp(authenticated) {
     const landing = document.getElementById('landing-view');
     const shell = document.getElementById('app-shell');
-    const inStudyRoom = Boolean(authenticated) && (this.activeTab === 'study-room' || !this.activeTab);
+    const inStudyRoom = Boolean(authenticated) && this.activeTab === 'study-room';
     document.body.classList.toggle('sr-workspace-active', inStudyRoom);
     if (!authenticated) {
       document.body.classList.remove('sr-workspace-active');
@@ -706,8 +706,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261223f', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261223f', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261223g', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261223g', 'pl-features-bundle')
     ]);
   },
 
@@ -1145,8 +1145,10 @@ const app = {
       console.warn("switchSet error:", e);
     }
     this.flushSaveQueue();
-    // Default authenticated landing page: directly open the Study Room desk
-    this.showTab('study-room');
+    // Respect user's saved default landing page (Dashboard by default; Study Room optional in Settings)
+    const srPrefs = (window.plFeatures?.prefs?.prefs?.study_room_settings) || {};
+    const landing = srPrefs.default_landing === 'study-room' ? 'study-room' : 'home';
+    this.showTab(landing);
     if (window.plFeatures) {
       await window.plFeatures.initAfterAuth();
     }
@@ -4225,9 +4227,9 @@ const app = {
   },
 
   async startMockTest(setName, mode = 'full_mock_50', chapters = null, count = 50, cohort = null) {
+    const loadingToast = this.showToast(`Assembling exam for Set ${setName}...`, 'info', { persist: true });
     try {
       this.currentMockMode = mode;
-      this.showToast(`Assembling exam for Set ${setName}...`, 'info');
 
       let url = `/api/mock-test?${this.subjectQueryParam()}&mode=${mode}&shuffle_options=true`;
       if (chapters && chapters !== 'all') url += `&chapters=${encodeURIComponent(chapters)}&count=${count}`;
@@ -4275,19 +4277,28 @@ const app = {
     } catch (err) {
       console.error(err);
       this.showToast("Failed to start CBT Mock", 'error');
+    } finally {
+      if (loadingToast && typeof loadingToast.remove === 'function') loadingToast.remove();
     }
   },
 
   setupSectionTabs(setName) {
+    const allCountEl = document.getElementById('sec-count-all');
     const sec1Btn = document.getElementById('sec-tab-p1');
     const sec2Btn = document.getElementById('sec-tab-p2');
+    const qs = Array.isArray(this.mockExam.questions) ? this.mockExam.questions : [];
+    const totalCount = qs.length;
+    const p1Count = qs.filter(q => String(q.section_group || '').includes('Part I')).length;
+    const p2Count = qs.filter(q => String(q.section_group || '').includes('Part II')).length;
+
+    if (allCountEl) allCountEl.textContent = String(totalCount);
 
     if (setName === 'A') {
-      if (sec1Btn) { sec1Btn.style.display = ''; sec1Btn.innerHTML = `Part I: Corp Laws (<span id="sec-count-p1">35</span>)`; }
-      if (sec2Btn) { sec2Btn.style.display = ''; sec2Btn.innerHTML = `Part II: Econ Laws (<span id="sec-count-p2">15</span>)`; }
+      if (sec1Btn) { sec1Btn.style.display = ''; sec1Btn.innerHTML = `Part I: Corp Laws (<span id="sec-count-p1">${p1Count}</span>)`; }
+      if (sec2Btn) { sec2Btn.style.display = ''; sec2Btn.innerHTML = `Part II: Econ Laws (<span id="sec-count-p2">${p2Count}</span>)`; }
     } else if (setName === 'B') {
-      if (sec1Btn) { sec1Btn.style.display = ''; sec1Btn.innerHTML = `Part I: Strategic Cost (<span id="sec-count-p1">25</span>)`; }
-      if (sec2Btn) { sec2Btn.style.display = ''; sec2Btn.innerHTML = `Part II: Perf Mgmt (<span id="sec-count-p2">25</span>)`; }
+      if (sec1Btn) { sec1Btn.style.display = ''; sec1Btn.innerHTML = `Part I: Strategic Cost (<span id="sec-count-p1">${p1Count}</span>)`; }
+      if (sec2Btn) { sec2Btn.style.display = ''; sec2Btn.innerHTML = `Part II: Perf Mgmt (<span id="sec-count-p2">${p2Count}</span>)`; }
     } else {
       if (sec1Btn) sec1Btn.style.display = 'none';
       if (sec2Btn) sec2Btn.style.display = 'none';
@@ -4556,7 +4567,7 @@ const app = {
       const isCurrent = idx === this.mockExam.currentIndex;
 
       return `
-        <button class="palette-btn ${status} ${isCurrent ? 'current-active' : ''}" onclick="app.navigateToQuestion(${idx})">
+        <button data-q-idx="${idx}" class="palette-btn ${status} ${isCurrent ? 'current-active' : ''}" onclick="app.navigateToQuestion(${idx})">
           ${idx + 1}
         </button>
       `;
@@ -4565,8 +4576,9 @@ const app = {
 
   updatePaletteActiveButton() {
     const allBtns = document.querySelectorAll('#palette-grid-buttons .palette-btn');
-    allBtns.forEach((btn, idx) => {
-      btn.classList.toggle('current-active', idx === this.mockExam.currentIndex);
+    allBtns.forEach((btn) => {
+      const qIdx = Number(btn.getAttribute('data-q-idx'));
+      btn.classList.toggle('current-active', qIdx === this.mockExam.currentIndex);
     });
   },
 
@@ -5265,9 +5277,9 @@ const app = {
   },
 
   // Toast Notification System
-  showToast(message, type = 'info') {
+  showToast(message, type = 'info', opts = {}) {
     const container = document.getElementById('toast-container');
-    if (!container) return;
+    if (!container) return null;
 
     const toast = document.createElement('div');
     toast.className = `toast ${type}`;
@@ -5275,10 +5287,13 @@ const app = {
 
     container.appendChild(toast);
 
-    setTimeout(() => {
-      toast.style.animation = 'toastOut 0.3s forwards';
-      setTimeout(() => toast.remove(), 300);
-    }, 3200);
+    if (!opts || !opts.persist) {
+      setTimeout(() => {
+        toast.style.animation = 'toastOut 0.3s forwards';
+        setTimeout(() => toast.remove(), 300);
+      }, 3200);
+    }
+    return toast;
   }
 };
 window.app = app;

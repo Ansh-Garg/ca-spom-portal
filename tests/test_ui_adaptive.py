@@ -69,6 +69,10 @@ def run_ui_tests():
 
             page.reload(wait_until="domcontentloaded")
             page.wait_for_selector("#app-shell", state="visible", timeout=30000)
+            page.wait_for_selector("#pl-dashboard-enhanced .pl-dash-grid", state="visible", timeout=45000)
+            assert page.locator("#app-shell > .navbar").is_visible(), "Top navbar should be visible on default Dashboard!"
+            # Verify optional Study Room landing still opens cleanly when navigated
+            page.evaluate("app.showTab('study-room')")
             page.wait_for_selector("#tab-study-room .sr-desk", state="visible", timeout=45000)
             assert not page.locator("#app-shell > .navbar").is_visible(), "Top navbar should be hidden in Study Room!"
             page.evaluate("app.showTab('home')")

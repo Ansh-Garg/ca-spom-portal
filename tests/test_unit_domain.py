@@ -453,6 +453,7 @@ class TestDomainUnit(unittest.TestCase):
             "pomo_durations": {"focus": 50},
             "quote_index": 3,
             "show_top_nav": True,
+            "default_landing": "study-room",
         })
         self.assertIsNone(err)
         self.assertTrue(nxt["profile_configured"])
@@ -462,6 +463,10 @@ class TestDomainUnit(unittest.TestCase):
         self.assertEqual(nxt["pomo_durations"]["focus"], 50)
         self.assertTrue(nxt["show_top_nav"])
         self.assertFalse(base["show_top_nav"])
+        self.assertEqual(base["default_landing"], "home")
+        self.assertEqual(nxt["default_landing"], "study-room")
+        _, bad_land = merge_sr_settings(base, {"default_landing": "invalid"})
+        self.assertIsNotNone(bad_land)
         _, bad_err = merge_sr_settings(base, {"clock_format": "16h"})
         self.assertIsNotNone(bad_err)
 

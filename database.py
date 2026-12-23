@@ -2278,10 +2278,18 @@ def get_bank_coverage(set_name='A', user_id='default'):
                 c.name,
                 c.section_group,
                 COUNT(m.id) AS total_mcqs,
-                COUNT(CASE WHEN qp.attempt_count > 0 THEN 1 END) AS attempted,
+                COUNT(CASE WHEN COALESCE(qp.attempt_count, 0) > 0 THEN 1 END) AS attempted,
                 COUNT(CASE WHEN qp.attempt_count IS NULL OR qp.attempt_count = 0 THEN 1 END) AS never_attempted,
-                COUNT(CASE WHEN qp.attempt_count > 0 AND (qp.incorrect_count >= 1 AND (qp.last_result = 'incorrect' OR qp.incorrect_count > qp.correct_count)) THEN 1 END) AS wrong_many_times,
-                COUNT(CASE WHEN qp.attempt_count > 0 AND (qp.correct_count >= 1 AND (qp.last_result = 'correct' OR qp.correct_count >= qp.incorrect_count)) THEN 1 END) AS correct_many_times
+                COUNT(CASE WHEN COALESCE(qp.attempt_count, 0) > 0 AND (
+                    COALESCE(qp.last_result, '') = 'incorrect'
+                    OR COALESCE(qp.incorrect_count, 0) > COALESCE(qp.correct_count, 0)
+                    OR COALESCE(qp.correct_count, 0) = 0
+                ) THEN 1 END) AS wrong_many_times,
+                COUNT(CASE WHEN COALESCE(qp.attempt_count, 0) > 0 AND NOT (
+                    COALESCE(qp.last_result, '') = 'incorrect'
+                    OR COALESCE(qp.incorrect_count, 0) > COALESCE(qp.correct_count, 0)
+                    OR COALESCE(qp.correct_count, 0) = 0
+                ) THEN 1 END) AS correct_many_times
             FROM chapters c
             LEFT JOIN mcqs m ON c.code = m.chapter_code AND c.set_name = m.set_name
             LEFT JOIN question_progress qp ON m.id = qp.mcq_id AND qp.user_id = ?
@@ -2345,11 +2353,11 @@ def get_cohort_mcqs(set_name='A', cohort='never_attempted', chapter_codes=None, 
     if cohort == 'never_attempted':
         query += " AND (qp.attempt_count IS NULL OR qp.attempt_count = 0)"
     elif cohort == 'wrong_many_times':
-        query += " AND qp.attempt_count > 0 AND (qp.incorrect_count >= 1 AND (qp.last_result = 'incorrect' OR qp.incorrect_count > qp.correct_count))"
+        query += " AND COALESCE(qp.attempt_count, 0) > 0 AND (COALESCE(qp.last_result, '') = 'incorrect' OR COALESCE(qp.incorrect_count, 0) > COALESCE(qp.correct_count, 0) OR COALESCE(qp.correct_count, 0) = 0)"
     elif cohort == 'correct_many_times':
-        query += " AND qp.attempt_count > 0 AND (qp.correct_count >= 1 AND (qp.last_result = 'correct' OR qp.correct_count >= qp.incorrect_count))"
+        query += " AND COALESCE(qp.attempt_count, 0) > 0 AND NOT (COALESCE(qp.last_result, '') = 'incorrect' OR COALESCE(qp.incorrect_count, 0) > COALESCE(qp.correct_count, 0) OR COALESCE(qp.correct_count, 0) = 0)"
     elif cohort == 'attempted':
-        query += " AND qp.attempt_count > 0"
+        query += " AND COALESCE(qp.attempt_count, 0) > 0"
 
     if chapter_codes and chapter_codes != 'all':
         if isinstance(chapter_codes, (list, tuple)):
@@ -3943,7 +3951,24 @@ def save_user_preferences(user_id, data):
         onboarding_done = int(data.get("onboarding_done", cur_p.get("onboarding_done", 0)))
         merged_prefs = dict(cur_p.get("prefs") or {})
         if isinstance(data.get("prefs"), dict):
-            merged_prefs.update(data["prefs"])
+            incoming_sr = data["prefs"].get("study_room_settings")
+            for k, v in data["prefs"].items():
+                if k == "study_room_settings" and isinstance(v, dict):
+                    cur_sr = merged_prefs.get("study_room_settings")
+                    sr_merged = dict(cur_sr) if isinstance(cur_sr, dict) else {}
+                    sr_merged.update(v)
+                    merged_prefs["study_room_settings"] = sr_merged
+                else:
+                    merged_prefs[k] = v
+        if "default_landing" in data:
+            from app.domain.personalization import VALID_LANDING_PAGES
+            dl = str(data.get("default_landing") or "home").strip().lower()
+            if dl not in VALID_LANDING_PAGES:
+                raise ValueError("default_landing must be home or study-room.")
+            cur_sr = merged_prefs.get("study_room_settings")
+            sr_merged = dict(cur_sr) if isinstance(cur_sr, dict) else {}
+            sr_merged["default_landing"] = dl
+            merged_prefs["study_room_settings"] = sr_merged
         # Merge ICAI schedule (CA Final fixed attempt/group + SPOM Set A/B on-demand dates)
         if any(k in data for k in ("ca_final_attempt", "ca_final_group", "spom_dates", "sync_attempt_date")):
             from app.domain.icai_schedule import (
