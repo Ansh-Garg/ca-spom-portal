@@ -1,8 +1,17 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { fmtDateOrdinal } from '../utils.js';
 import { playChime, playStartBeep, unlockAudio } from '../audio.js';
+import {
+  DEFAULT_META,
+  exportSessionsCSV,
+  exportSessionsMarkdown,
+  exportWorkspaceJSON,
+  loadProfiles,
+  parseImportedJSON,
+  saveProfiles,
+} from '../storage.js';
 import RemindersPanel from './RemindersPanel.jsx';
-import { IconLogOut, IconReset, IconVolume } from '../icons.jsx';
+import { IconDownload, IconLogOut, IconMoon, IconPlus, IconReset, IconSun, IconUpload, IconVolume } from '../icons.jsx';
 
 const FALLBACK_ATTEMPTS = [
   { label: 'May 2027', status: 'official' },
@@ -16,12 +25,16 @@ export default function SettingsDrawer({
   mission,
   personalization,
   settings,
+  snapshot,
+  meta,
   reminders = [],
+  onUpdateMeta,
   onSaveSettings,
   onResetMilestones,
   onSaveReminder,
   onToggleReminder,
   onDeleteReminder,
+  onNotify,
 }) {
   const ca = icaiSchedule?.ca_final || {};
   const attempts = Array.isArray(icaiSchedule?.attempts) && icaiSchedule.attempts.length ? icaiSchedule.attempts : FALLBACK_ATTEMPTS;
@@ -48,6 +61,53 @@ export default function SettingsDrawer({
   const [defaultLanding, setDefaultLanding] = useState(st.default_landing || 'home');
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmMetaReset, setConfirmMetaReset] = useState(false);
+  const [profiles, setProfiles] = useState(() => loadProfiles());
+  const [newProfileName, setNewProfileName] = useState('');
+  const [themeVal, setThemeVal] = useState(() => document.documentElement.getAttribute('data-theme') || 'light');
+  const importRef = useRef(null);
+
+  const toggleTheme = (next) => {
+    setThemeVal(next);
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('spom_theme', next); } catch (e) {}
+    if (window.app?.showToast) window.app.showToast(`Theme: ${next === 'dark' ? 'Warm Charcoal' : 'Warm Editorial'}`, 'info');
+  };
+
+  const handleImportJson = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const txt = await file.text();
+      const imported = parseImportedJSON(txt);
+      onUpdateMeta?.(() => imported.meta);
+      onNotify?.('Backup imported cleanly', 'success');
+    } catch (err) {
+      onNotify?.(err.message || 'Invalid backup JSON', 'error');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const addProfile = (e) => {
+    e.preventDefault();
+    const name = newProfileName.trim();
+    if (!name) return;
+    const item = { id: `prof_${Date.now()}`, name, attempt, group };
+    const next = [...profiles, item];
+    setProfiles(next);
+    saveProfiles(next);
+    onUpdateMeta?.((cur) => ({ ...cur, active_profile_id: item.id, exam_config: { ...cur.exam_config, title: name.toUpperCase() } }));
+    setNewProfileName('');
+    onNotify?.(`Switched profile: ${name}`, 'success');
+  };
+
+  const switchProfile = (p) => {
+    onUpdateMeta?.((cur) => ({ ...cur, active_profile_id: p.id, exam_config: { ...cur.exam_config, title: p.name.toUpperCase() } }));
+    setAttempt(p.attempt || 'May 2027');
+    setGroup(p.group || 'both');
+    onSaveSettings({ ca_final_attempt: p.attempt || 'May 2027', ca_final_group: p.group || 'both' });
+  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -237,6 +297,70 @@ export default function SettingsDrawer({
           </button>
         </div>
       </form>
+
+      {/* Appearance & Backup / Sync */}
+      <div className="card sr-panel">
+        <div className="sr-panel-head">
+          <h4 className="sr-panel-title">Appearance &amp; Backup</h4>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => toggleTheme(themeVal === 'dark' ? 'light' : 'dark')}
+          >
+            {themeVal === 'dark' ? <IconSun style={{ width: 13, height: 13 }} /> : <IconMoon style={{ width: 13, height: 13 }} />}
+            {themeVal === 'dark' ? 'Warm Light' : 'Warm Dark'}
+          </button>
+        </div>
+
+        <div className="sr-form-btns">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => { exportWorkspaceJSON(snapshot, meta); onNotify?.('JSON backup exported', 'success'); }}>
+            <IconDownload style={{ width: 13, height: 13 }} />
+            Export JSON
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => importRef.current?.click()}>
+            <IconUpload style={{ width: 13, height: 13 }} />
+            Import JSON
+          </button>
+          <input ref={importRef} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={handleImportJson} />
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportSessionsCSV(snapshot?.sessions || [])}>CSV Sessions</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => exportSessionsMarkdown(snapshot?.sessions || [], snapshot?.targets || [])}>Markdown</button>
+          {confirmMetaReset ? (
+            <button type="button" className="btn btn-danger btn-sm" onClick={() => { onUpdateMeta?.(() => DEFAULT_META()); setConfirmMetaReset(false); onNotify?.('Local metadata reset', 'info'); }}>
+              Confirm Reset
+            </button>
+          ) : (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmMetaReset(true)}>Reset Local Data</button>
+          )}
+        </div>
+      </div>
+
+      {/* Multi-Profile / Exam-Cycle Switcher */}
+      <div className="card sr-panel">
+        <h4 className="sr-panel-title">Exam Profiles</h4>
+        <div className="sr-list">
+          {profiles.map((p) => {
+            const active = (meta?.active_profile_id || 'ca_final_may_2027') === p.id;
+            return (
+              <div key={p.id} className={`sr-item sr-item--compact${active ? ' is-done' : ''}`}>
+                <div className="sr-item-body">
+                  <div className="sr-item-title">{p.name}</div>
+                  <div className="sr-item-meta"><span>{p.attempt}</span><span>{p.group}</span></div>
+                </div>
+                <button type="button" className={`btn btn-sm ${active ? 'btn-secondary' : 'btn-ghost'}`} onClick={() => switchProfile(p)}>
+                  {active ? 'Active' : 'Switch'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <form className="sr-add-row" onSubmit={addProfile} style={{ marginTop: 8 }}>
+          <input type="text" className="input" placeholder="New exam cycle label..." value={newProfileName} onChange={(e) => setNewProfileName(e.target.value)} />
+          <button type="submit" className="btn btn-secondary btn-sm">
+            <IconPlus style={{ width: 13, height: 13 }} />
+            Add
+          </button>
+        </form>
+      </div>
 
       {/* Study Alarms */}
       <RemindersPanel

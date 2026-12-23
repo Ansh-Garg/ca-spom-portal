@@ -2,7 +2,16 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { createPortal } from 'react-dom';
 import { studyRoomApi, loadCachedSnapshot } from './api.js';
 import { playChime, sendBrowserNotification } from './audio.js';
-import { todayISO, SUBJECT_LABEL_MAP, fmtDateOrdinal } from './utils.js';
+import { todayISO, SUBJECT_LABEL_MAP, fmtDateOrdinal, getActiveSubjectOptions } from './utils.js';
+import {
+  HistoryStack,
+  cacheSnapshotIdb,
+  exportSessionsCSV,
+  exportSessionsMarkdown,
+  exportWorkspaceJSON,
+  loadMetaSync,
+  saveMetaDebounced,
+} from './storage.js';
 import LeftZone from './components/LeftZone.jsx';
 import CentreZone from './components/CentreZone.jsx';
 import AdvancedCalendar from './components/AdvancedCalendar.jsx';
@@ -11,6 +20,8 @@ import SubjectsChecklist from './components/SubjectsChecklist.jsx';
 import RevisionPlanner from './components/RevisionPlanner.jsx';
 import AnalyticsPanel from './components/AnalyticsPanel.jsx';
 import SettingsDrawer from './components/SettingsDrawer.jsx';
+import CommandPalette from './components/CommandPalette.jsx';
+import ScratchpadDrawer from './components/ScratchpadDrawer.jsx';
 import {
   IconBarChart,
   IconBell,
@@ -18,9 +29,12 @@ import {
   IconCalendar,
   IconCheckSquare,
   IconClose,
+  IconCommand,
   IconFileCheck,
+  IconKeyboard,
   IconLayers,
   IconLayout,
+  IconNote,
   IconRefresh,
   IconSettings,
   IconTarget,
@@ -33,17 +47,32 @@ const RAIL_ITEMS = [
   { id: 'syllabus', label: 'Syllabus', icon: IconLayers },
   { id: 'revisions', label: 'Revision', icon: IconRefresh },
   { id: 'analytics', label: 'Analytics', icon: IconBarChart },
+  { id: 'notes', label: 'Scratchpad', icon: IconNote },
   { id: 'settings', label: 'Settings', icon: IconSettings },
 ];
 
 const DRAWER_TITLES = {
   calendar: 'Calendar',
   targets: 'Study Targets',
-  syllabus: 'Syllabus',
+  syllabus: 'Syllabus & Ledger',
   revisions: 'Revision Planner',
   analytics: 'Focus Analytics',
-  settings: 'Settings',
+  notes: 'Quick Scratchpad',
+  settings: 'Settings & Backup',
 };
+
+const SHORTCUTS_LIST = [
+  ['Ctrl / Cmd + K', 'Open Command Palette'],
+  ['Space', 'Start / Pause timer'],
+  ['R', 'Reset timer'],
+  ['C', 'Complete & log session'],
+  ['1 / 2 / 3', 'Focus / Short / Long break'],
+  ['← / →', 'Previous / Next calendar period'],
+  ['Ctrl / Cmd + Z', 'Undo last edit'],
+  ['Ctrl / Cmd + Shift + Z', 'Redo'],
+  ['?', 'Toggle this shortcuts sheet'],
+  ['Esc', 'Close drawer or modal'],
+];
 
 export function StudyRoomAlarmWatcher() {
   const [activeAlarm, setActiveAlarm] = useState(null);
@@ -125,23 +154,75 @@ export function StudyRoomAlarmWatcher() {
 
 export default function StudyRoom() {
   const [data, setData] = useState(() => loadCachedSnapshot());
+  const [meta, setMeta] = useState(() => loadMetaSync());
   const [loading, setLoading] = useState(() => !loadCachedSnapshot());
   const [error, setError] = useState('');
   const [syncState, setSyncState] = useState('idle'); // idle | syncing | synced | error
-  const [activeTool, setActiveTool] = useState('overview'); // overview | calendar | targets | syllabus | revisions | analytics | settings
+  const [activeTool, setActiveTool] = useState('overview');
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [undoToast, setUndoToast] = useState(null); // { label }
   const [editingMs, setEditingMs] = useState(null);
   const [msTitle, setMsTitle] = useState('');
   const [msDate, setMsDate] = useState('');
   const [msNotes, setMsNotes] = useState('');
+  const [msColor, setMsColor] = useState('default');
   const [msDone, setMsDone] = useState(false);
   const [msSaving, setMsSaving] = useState(false);
   const syncedTimerRef = useRef(null);
+  const undoTimerRef = useRef(null);
+  const historyRef = useRef(new HistoryStack(40));
+  const timerApiRef = useRef(null);
+  const calendarApiRef = useRef(null);
   const dataRef = useRef(data);
+  const metaRef = useRef(meta);
   const baseSnapshotRef = useRef(data);
   const pendingOpsRef = useRef([]);
   const opSeqRef = useRef(0);
   const inFlightRef = useRef(0);
   useEffect(() => { dataRef.current = data; }, [data]);
+  useEffect(() => { metaRef.current = meta; }, [meta]);
+
+  const showUndoToast = useCallback((label) => {
+    setUndoToast({ label });
+    clearTimeout(undoTimerRef.current);
+    undoTimerRef.current = setTimeout(() => setUndoToast(null), 4200);
+  }, []);
+
+  const updateMeta = useCallback((updater, opts = {}) => {
+    const prev = metaRef.current;
+    const next = typeof updater === 'function' ? updater(prev) : updater;
+    if (!next || next === prev) return;
+    if (!opts.skipHistory) {
+      historyRef.current.push({ kind: 'meta', prev, next, label: opts.label || 'workspace edit' });
+      if (opts.label) showUndoToast(opts.label);
+    }
+    metaRef.current = next;
+    setMeta(next);
+    saveMetaDebounced(next);
+  }, [showUndoToast]);
+
+  const handleUndo = useCallback(() => {
+    const entry = historyRef.current.popUndo();
+    if (!entry) return;
+    if (entry.kind === 'meta') {
+      metaRef.current = entry.prev;
+      setMeta(entry.prev);
+      saveMetaDebounced(entry.prev);
+      window.app?.showToast?.(`Undid: ${entry.label}`, 'info');
+    }
+  }, []);
+
+  const handleRedo = useCallback(() => {
+    const entry = historyRef.current.popRedo();
+    if (!entry) return;
+    if (entry.kind === 'meta') {
+      metaRef.current = entry.next;
+      setMeta(entry.next);
+      saveMetaDebounced(entry.next);
+      window.app?.showToast?.(`Redid: ${entry.label}`, 'info');
+    }
+  }, []);
 
   const recomputeFromBase = useCallback((baseSnap) => {
     let next = baseSnap;
@@ -165,6 +246,7 @@ export default function StudyRoom() {
     setSyncState('syncing');
     try {
       const snap = await studyRoomApi.fetchSnapshot();
+      cacheSnapshotIdb(snap);
       baseSnapshotRef.current = snap;
       setData(pendingOpsRef.current.length ? recomputeFromBase(snap) : snap);
       if (inFlightRef.current === 0) markSynced();
@@ -222,22 +304,86 @@ export default function StudyRoom() {
   }, [markSynced, recomputeFromBase]);
 
   useEffect(() => {
+    const isTypingTarget = (el) => {
+      if (!el) return false;
+      const tag = (el.tagName || '').toLowerCase();
+      return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable;
+    };
+
     const onKey = (e) => {
+      const mod = e.ctrlKey || e.metaKey;
+      // Command Palette always accessible (suppress legacy global portal palette when inside Study Room)
+      if (mod && e.key.toLowerCase() === 'k') {
+        if (!document.body.classList.contains('sr-workspace-active')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        setCmdOpen((v) => !v);
+        return;
+      }
+      // Undo / Redo (ignore global keys when not in Study Room)
+      if (!document.body.classList.contains('sr-workspace-active')) return;
+      if (mod && e.key.toLowerCase() === 'z' && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
       if (e.key === 'Escape') {
-        if (editingMs) setEditingMs(null);
+        if (!document.body.classList.contains('sr-workspace-active')) return;
+        if (cmdOpen) setCmdOpen(false);
+        else if (shortcutsOpen) setShortcutsOpen(false);
+        else if (editingMs) setEditingMs(null);
         else if (activeTool !== 'overview') setActiveTool('overview');
+        return;
+      }
+      if (isTypingTarget(e.target) || cmdOpen || shortcutsOpen || editingMs) return;
+
+      if (e.key === '?') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        setShortcutsOpen((v) => !v);
+      } else if (e.code === 'Space') {
+        e.preventDefault();
+        timerApiRef.current?.startPause?.();
+      } else if (e.key.toLowerCase() === 'r' && !mod) {
+        e.preventDefault();
+        timerApiRef.current?.reset?.();
+      } else if (e.key.toLowerCase() === 'c' && !mod) {
+        e.preventDefault();
+        timerApiRef.current?.complete?.();
+      } else if (e.key === '1') {
+        timerApiRef.current?.setMode?.('focus');
+      } else if (e.key === '2') {
+        timerApiRef.current?.setMode?.('short_break');
+      } else if (e.key === '3') {
+        timerApiRef.current?.setMode?.('long_break');
+      } else if (e.key === 'ArrowLeft') {
+        calendarApiRef.current?.navigate?.(-1);
+      } else if (e.key === 'ArrowRight') {
+        calendarApiRef.current?.navigate?.(1);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [editingMs, activeTool]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [editingMs, activeTool, cmdOpen, shortcutsOpen, handleUndo, handleRedo]);
 
   const openMilestoneEditor = useCallback((m) => {
     setEditingMs(m);
     setMsTitle(m.title || '');
     setMsDate(m.target_date || '');
     setMsNotes(m.notes || '');
+    setMsColor(metaRef.current?.milestone_colors?.[m.id] || 'default');
     setMsDone(Boolean(m.completed));
+  }, []);
+
+  const handleJumpToDate = useCallback((iso) => {
+    calendarApiRef.current?.jumpToDate?.(iso);
+  }, []);
+
+  const handleNotify = useCallback((msg, type = 'info') => {
+    window.app?.showToast?.(msg, type);
   }, []);
 
   const openSettingsDrawer = useCallback(() => setActiveTool('settings'), []);
@@ -398,11 +544,74 @@ export default function StudyRoom() {
           completed: msDone,
         })
       );
+      updateMeta((cur) => ({
+        ...cur,
+        milestone_colors: { ...cur.milestone_colors, [editingMs.id]: msColor },
+      }), { skipHistory: true });
       setEditingMs(null);
     } finally {
       setMsSaving(false);
     }
   };
+
+  const snap = data || {};
+  const activeSubjects = useMemo(() => getActiveSubjectOptions(snap.personalization), [snap.personalization]);
+  const syllabusPct = useMemo(() => {
+    const list = (snap.subjects || []).filter((s) => s.is_active !== false);
+    if (!list.length) return 0;
+    const tot = list.reduce((a, b) => a + Number(b.checklist_total || 0), 0);
+    const done = list.reduce((a, b) => a + Number(b.checklist_completed || 0), 0);
+    return tot > 0 ? Math.round((done / tot) * 100) : 0;
+  }, [snap.subjects]);
+
+  const commands = useMemo(() => [
+    { id: 'tm-toggle', label: 'Start / Pause Timer', group: 'Timer', hint: 'Space', run: () => timerApiRef.current?.startPause?.() },
+    { id: 'tm-reset', label: 'Reset Timer', group: 'Timer', hint: 'R', run: () => timerApiRef.current?.reset?.() },
+    { id: 'tm-done', label: 'Complete & Log Session', group: 'Timer', hint: 'C', run: () => timerApiRef.current?.complete?.() },
+    { id: 'tm-focus', label: 'Switch to Focus', group: 'Timer', hint: '1', run: () => timerApiRef.current?.setMode?.('focus') },
+    { id: 'tm-short', label: 'Switch to Short Break', group: 'Timer', hint: '2', run: () => timerApiRef.current?.setMode?.('short_break') },
+    { id: 'tm-long', label: 'Switch to Long Break', group: 'Timer', hint: '3', run: () => timerApiRef.current?.setMode?.('long_break') },
+    { id: 'ev-quick', label: 'Quick Add Event / Task', group: 'Calendar', run: () => calendarApiRef.current?.openQuickAdd?.() },
+    { id: 'ev-new', label: 'New Calendar Event (Modal)', group: 'Calendar', run: () => calendarApiRef.current?.openCreateModal?.() },
+    ...['month', 'week', 'day', 'agenda'].map((v) => ({
+      id: `cal-${v}`,
+      label: `Calendar View: ${v[0].toUpperCase() + v.slice(1)}`,
+      group: 'Calendar',
+      run: () => calendarApiRef.current?.setView?.(v),
+    })),
+    ...activeSubjects.map((s) => ({
+      id: `subj-${s.code}`,
+      label: `Focus: ${s.label} (${s.name})`,
+      group: 'Subjects',
+      run: () => timerApiRef.current?.selectSubject?.(s.code),
+    })),
+    ...RAIL_ITEMS.map((item) => ({
+      id: `nav-${item.id}`,
+      label: `Open ${item.label}`,
+      group: 'Navigation',
+      run: () => setActiveTool(item.id),
+    })),
+    { id: 'portal-home', label: 'Go to Main Dashboard', group: 'Portal', run: () => window.app?.showTab?.('home') },
+    { id: 'portal-practice', label: 'Go to Practice Drills', group: 'Portal', run: () => window.app?.showTab?.('practice') },
+    { id: 'portal-mocks', label: 'Go to Mock Exams', group: 'Portal', run: () => window.app?.showTab?.('mocks') },
+    { id: 'act-undo', label: 'Undo Last Edit', group: 'Edit', hint: 'Ctrl+Z', run: handleUndo },
+    { id: 'act-redo', label: 'Redo Edit', group: 'Edit', hint: 'Ctrl+Shift+Z', run: handleRedo },
+    {
+      id: 'act-theme',
+      label: 'Toggle Warm Light / Dark Theme',
+      group: 'Theme',
+      run: () => {
+        const cur = document.documentElement.getAttribute('data-theme') || 'light';
+        const next = cur === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try { localStorage.setItem('spom_theme', next); } catch (e) {}
+      },
+    },
+    { id: 'exp-json', label: 'Export JSON Backup', group: 'Backup', run: () => exportWorkspaceJSON(snap, meta) },
+    { id: 'exp-csv', label: 'Export Sessions CSV', group: 'Backup', run: () => exportSessionsCSV(snap.sessions || []) },
+    { id: 'exp-md', label: 'Export Study Ledger Markdown', group: 'Backup', run: () => exportSessionsMarkdown(snap.sessions || [], snap.targets || []) },
+    { id: 'help-keys', label: 'Keyboard Shortcuts Cheat Sheet', group: 'Help', hint: '?', run: () => setShortcutsOpen(true) },
+  ], [activeSubjects, snap, meta, handleUndo, handleRedo]);
 
   if (loading && !data) {
     return (
@@ -426,8 +635,6 @@ export default function StudyRoom() {
     );
   }
 
-  const snap = data || {};
-
   return (
     <div className="sr-desk" data-sync={syncState}>
       {/* LEFT ZONE (30%): Countdown & Milestone Timeline */}
@@ -438,8 +645,13 @@ export default function StudyRoom() {
         mission={snap.mission}
         personalization={snap.personalization}
         settings={snap.settings}
+        meta={meta}
+        syllabusPct={syllabusPct}
+        onUpdateMeta={updateMeta}
+        onSaveExamConfig={handlers.onSaveSettings}
         onToggleMilestone={handlers.onToggleMilestone}
         onEditMilestone={openMilestoneEditor}
+        onJumpToDate={handleJumpToDate}
         onOpenSettings={openSettingsDrawer}
       />
 
@@ -447,12 +659,17 @@ export default function StudyRoom() {
       <CentreZone
         personalization={snap.personalization}
         settings={snap.settings}
+        meta={meta}
         dbChapters={snap.db_chapters}
         checklist={snap.checklist}
         nextAction={snap.recommendations?.next_action || null}
+        timerApiRef={timerApiRef}
         onRunNextAction={handleRunNextAction}
         onLogSession={handlers.onLogSession}
         onSaveSettings={handlers.onSaveSettings}
+        onUpdateMeta={updateMeta}
+        onOpenScratchpad={() => setActiveTool('notes')}
+        onNotify={handleNotify}
       />
 
       {/* RIGHT ZONE (32%): Live Clock & Advanced Calendar */}
@@ -466,6 +683,7 @@ export default function StudyRoom() {
         personalization={snap.personalization}
         settings={snap.settings}
         dbChapters={snap.db_chapters}
+        calendarApiRef={calendarApiRef}
         onSaveSettings={handlers.onSaveSettings}
         onUpsertEvent={handlers.onUpsertEvent}
         onToggleEventStatus={handlers.onToggleEventStatus}
@@ -499,6 +717,24 @@ export default function StudyRoom() {
         <span className="sr-rail-div" aria-hidden="true" />
 
         <div className="sr-rail-group">
+          <button
+            type="button"
+            className="sr-rail-btn"
+            data-tip="Commands (Ctrl+K)"
+            aria-label="Command palette"
+            onClick={() => setCmdOpen(true)}
+          >
+            <IconCommand style={{ width: 16, height: 16 }} />
+          </button>
+          <button
+            type="button"
+            className="sr-rail-btn"
+            data-tip="Shortcuts (?)"
+            aria-label="Keyboard shortcuts"
+            onClick={() => setShortcutsOpen(true)}
+          >
+            <IconKeyboard style={{ width: 16, height: 16 }} />
+          </button>
           <button
             type="button"
             className="sr-rail-btn"
@@ -597,10 +833,13 @@ export default function StudyRoom() {
                   subjects={snap.subjects}
                   personalization={snap.personalization}
                   checklist={snap.checklist}
+                  meta={meta}
+                  onUpdateMeta={updateMeta}
                   onUpsertChecklist={handlers.onUpsertChecklist}
                   onImportChapters={handlers.onImportChapters}
                   onBulkAdd={handlers.onBulkAdd}
                   onDeleteChecklist={handlers.onDeleteChecklist}
+                  onNotify={handleNotify}
                 />
               )}
               {activeTool === 'revisions' && (
@@ -620,6 +859,29 @@ export default function StudyRoom() {
                   streaks={snap.streaks}
                   stats={snap.stats}
                   mission={snap.mission}
+                  examDate={snap.icai_schedule?.ca_final?.exam_date || snap.exam_date}
+                />
+              )}
+              {activeTool === 'notes' && (
+                <ScratchpadDrawer
+                  notes={meta?.scratchpad_notes || []}
+                  activeSubject={timerApiRef.current?.getContext?.()?.subjectCode || activeSubjects[0]?.code || 'FR'}
+                  activeChapter={timerApiRef.current?.getContext?.()?.chapterLabel || ''}
+                  onAddNote={(note) => {
+                    updateMeta((cur) => ({
+                      ...cur,
+                      scratchpad_notes: [
+                        { id: `n_${Date.now()}`, ...note, created_at: new Date().toISOString() },
+                        ...(cur.scratchpad_notes || []),
+                      ],
+                    }), { label: 'added note' });
+                  }}
+                  onDeleteNote={(id) => {
+                    updateMeta((cur) => ({
+                      ...cur,
+                      scratchpad_notes: (cur.scratchpad_notes || []).filter((n) => n.id !== id),
+                    }), { label: 'deleted note' });
+                  }}
                 />
               )}
               {activeTool === 'settings' && (
@@ -628,12 +890,16 @@ export default function StudyRoom() {
                   mission={snap.mission}
                   personalization={snap.personalization}
                   settings={snap.settings}
+                  snapshot={snap}
+                  meta={meta}
                   reminders={snap.reminders}
+                  onUpdateMeta={updateMeta}
                   onSaveSettings={handlers.onSaveSettings}
                   onResetMilestones={handlers.onResetMilestones}
                   onSaveReminder={handlers.onSaveReminder}
                   onToggleReminder={handlers.onToggleReminder}
                   onDeleteReminder={handlers.onDeleteReminder}
+                  onNotify={handleNotify}
                 />
               )}
             </div>
@@ -674,6 +940,17 @@ export default function StudyRoom() {
                 />
               </label>
               <label className="sr-field">
+                <span>Accent Color</span>
+                <select className="select" value={msColor} onChange={(e) => setMsColor(e.target.value)}>
+                  <option value="default">Bronze (Default)</option>
+                  <option value="study">Ink (Study)</option>
+                  <option value="revision">Warm Amber (Revision)</option>
+                  <option value="focus">Sage (Focus)</option>
+                  <option value="exam">Ochre (Exam)</option>
+                  <option value="info">Slate Blue (Info)</option>
+                </select>
+              </label>
+              <label className="sr-field">
                 <span>Notes</span>
                 <textarea
                   className="input"
@@ -693,6 +970,41 @@ export default function StudyRoom() {
               </div>
             </form>
           </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* Command Palette (Ctrl/Cmd + K) */}
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} commands={commands} />
+
+      {/* Keyboard Shortcuts Cheat Sheet (?) */}
+      {shortcutsOpen && createPortal(
+        <div className="sr-modal-backdrop" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" onClick={() => setShortcutsOpen(false)}>
+          <div className="sr-modal card" onClick={(e) => e.stopPropagation()}>
+            <div className="sr-modal-head">
+              <h4 className="sr-modal-title">Keyboard Shortcuts</h4>
+              <button type="button" className="sr-micro-btn sr-micro-btn--icon" aria-label="Close" onClick={() => setShortcutsOpen(false)}>
+                <IconClose style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+            <div className="sr-shortcut-grid">
+              {SHORTCUTS_LIST.map(([keys, desc]) => (
+                <div key={keys} className="sr-shortcut-row">
+                  <span>{desc}</span>
+                  <kbd className="sr-kbd">{keys}</kbd>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>,
+        document.body,
+      )}
+
+      {/* Subtle Undo Toast */}
+      {undoToast && createPortal(
+        <div className="sr-undo-toast" role="status">
+          <span>Saved {undoToast.label}</span>
+          <button type="button" className="sr-link-btn" onClick={() => { handleUndo(); setUndoToast(null); }}>Undo</button>
         </div>,
         document.body,
       )}

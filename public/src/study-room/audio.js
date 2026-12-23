@@ -145,3 +145,42 @@ export function sendBrowserNotification(title, body) {
     }
   } catch (e) {}
 }
+
+/** Soft single-pulse metronome tick (low volume, never fatiguing). */
+export function playTick() {
+  const ctx = ensureCtx();
+  if (!ctx || ctx.state !== 'running') return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1180, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.032, now + 0.003);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.038);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.042);
+  } catch (e) {}
+}
+
+let _wakeLock = null;
+export async function setWakeLock(enabled) {
+  try {
+    if (!('wakeLock' in navigator)) return false;
+    if (enabled && !_wakeLock) {
+      _wakeLock = await navigator.wakeLock.request('screen');
+      _wakeLock.addEventListener('release', () => { _wakeLock = null; });
+      return true;
+    }
+    if (!enabled && _wakeLock) {
+      await _wakeLock.release();
+      _wakeLock = null;
+    }
+    return Boolean(_wakeLock);
+  } catch (e) {
+    return false;
+  }
+}

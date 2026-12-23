@@ -12,7 +12,8 @@ import {
   pad2,
   todayISO,
 } from '../utils.js';
-import { IconCheck, IconChevLeft, IconChevRight, IconClose, IconEdit, IconPlus, IconTrash } from '../icons.jsx';
+import { parseQuickEvent } from '../storage.js';
+import { IconArrowRight, IconCheck, IconChevLeft, IconChevRight, IconClose, IconCopy, IconEdit, IconFilter, IconPlus, IconTrash } from '../icons.jsx';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -102,15 +103,50 @@ const DayTimeStrip = memo(function DayTimeStrip({
   items,
   clockFormat,
   onSelectBlock,
+  onMoveBlock,
   onCreateAtHour,
   onOpenDayView,
 }) {
   const nowMin = useNowMinutes();
+  const trackRef = useRef(null);
+  const [scrubState, setScrubState] = useState(null); // { item, startMin, endMin, originX, origStart, origEnd }
   const timed = useMemo(() => items.filter((it) => getEventRange(it)), [items]);
   const showNow = isToday && nowMin >= STRIP_START_MIN && nowMin <= STRIP_END_MIN;
   const nowPct = ((nowMin - STRIP_START_MIN) / STRIP_SPAN_MIN) * 100;
 
+  useEffect(() => {
+    if (!scrubState) return undefined;
+    const onMove = (e) => {
+      const rect = trackRef.current?.getBoundingClientRect();
+      if (!rect || !rect.width) return;
+      const dx = e.clientX - scrubState.originX;
+      const snap = e.shiftKey ? 5 : 15;
+      const dMin = Math.round(((dx / rect.width) * STRIP_SPAN_MIN) / snap) * snap;
+      const dur = scrubState.origEnd - scrubState.origStart;
+      const ns = Math.max(STRIP_START_MIN, Math.min(STRIP_END_MIN - dur, scrubState.origStart + dMin));
+      setScrubState((prev) => (prev ? { ...prev, startMin: ns, endMin: ns + dur } : null));
+    };
+    const onUp = () => {
+      if (scrubState.startMin !== scrubState.origStart && onMoveBlock) {
+        onMoveBlock({
+          id: scrubState.item.id,
+          event_date: dateIso,
+          start_time: formatMinutesHHMM(scrubState.startMin),
+          end_time: formatMinutesHHMM(scrubState.endMin),
+        });
+      }
+      setScrubState(null);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp, { once: true });
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [scrubState, dateIso, onMoveBlock]);
+
   const handleTrackClick = (e) => {
+    if (scrubState) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (!rect.width) return;
     const pct = Math.max(0, Math.min(0.99, (e.clientX - rect.left) / rect.width));
@@ -132,9 +168,10 @@ const DayTimeStrip = memo(function DayTimeStrip({
         </button>
       </div>
       <div
+        ref={trackRef}
         className="sr-timestrip-track"
         onClick={handleTrackClick}
-        title="Click any hour to place a time block"
+        title="Click any hour to add a block · Drag a block left/right to shift (Shift = 5m)"
         role="button"
         tabIndex={0}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenDayView(); } }}
@@ -145,8 +182,9 @@ const DayTimeStrip = memo(function DayTimeStrip({
         })}
         {timed.map((it) => {
           const r = getEventRange(it);
-          const s = Math.max(STRIP_START_MIN, r.startMin);
-          const en = Math.min(STRIP_END_MIN, r.endMin);
+          const isScrubbing = scrubState?.item?.uid === it.uid;
+          const s = Math.max(STRIP_START_MIN, isScrubbing ? scrubState.startMin : r.startMin);
+          const en = Math.min(STRIP_END_MIN, isScrubbing ? scrubState.endMin : r.endMin);
           if (en <= s) return null;
           const left = ((s - STRIP_START_MIN) / STRIP_SPAN_MIN) * 100;
           const width = Math.max(3.5, ((en - s) / STRIP_SPAN_MIN) * 100);
@@ -155,10 +193,22 @@ const DayTimeStrip = memo(function DayTimeStrip({
             <button
               key={it.uid}
               type="button"
-              className={`sr-timestrip-blk is-${it.category} is-exec-${execState}`}
+              className={`sr-timestrip-blk is-${it.category} is-exec-${execState}${isScrubbing ? ' is-dragging' : ''}`}
               style={{ left: `${left}%`, width: `${width}%` }}
-              onClick={(e) => { e.stopPropagation(); onSelectBlock(it); }}
-              title={`${it.title} · ${fmtTimePref(it.start_time, clockFormat)}${it.end_time ? `–${fmtTimePref(it.end_time, clockFormat)}` : ''}${execState === 'active' ? ' (Active now)' : execState === 'done' ? ' (Done)' : ''}`}
+              onPointerDown={(e) => {
+                if (!it.draggable) return;
+                e.stopPropagation();
+                setScrubState({
+                  item: it,
+                  startMin: r.startMin,
+                  endMin: r.endMin,
+                  originX: e.clientX,
+                  origStart: r.startMin,
+                  origEnd: r.endMin,
+                });
+              }}
+              onClick={(e) => { e.stopPropagation(); if (!scrubState) onSelectBlock(it); }}
+              title={`${it.title} · ${fmtTimePref(formatMinutesHHMM(s), clockFormat)}–${fmtTimePref(formatMinutesHHMM(en), clockFormat)}${it.draggable ? ' (drag to shift)' : ''}`}
               aria-label={it.title}
             />
           );
@@ -197,8 +247,37 @@ const DayTimeGrid = memo(function DayTimeGrid({
   const scrollRef = useRef(null);
   const [dragBlock, setDragBlock] = useState(null);
   const [dropHour, setDropHour] = useState(null);
+  const [resizeState, setResizeState] = useState(null); // { item, startMin, origEnd, endMin, originY }
 
   const hourPx = expanded ? 50 : 40;
+
+  useEffect(() => {
+    if (!resizeState) return undefined;
+    const onMove = (e) => {
+      const dy = e.clientY - resizeState.originY;
+      const snap = e.shiftKey ? 5 : 15;
+      const dMin = Math.round(((dy / hourPx) * 60) / snap) * snap;
+      const nextEnd = Math.max(resizeState.startMin + 15, Math.min(23 * 60 + 55, resizeState.origEnd + dMin));
+      setResizeState((prev) => (prev ? { ...prev, endMin: nextEnd } : null));
+    };
+    const onUp = () => {
+      if (resizeState.endMin !== resizeState.origEnd) {
+        onMoveBlock({
+          id: resizeState.item.id,
+          event_date: dateIso,
+          start_time: formatMinutesHHMM(resizeState.startMin),
+          end_time: formatMinutesHHMM(resizeState.endMin),
+        });
+      }
+      setResizeState(null);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp, { once: true });
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+  }, [resizeState, hourPx, dateIso, onMoveBlock]);
   const hours = useMemo(
     () => Array.from({ length: GRID_END_HOUR - GRID_START_HOUR + 1 }, (_, i) => GRID_START_HOUR + i),
     [],
@@ -323,8 +402,10 @@ const DayTimeGrid = memo(function DayTimeGrid({
 
           <div className="sr-tgrid-layer">
             {placed.map(({ item, range, col, cols }) => {
+              const isResizing = resizeState?.item?.uid === item.uid;
+              const effEnd = isResizing ? resizeState.endMin : range.endMin;
               const clampedStart = Math.max(gridStartMin, range.startMin);
-              const clampedEnd = Math.min(gridEndMin, range.endMin);
+              const clampedEnd = Math.min(gridEndMin, effEnd);
               if (clampedEnd <= clampedStart) return null;
               const top = ((clampedStart - gridStartMin) / 60) * hourPx;
               const height = Math.max(22, ((clampedEnd - clampedStart) / 60) * hourPx - 2);
@@ -336,14 +417,14 @@ const DayTimeGrid = memo(function DayTimeGrid({
                   key={item.uid}
                   role="button"
                   tabIndex={0}
-                  draggable={item.draggable}
+                  draggable={item.draggable && !isResizing}
                   onDragStart={(e) => {
-                    if (!item.draggable) return;
+                    if (!item.draggable || isResizing) return;
                     e.stopPropagation();
                     setDragBlock(item);
                   }}
                   onDragEnd={() => { setDragBlock(null); setDropHour(null); }}
-                  onClick={(e) => { e.stopPropagation(); onSelectBlock(item); }}
+                  onClick={(e) => { e.stopPropagation(); if (!resizeState) onSelectBlock(item); }}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
@@ -351,20 +432,20 @@ const DayTimeGrid = memo(function DayTimeGrid({
                       onSelectBlock(item);
                     }
                   }}
-                  className={`sr-tgrid-blk is-${item.category} is-exec-${execState}`}
+                  className={`sr-tgrid-blk is-${item.category} is-exec-${execState}${isResizing ? ' is-resizing' : ''}`}
                   style={{
                     top: `${top}px`,
                     height: `${height}px`,
                     left: `calc(${leftPct}% + 2px)`,
                     width: `calc(${widthPct}% - 4px)`,
                   }}
-                  title={`${item.title} · ${fmtTimePref(item.start_time, clockFormat)}–${fmtTimePref(formatMinutesHHMM(range.endMin), clockFormat)}${item.draggable ? ' (drag to move)' : ''}`}
+                  title={`${item.title} · ${fmtTimePref(item.start_time, clockFormat)}–${fmtTimePref(formatMinutesHHMM(effEnd), clockFormat)}${item.draggable ? ' (drag to move, edge to resize)' : ''}`}
                 >
                   <span className="sr-tgrid-blk-title">{item.title}</span>
                   {height >= 34 && (
                     <span className="sr-tgrid-blk-time">
                       {fmtTimePref(item.start_time, clockFormat)}
-                      {execState === 'active' ? ' · NOW' : execState === 'done' ? ' · Done' : ''}
+                      {isResizing ? `–${fmtTimePref(formatMinutesHHMM(effEnd), clockFormat)}` : (execState === 'active' ? ' · NOW' : execState === 'done' ? ' · Done' : '')}
                     </span>
                   )}
                   {item.kind === 'event' && (
@@ -397,6 +478,22 @@ const DayTimeGrid = memo(function DayTimeGrid({
                         <IconTrash style={{ width: 11, height: 11 }} />
                       </button>
                     </div>
+                  )}
+                  {item.draggable && (
+                    <div
+                      className="sr-tgrid-resize"
+                      title="Drag to resize duration (Shift = 5m snap)"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        setResizeState({
+                          item,
+                          startMin: range.startMin,
+                          origEnd: range.endMin,
+                          endMin: range.endMin,
+                          originY: e.clientY,
+                        });
+                      }}
+                    />
                   )}
                 </div>
               );
@@ -445,8 +542,20 @@ const LiveClock = memo(function LiveClock({ clockFormat, onToggleFormat }) {
     const id = setInterval(() => setNowTick(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
+  const tzInfo = useMemo(() => {
+    try {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      const offMin = -nowTick.getTimezoneOffset();
+      const sign = offMin >= 0 ? '+' : '-';
+      const hh = pad2(Math.floor(Math.abs(offMin) / 60));
+      const mm = pad2(Math.abs(offMin) % 60);
+      return `${tz} (UTC${sign}${hh}:${mm})`;
+    } catch (e) {
+      return '';
+    }
+  }, []);
   return (
-    <div className="sr-live-clock">
+    <div className="sr-live-clock" title={tzInfo}>
       <div>
         <strong className="sr-live-time">{fmtClock(nowTick, clockFormat)}</strong>
         <div className="sr-live-date">{fmtDateWithDayOrdinal(nowTick)}</div>
@@ -455,7 +564,7 @@ const LiveClock = memo(function LiveClock({ clockFormat, onToggleFormat }) {
         type="button"
         className="sr-micro-btn sr-micro-btn--outline"
         onClick={onToggleFormat}
-        title="Toggle 12h / 24h clock"
+        title={`Toggle 12h / 24h clock · ${tzInfo}`}
       >
         {clockFormat.toUpperCase()}
       </button>
@@ -474,6 +583,7 @@ function AdvancedCalendar({
   settings,
   dbChapters = [],
   expanded = false,
+  calendarApiRef = null,
   onSaveSettings,
   onUpsertEvent,
   onToggleEventStatus,
@@ -496,6 +606,15 @@ function AdvancedCalendar({
   const [evModal, setEvModal] = useState(false);
   const [evForm, setEvForm] = useState(null);
   const [saving, setSaving] = useState(false);
+  // Smart quick-add & compact filter / bulk-select (hidden until toggled)
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickText, setQuickText] = useState('');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterCat, setFilterCat] = useState('all');
+  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterQuery, setFilterQuery] = useState('');
+  const [bulkMode, setBulkMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
 
   // Build unified calendar items map keyed by YYYY-MM-DD
   const itemsByDate = useMemo(() => {
@@ -743,7 +862,86 @@ function AdvancedCalendar({
     return list;
   }, [view, cursorIso, itemsByDate, todayStr]);
 
-  const selectedItems = itemsByDate[selectedDate] || [];
+  const rawSelectedItems = itemsByDate[selectedDate] || [];
+  const selectedItems = useMemo(() => {
+    const q = filterQuery.trim().toLowerCase();
+    return rawSelectedItems.filter((it) => {
+      if (filterCat !== 'all' && it.category !== filterCat) return false;
+      if (filterStatus === 'done' && it.status !== 'completed') return false;
+      if (filterStatus === 'pending' && it.status === 'completed') return false;
+      if (q && !String(it.title || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [rawSelectedItems, filterCat, filterStatus, filterQuery]);
+
+  // Expose imperative handle for Milestone jump-to-date, Command Palette, and Arrow keys
+  useEffect(() => {
+    if (!calendarApiRef) return;
+    calendarApiRef.current = {
+      jumpToDate: (iso) => {
+        if (!iso) return;
+        setCursorIso(iso);
+        setSelectedDate(iso);
+      },
+      setView: (v) => setView(v),
+      navigate: (delta) => navigate(delta),
+      openQuickAdd: () => setQuickAddOpen(true),
+      openCreateModal: (iso) => openCreate(iso || selectedDate),
+    };
+  });
+
+  const handleQuickAddSubmit = async (e) => {
+    e.preventDefault();
+    const parsed = parseQuickEvent(quickText, activeSubjects[0]?.code || 'FR', selectedDate);
+    if (!parsed) return;
+    await onUpsertEvent(parsed);
+    setQuickText('');
+    setQuickAddOpen(false);
+  };
+
+  const handleDuplicateEvent = async (it) => {
+    await onUpsertEvent({
+      title: `${it.title} (copy)`,
+      category: it.category || 'study',
+      subject_code: it.subject_code || 'GENERAL',
+      chapter_code: it.chapter_code || '',
+      event_date: it.date,
+      start_time: it.start_time || '',
+      end_time: it.end_time || '',
+      duration_minutes: it.duration_minutes || 60,
+      notes: it.notes || '',
+      status: 'scheduled',
+    });
+  };
+
+  const handleDeferTomorrow = async (it) => {
+    const dt = parseIso(it.date);
+    dt.setDate(dt.getDate() + 1);
+    await onMoveEvent({ id: it.id, event_date: toIso(dt) });
+  };
+
+  const toggleSelectId = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleBulkComplete = async () => {
+    const list = selectedItems.filter((it) => it.kind === 'event' && selectedIds.has(it.id));
+    await Promise.all(list.map((it) => (onToggleEventStatus ? onToggleEventStatus({ ...it, status: 'scheduled' }) : onUpsertEvent({ ...it, event_date: it.date, status: 'completed' }))));
+    setSelectedIds(new Set());
+    setBulkMode(false);
+  };
+
+  const handleBulkDelete = async () => {
+    const ids = Array.from(selectedIds);
+    await Promise.all(ids.map((id) => onDeleteEvent(id)));
+    setSelectedIds(new Set());
+    setBulkMode(false);
+  };
 
   const handleToggleItemDone = useCallback((item) => {
     if (item.kind === 'event') {
@@ -797,6 +995,15 @@ function AdvancedCalendar({
         onDragEnd={() => { setDragEvent(null); setDropDate(null); }}
         className={`sr-ev-row is-${it.category}${it.status === 'completed' ? ' is-done' : ''}${canModify ? ' is-editable' : ''}`}
       >
+        {bulkMode && canModify && (
+          <input
+            type="checkbox"
+            className="sr-ev-bulk-cb"
+            checked={selectedIds.has(it.id)}
+            onChange={() => toggleSelectId(it.id)}
+            aria-label={`Select ${it.title}`}
+          />
+        )}
         <button
           type="button"
           className={`sr-ev-pill is-${it.category}${it.status === 'completed' ? ' is-done' : ''}`}
@@ -830,6 +1037,24 @@ function AdvancedCalendar({
                   onClick={(e) => { e.stopPropagation(); openItem(it); }}
                 >
                   <IconEdit style={{ width: 12, height: 12 }} />
+                </button>
+                <button
+                  type="button"
+                  className="sr-ev-act-btn"
+                  aria-label={`Duplicate ${it.title}`}
+                  title="Duplicate"
+                  onClick={(e) => { e.stopPropagation(); handleDuplicateEvent(it); }}
+                >
+                  <IconCopy style={{ width: 11, height: 11 }} />
+                </button>
+                <button
+                  type="button"
+                  className="sr-ev-act-btn"
+                  aria-label={`Defer ${it.title} to tomorrow`}
+                  title="Defer to tomorrow"
+                  onClick={(e) => { e.stopPropagation(); handleDeferTomorrow(it); }}
+                >
+                  <IconArrowRight style={{ width: 11, height: 11 }} />
                 </button>
                 <button
                   type="button"
@@ -949,9 +1174,10 @@ function AdvancedCalendar({
           <DayTimeStrip
             dateIso={selectedDate}
             isToday={selectedDate === todayStr}
-            items={selectedItems}
+            items={rawSelectedItems}
             clockFormat={clockFormat}
             onSelectBlock={openItem}
+            onMoveBlock={onMoveEvent}
             onCreateAtHour={openCreate}
             onOpenDayView={handleOpenDayView}
           />
@@ -959,8 +1185,87 @@ function AdvancedCalendar({
           <div className="sr-cal-day-feed">
             <div className="sr-day-feed-head">
               <strong>{fmtDateOrdinal(selectedDate)}</strong>
-              <button type="button" className="sr-link-btn" onClick={() => openCreate(selectedDate)}>+ Event</button>
+              <div className="sr-feed-tools">
+                <button
+                  type="button"
+                  className={`sr-micro-btn sr-micro-btn--icon${(filterCat !== 'all' || filterStatus !== 'all' || filterQuery || filterOpen) ? ' is-pinned' : ''}`}
+                  aria-label="Filter events"
+                  title="Filter & bulk select"
+                  onClick={() => setFilterOpen((v) => !v)}
+                >
+                  <IconFilter style={{ width: 11, height: 11 }} />
+                </button>
+                <button
+                  type="button"
+                  className="sr-link-btn"
+                  onClick={() => setQuickAddOpen((v) => !v)}
+                >
+                  + Event
+                </button>
+              </div>
             </div>
+
+            {quickAddOpen && (
+              <form className="sr-quick-add" onSubmit={handleQuickAddSubmit}>
+                <input
+                  type="text"
+                  className="input sr-quick-add-in"
+                  placeholder="e.g. P1 FR 45m 8pm"
+                  value={quickText}
+                  onChange={(e) => setQuickText(e.target.value)}
+                  autoFocus
+                />
+                <button type="submit" className="btn btn-primary btn-sm">Add</button>
+                <button
+                  type="button"
+                  className="sr-micro-btn sr-micro-btn--icon"
+                  title="Full editor"
+                  aria-label="Full editor"
+                  onClick={() => { setQuickAddOpen(false); openCreate(selectedDate); }}
+                >
+                  <IconEdit style={{ width: 12, height: 12 }} />
+                </button>
+              </form>
+            )}
+
+            {filterOpen && (
+              <div className="sr-feed-filter-bar">
+                <input
+                  type="search"
+                  className="input sr-quick-add-in"
+                  placeholder="Search..."
+                  value={filterQuery}
+                  onChange={(e) => setFilterQuery(e.target.value)}
+                />
+                <select className="select sr-compact-sel" aria-label="Category filter" value={filterCat} onChange={(e) => setFilterCat(e.target.value)}>
+                  <option value="all">All</option>
+                  <option value="study">Study</option>
+                  <option value="revision">Revision</option>
+                  <option value="focus">Focus</option>
+                  <option value="exam">Exam</option>
+                </select>
+                <select className="select sr-compact-sel" aria-label="Status filter" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+                  <option value="all">Any</option>
+                  <option value="pending">Open</option>
+                  <option value="done">Done</option>
+                </select>
+                <button
+                  type="button"
+                  className={`sr-micro-btn sr-micro-btn--outline${bulkMode ? ' is-pinned' : ''}`}
+                  onClick={() => { setBulkMode((v) => !v); setSelectedIds(new Set()); }}
+                >
+                  Select
+                </button>
+              </div>
+            )}
+
+            {bulkMode && selectedIds.size > 0 && (
+              <div className="sr-bulk-bar">
+                <span>{selectedIds.size} selected</span>
+                <button type="button" className="sr-micro-btn sr-micro-btn--outline" onClick={handleBulkComplete}>Done</button>
+                <button type="button" className="sr-micro-btn sr-micro-btn--outline" onClick={handleBulkDelete}>Delete</button>
+              </div>
+            )}
             {selectedItems.length === 0 ? (
               <div className="sr-cal-empty">No events</div>
             ) : (

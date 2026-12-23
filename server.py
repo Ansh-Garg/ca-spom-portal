@@ -1213,9 +1213,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                         combined.append(q_copy)
                 else:
                     # CA Final Papers 1-6: draw from subject_id pool
-                    pool = database.get_mcqs(set_name=set_name, subject_id=subject_id, random_order=True, user_id=user_id)
+                    pool = database.get_mcqs(set_name=set_name, subject_id=sid, random_order=True, user_id=user_id)
                     if not pool:
-                        self.send_json({"success": False, "error": f"No questions found for {subj.get('name', set_name)}"}, status_code=404)
+                        self.send_json({"success": False, "error": f"No questions found for {set_name}"}, status_code=404)
                         return
                     target_n = 25 if mode == 'quick_blitz' else (70 if mode == 'full_mock_70' else 50)
                     chosen = []

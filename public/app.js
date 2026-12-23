@@ -706,8 +706,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261223g', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261223g', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261223h', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261223h', 'pl-features-bundle')
     ]);
   },
 
@@ -4288,8 +4288,10 @@ const app = {
     const sec2Btn = document.getElementById('sec-tab-p2');
     const qs = Array.isArray(this.mockExam.questions) ? this.mockExam.questions : [];
     const totalCount = qs.length;
-    const p1Count = qs.filter(q => String(q.section_group || '').includes('Part I')).length;
-    const p2Count = qs.filter(q => String(q.section_group || '').includes('Part II')).length;
+    const isPartII = (g) => /^Part\s*II\b/i.test(String(g || '').trim());
+    const isPartI = (g) => /^Part\s*I\b/i.test(String(g || '').trim()) && !isPartII(g);
+    const p1Count = qs.filter(q => isPartI(q.section_group)).length;
+    const p2Count = qs.filter(q => isPartII(q.section_group)).length;
 
     if (allCountEl) allCountEl.textContent = String(totalCount);
 
@@ -4324,10 +4326,18 @@ const app = {
 
     this.renderQuestionPalette();
 
+    const matchesSection = (g, f) => {
+      if (f === 'all') return true;
+      const s = String(g || '').trim();
+      if (f === 'Part II') return /^Part\s*II\b/i.test(s);
+      if (f === 'Part I') return /^Part\s*I\b/i.test(s) && !/^Part\s*II\b/i.test(s);
+      return s.includes(f);
+    };
+
     // Auto navigate to first question in section if current question is outside
     const currentQ = this.mockExam.questions[this.mockExam.currentIndex];
-    if (sec !== 'all' && currentQ && !currentQ.section_group.includes(sec)) {
-      const idx = this.mockExam.questions.findIndex(q => q.section_group.includes(sec));
+    if (sec !== 'all' && currentQ && !matchesSection(currentQ.section_group, sec)) {
+      const idx = this.mockExam.questions.findIndex(q => matchesSection(q.section_group, sec));
       if (idx !== -1) this.navigateToQuestion(idx);
     }
   },
@@ -4559,7 +4569,11 @@ const app = {
     const filter = this.mockExam.currentSectionFilter;
 
     grid.innerHTML = this.mockExam.questions.map((q, idx) => {
-      if (filter !== 'all' && !q.section_group.includes(filter)) {
+      const sg = String(q.section_group || '').trim();
+      const inSec = filter === 'all'
+        || (filter === 'Part II' && /^Part\s*II\b/i.test(sg))
+        || (filter === 'Part I' && /^Part\s*I\b/i.test(sg) && !/^Part\s*II\b/i.test(sg));
+      if (!inSec) {
         return '';
       }
 
