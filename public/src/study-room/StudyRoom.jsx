@@ -136,7 +136,21 @@ export default function StudyRoom() {
   const [msSaving, setMsSaving] = useState(false);
   const syncedTimerRef = useRef(null);
   const dataRef = useRef(data);
+  const baseSnapshotRef = useRef(data);
+  const pendingOpsRef = useRef([]);
+  const opSeqRef = useRef(0);
+  const inFlightRef = useRef(0);
   useEffect(() => { dataRef.current = data; }, [data]);
+
+  const recomputeFromBase = useCallback((baseSnap) => {
+    let next = baseSnap;
+    pendingOpsRef.current.forEach((op) => {
+      if (op.optimisticFn && next) {
+        next = op.optimisticFn(next);
+      }
+    });
+    return next;
+  }, []);
 
   const markSynced = useCallback(() => {
     setSyncState('synced');
@@ -150,81 +164,73 @@ export default function StudyRoom() {
     setSyncState('syncing');
     try {
       const snap = await studyRoomApi.fetchSnapshot();
-      setData(snap);
-      markSynced();
+      baseSnapshotRef.current = snap;
+      setData(pendingOpsRef.current.length ? recomputeFromBase(snap) : snap);
+      if (inFlightRef.current === 0) markSynced();
     } catch (err) {
       setSyncState('error');
       setError(err.message || 'Server sync failed.');
     } finally {
       setLoading(false);
     }
-  }, [markSynced]);
+  }, [markSynced, recomputeFromBase]);
 
   useEffect(() => {
     refresh(true);
+    const onOnline = () => {
+      if (inFlightRef.current === 0) refresh(false);
+    };
+    window.addEventListener('online', onOnline);
     return () => {
+      window.removeEventListener('online', onOnline);
       clearTimeout(syncedTimerRef.current);
       document.body.classList.remove('sr-topnav-pinned');
     };
   }, [refresh]);
 
-  const showTopNav = Boolean(data?.settings?.show_top_nav);
-
-  useEffect(() => {
-    document.body.classList.toggle('sr-topnav-pinned', showTopNav);
-  }, [showTopNav]);
-
   const act = useCallback(async (fn, successMsg = null, optimisticFn = null) => {
-    const prevSnapshot = dataRef.current;
-    if (optimisticFn && prevSnapshot) {
+    const opId = (opSeqRef.current += 1);
+    inFlightRef.current += 1;
+    if (optimisticFn && dataRef.current) {
+      pendingOpsRef.current.push({ id: opId, optimisticFn });
       setData((cur) => (cur ? optimisticFn(cur) : cur));
     }
     setSyncState('syncing');
     try {
       const res = await fn();
-      if (res && res.snapshot) {
-        setData(res.snapshot);
-      } else {
-        const fresh = await studyRoomApi.fetchSnapshot();
-        setData(fresh);
-      }
-      markSynced();
+      pendingOpsRef.current = pendingOpsRef.current.filter((op) => op.id !== opId);
+      const serverSnap = res && res.snapshot ? res.snapshot : await studyRoomApi.fetchSnapshot();
+      baseSnapshotRef.current = serverSnap;
+      setData(pendingOpsRef.current.length ? recomputeFromBase(serverSnap) : serverSnap);
+      inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+      if (inFlightRef.current === 0) markSynced();
       if (successMsg) window.app?.showToast?.(successMsg, 'success');
       return res;
     } catch (err) {
-      if (optimisticFn && prevSnapshot) {
-        setData(prevSnapshot);
+      pendingOpsRef.current = pendingOpsRef.current.filter((op) => op.id !== opId);
+      inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+      if (optimisticFn && baseSnapshotRef.current) {
+        setData(recomputeFromBase(baseSnapshotRef.current));
       }
       setSyncState('error');
-      window.app?.showToast?.(err.message || 'Sync failed. Please retry.', 'error');
+      const msg = (typeof navigator !== 'undefined' && navigator.onLine === false)
+        ? 'Offline — change not saved. Will resync when online.'
+        : (err.message || 'Sync failed. Please retry.');
+      window.app?.showToast?.(msg, 'error');
       throw err;
     }
-  }, [markSynced]);
-
-  const toggleTopNav = useCallback(() => {
-    const next = !Boolean(dataRef.current?.settings?.show_top_nav);
-    act(
-      () => studyRoomApi.saveSettings({ show_top_nav: next }),
-      null,
-      (cur) => ({ ...cur, settings: { ...(cur.settings || {}), show_top_nav: next } }),
-    );
-  }, [act]);
+  }, [markSynced, recomputeFromBase]);
 
   useEffect(() => {
     const onKey = (e) => {
-      const tag = (e.target?.tagName || '').toLowerCase();
-      const inField = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable;
       if (e.key === 'Escape') {
         if (editingMs) setEditingMs(null);
         else if (activeTool !== 'overview') setActiveTool('overview');
-      } else if (!inField && e.altKey && (e.key === 'n' || e.key === 'N')) {
-        e.preventDefault();
-        toggleTopNav();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editingMs, activeTool, toggleTopNav]);
+  }, [editingMs, activeTool]);
 
   const openMilestoneEditor = useCallback((m) => {
     setEditingMs(m);
@@ -236,12 +242,23 @@ export default function StudyRoom() {
 
   const openSettingsDrawer = useCallback(() => setActiveTool('settings'), []);
 
+  const handleRunNextAction = useCallback((action) => {
+    if (!action) return;
+    if (action.action_tab === 'revisions') {
+      setActiveTool('revisions');
+    } else if (action.action_tab === 'mistakes') {
+      window.app?.showTab?.('mistakes');
+    } else {
+      window.app?.showTab?.('practice');
+    }
+  }, []);
+
   const handlers = useMemo(() => ({
     onSaveSettings: (patch) => act(
       () => studyRoomApi.saveSettings(patch),
       null,
-      // Optimistically reflect pure UI toggles instantly (beep, clock, calendar view, quote, top nav)
-      Object.keys(patch || {}).every((k) => ['start_beep_enabled', 'complete_chime_enabled', 'clock_format', 'calendar_view', 'quote_index', 'show_top_nav'].includes(k))
+      // Optimistically reflect pure UI toggles instantly (beep, clock, calendar view, quote)
+      Object.keys(patch || {}).every((k) => ['start_beep_enabled', 'complete_chime_enabled', 'clock_format', 'calendar_view', 'quote_index'].includes(k))
         ? (cur) => ({ ...cur, settings: { ...(cur.settings || {}), ...patch } })
         : null,
     ),
@@ -321,9 +338,15 @@ export default function StudyRoom() {
       null,
       (cur) => ({
         ...cur,
-        events: (cur.events || []).map((ev) => (
-          ev.id === payload.id ? { ...ev, event_date: payload.event_date } : ev
-        )),
+        events: (cur.events || []).map((ev) => {
+          if (ev.id !== payload.id) return ev;
+          return {
+            ...ev,
+            event_date: payload.event_date,
+            ...(payload.start_time !== undefined ? { start_time: payload.start_time } : {}),
+            ...(payload.end_time !== undefined ? { end_time: payload.end_time } : {}),
+          };
+        }),
       }),
     ),
     onDeleteEvent: (id) => act(
@@ -380,21 +403,6 @@ export default function StudyRoom() {
 
   return (
     <div className="sr-desk" data-sync={syncState}>
-      {/* Creative floating top-centre notch to reveal / pin / hide the top navigation bar (Alt+N) */}
-      <button
-        type="button"
-        className={`sr-nav-notch${showTopNav ? ' is-pinned' : ''}`}
-        onClick={toggleTopNav}
-        aria-expanded={showTopNav}
-        aria-label={showTopNav ? 'Hide navigation bar' : 'Show navigation bar'}
-        title={showTopNav ? 'Hide navigation bar (Alt+N)' : 'Show navigation bar (Alt+N)'}
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          {showTopNav ? <polyline points="18 15 12 9 6 15" /> : <polyline points="6 9 12 15 18 9" />}
-        </svg>
-        <span className="sr-nav-notch-lbl">{showTopNav ? 'Hide bar' : 'Nav'}</span>
-      </button>
-
       {/* LEFT ZONE (30%): Countdown & Milestone Timeline */}
       <LeftZone
         examDate={snap.exam_date}
@@ -414,6 +422,8 @@ export default function StudyRoom() {
         settings={snap.settings}
         dbChapters={snap.db_chapters}
         checklist={snap.checklist}
+        nextAction={snap.recommendations?.next_action || null}
+        onRunNextAction={handleRunNextAction}
         onLogSession={handlers.onLogSession}
         onSaveSettings={handlers.onSaveSettings}
       />

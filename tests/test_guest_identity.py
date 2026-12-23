@@ -112,6 +112,7 @@ def integration_tests():
         print("integration tests passed")
     finally:
         httpd.shutdown()
+        httpd.server_close()
         for u in created:
             database.delete_user_account(u)
         conn = database.get_db_connection()

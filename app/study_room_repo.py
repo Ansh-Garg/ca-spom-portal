@@ -22,6 +22,7 @@ from app.domain.personalization import (
     merge_sr_settings,
     normalize_sr_settings,
 )
+from app.domain.recommendations import compute_next_recommendations
 from app.domain.study_room import (
     compute_calendar_status,
     compute_countdown_parts,
@@ -192,6 +193,73 @@ def _get_daily_stats_active_dates(cursor: Any, user_id: str) -> set[str]:
         return set()
 
 
+def get_unified_recommendations(
+    cursor: Any,
+    user_id: str,
+    revisions: list[dict[str, Any]],
+    active_subject_codes: list[str] | None = None,
+    today_iso: str | None = None,
+) -> dict[str, Any]:
+    """Build recommendations strictly from canonical question_state, attempt_events, daily_stats & study_revisions."""
+    now_sql = datetime.now(timezone.utc).replace(tzinfo=None).strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute("""
+        SELECT
+            s.code AS subject_code,
+            COALESCE(c.code, m.chapter_code) AS chapter_code,
+            COALESCE(c.name, m.chapter_code) AS chapter_name,
+            COALESCE(c.weightage, 10) AS weightage,
+            COUNT(DISTINCT m.id) AS total_mcqs,
+            COUNT(DISTINCT CASE WHEN qs.attempts > 0 THEN m.id END) AS attempted,
+            COUNT(DISTINCT CASE WHEN qs.last_result = 'correct' THEN m.id END) AS correct,
+            COUNT(DISTINCT CASE WHEN qs.attempts > 0 AND qs.due_at IS NOT NULL AND qs.due_at <= ? THEN m.id END) AS due_count,
+            COUNT(DISTINCT CASE WHEN qs.mastery = 'needs_practice' THEN m.id END) AS needs_practice,
+            COUNT(DISTINCT CASE WHEN qs.attempts > 0 AND (qs.confidence_trend LIKE '%Guess%' OR qs.confidence_trend LIKE '%Unsure%') THEN m.id END) AS guess_flagged
+        FROM mcqs m
+        LEFT JOIN subjects s ON s.id = m.subject_id
+        LEFT JOIN chapters c ON c.id = m.chapter_id
+        LEFT JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?
+        WHERE (m.visibility = 'global' OR m.visibility IS NULL)
+        GROUP BY s.code, COALESCE(c.code, m.chapter_code), COALESCE(c.name, m.chapter_code), COALESCE(c.weightage, 10)
+    """, (now_sql, user_id))
+    signals = [dict(r) for r in cursor.fetchall()]
+
+    cursor.execute("""
+        SELECT
+            COUNT(*) AS tracked_questions,
+            SUM(CASE WHEN mastery = 'mastered' THEN 1 ELSE 0 END) AS mastered,
+            SUM(CASE WHEN mastery = 'needs_practice' THEN 1 ELSE 0 END) AS needs_practice,
+            SUM(CASE WHEN attempts > 0 AND due_at IS NOT NULL AND due_at <= ? THEN 1 ELSE 0 END) AS due_questions
+        FROM question_state
+        WHERE user_id = ?
+    """, (now_sql, user_id))
+    t_row = dict(cursor.fetchone() or {})
+
+    total_attempts = 0
+    try:
+        cursor.execute("SELECT COALESCE(SUM(questions_answered), 0) AS c FROM daily_stats WHERE user_id = ?", (user_id,))
+        ds_row = cursor.fetchone()
+        total_attempts = int(dict(ds_row).get("c") or 0) if ds_row else 0
+    except Exception:
+        total_attempts = 0
+
+    totals = {
+        "total_attempts": total_attempts,
+        "tracked_questions": int(t_row.get("tracked_questions") or 0),
+        "mastered": int(t_row.get("mastered") or 0),
+        "needs_practice": int(t_row.get("needs_practice") or 0),
+        "due_questions": int(t_row.get("due_questions") or 0),
+    }
+
+    return compute_next_recommendations(
+        chapter_signals=signals,
+        revisions=revisions,
+        learner_totals=totals,
+        active_subject_codes=active_subject_codes,
+        today_iso=today_iso,
+        limit=4,
+    )
+
+
 def get_study_room_snapshot(
     database_mod: Any,
     user_id: str,
@@ -266,6 +334,10 @@ def get_study_room_snapshot(
         except Exception:
             mocks_completed = 0
 
+        recommendations_base = get_unified_recommendations(
+            cur, user_id, revisions=revisions, active_subject_codes=None, today_iso=today_iso
+        )
+
     calendar = compute_calendar_status(targets, sessions)
 
     active_dates = set(portal_active_dates)
@@ -314,6 +386,16 @@ def get_study_room_snapshot(
         if sp["code"] in sr_settings["spom_status"]:
             sp["spom_status"] = sr_settings["spom_status"][sp["code"]]
 
+    filtered_queue = [
+        item for item in (recommendations_base.get("queue") or [])
+        if not item.get("subject_code") or item["subject_code"] in active_code_set
+    ]
+    recommendations = {
+        "next_action": filtered_queue[0] if filtered_queue else None,
+        "queue": filtered_queue,
+        "learner_state": recommendations_base.get("learner_state") or {},
+    }
+
     today_focus_mins = sum(
         int(s.get("duration_minutes") or 0)
         for s in sessions
@@ -357,6 +439,7 @@ def get_study_room_snapshot(
         "reminders": reminders,
         "sessions": sessions,
         "revisions": revisions,
+        "recommendations": recommendations,
     }
 
 

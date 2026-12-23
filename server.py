@@ -24,7 +24,7 @@ import threading
 import time
 import uuid
 import signal
-from datetime import datetime
+from datetime import datetime, timezone
 
 _ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 _SEEDS_DIR = os.path.join(_ROOT_DIR, "scripts", "seeds")
@@ -684,7 +684,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 if data and data.get('started_at'):
                     st = data['started_at']
                     st_dt = st if isinstance(st, datetime) else datetime.strptime(str(st)[:19], "%Y-%m-%d %H:%M:%S")
-                    elapsed = max(0, int((datetime.utcnow() - st_dt).total_seconds()))
+                    elapsed = max(0, int((datetime.now(timezone.utc).replace(tzinfo=None) - st_dt).total_seconds()))
                     data['remaining_seconds'] = max(0, int(data.get('duration_seconds') or 10800) - elapsed)
                 self.send_json({"success": True, "data": data})
             finally:
@@ -773,6 +773,61 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True, "data": detail})
             return
 
+        if path == "/api/recommendations":
+            from app import study_room_repo
+            from app.domain.icai_schedule import build_schedule_payload
+            from app.domain.personalization import get_personalized_subjects, normalize_sr_settings
+            prefs = database.get_user_preferences(user_id)
+            prefs_obj = prefs.get("prefs") if isinstance(prefs.get("prefs"), dict) else {}
+            sr_settings = normalize_sr_settings(prefs_obj)
+            ca_info = (build_schedule_payload(prefs).get("ca_final") or {})
+            pers = get_personalized_subjects(ca_info.get("group") or "both", sr_settings.get("spom_status"))
+            with database.db_conn() as conn:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT * FROM study_revisions WHERE user_id = ? AND status = 'scheduled' ORDER BY due_date ASC",
+                    (user_id,),
+                )
+                revs = [dict(r) for r in cur.fetchall()]
+                recs = study_room_repo.get_unified_recommendations(
+                    cur, user_id, revisions=revs, active_subject_codes=pers["active_codes"]
+                )
+            self.send_json({"success": True, "data": recs})
+            return
+
+        if path == "/api/admin/content/audit":
+            if not self._require_permission("content.review", sess, profile):
+                return
+            from app.domain.content_audit import audit_mcq, summarize_content_audit
+            flt = (query.get('filter', [''])[0] or '').strip().lower()
+            with database.db_conn() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT id, set_name, chapter_code, chapter_id, subject_id, topic, question, option_a, option_b, option_c, option_d, correct_option, explanation, why_incorrect_a, why_incorrect_b, why_incorrect_c, why_incorrect_d, source_tag, source_url_or_ref, section_ref, review_status FROM mcqs ORDER BY id ASC")
+                all_rows = [dict(r) for r in cur.fetchall()]
+            summary = summarize_content_audit(all_rows)
+            items = []
+            for r in all_rows:
+                a = audit_mcq(r)
+                if flt == "missing_distractors" and not a["missing_distractors"]:
+                    continue
+                if flt == "boilerplate" and not a["boilerplate_distractors"]:
+                    continue
+                if flt == "short_explanation" and "short_explanation" not in a["issues"] and "missing_explanation" not in a["issues"]:
+                    continue
+                if flt == "missing_source" and a["has_source_ref"]:
+                    continue
+                if flt == "missing_chapter" and a["has_chapter_map"]:
+                    continue
+                if flt == "approvable" and not a["can_approve"]:
+                    continue
+                if flt == "approved" and a["review_status"] != "approved":
+                    continue
+                items.append({**a, "question": (r.get("question") or "")[:140]})
+                if len(items) >= 60:
+                    break
+            self.send_json({"success": True, "summary": summary, "items": items})
+            return
+
         if path == "/api/admin/mcqs":
             if not self._require_permission("content.review", sess, profile):
                 return
@@ -839,18 +894,20 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 return
             database.log_admin_audit(user_id, profile.get("handle"), "system.backup_download", "system", "db", ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
             conn = database.get_db_connection()
-            cur = conn.cursor()
-            backup_payload = {"exported_at": datetime.utcnow().isoformat() + "Z", "tables": {}}
-            for tbl in ["chapters", "mcqs", "topics", "handbook_content", "research_records", "syllabus_versions",
-                        "users", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress",
-                        "topic_revisions", "user_preferences"]:
-                cur.execute(f"SELECT * FROM {tbl}")
-                backup_payload["tables"][tbl] = [dict(r) for r in cur.fetchall()]
-            conn.close()
+            try:
+                cur = conn.cursor()
+                backup_payload = {"exported_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "tables": {}}
+                for tbl in ["chapters", "mcqs", "topics", "handbook_content", "research_records", "syllabus_versions",
+                            "users", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress",
+                            "topic_revisions", "user_preferences"]:
+                    cur.execute(f"SELECT * FROM {tbl}")
+                    backup_payload["tables"][tbl] = [dict(r) for r in cur.fetchall()]
+            finally:
+                conn.close()
             raw = json.dumps(backup_payload, indent=2, default=str, ensure_ascii=False).encode('utf-8')
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Content-Disposition', f'attachment; filename="prepledger_backup_{datetime.utcnow().strftime("%Y%m%d_%H%M%S")}.json"')
+            self.send_header('Content-Disposition', f'attachment; filename="prepledger_backup_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")}.json"')
             self.send_header('Content-Length', str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -2374,10 +2431,28 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         elif path == "/api/admin/mcq/approve":
             if not self._require_permission("content.review", sess, profile):
                 return
+            from app.domain.content_audit import audit_mcq
             data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
             mcq_id = int(data.get('mcq_id', 0))
             approve = bool(data.get('approve', True))
             reject_reason = (data.get('reject_reason') or '').strip()
+            if approve:
+                with database.db_conn() as conn:
+                    cur = conn.cursor()
+                    cur.execute("SELECT * FROM mcqs WHERE id = ?", (mcq_id,))
+                    mcq_row = cur.fetchone()
+                if not mcq_row:
+                    self.send_json({"success": False, "error": "MCQ not found."}, status_code=404)
+                    return
+                chk = audit_mcq(dict(mcq_row))
+                if not chk["can_approve"]:
+                    self.send_json({
+                        "success": False,
+                        "error": "Question cannot be approved until all review gates pass.",
+                        "issues": chk["issues"],
+                        "missing_distractors": chk["missing_distractors"],
+                    }, status_code=400)
+                    return
             ok = database.approve_pending_mcq(mcq_id, approve=approve, reject_reason=reject_reason)
             if ok:
                 _invalidate_global_cache()

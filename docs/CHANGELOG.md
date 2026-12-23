@@ -1,5 +1,30 @@
 # Changelog (`docs/CHANGELOG.md`)
 
+## 2026-12-23 — Reliability, Learning Intelligence, Study Room Refinement & Content Audit (Phases 1–4)
+### Phase 1 — Production Reliability
+- Audited SQLite/PostgreSQL dialect differences in `database.py` and `app/study_room_repo.py`; replaced `INSERT OR REPLACE INTO question_progress` with explicit `ON CONFLICT(user_id, mcq_id) DO UPDATE SET ...`.
+- Added `tests/test_pg_adapter.py` covering the Dec 23 Neon PostgreSQL `INSERT ... RETURNING id` fix across all 6 Study Room tables, `lastrowid` fallback, parameter rewriting/`%` escaping, transactions/rollbacks, DDL translation, and optional live Postgres verification (`TEST_POSTGRES_URL`).
+- Expanded `scripts/check.py` to compile all domain modules and run unit, PG adapter, characterization, guest identity, auth/security, reliability/cache, E2E V1, and Playwright adaptive UI suites (isolated to SQLite by default; `--live-db` targets Postgres).
+- Updated `tests/test_e2e_v1.py` to use the official ICAI May 2027 schedule date (`2027-05-03`) via `resolve_ca_final_exam_date()`.
+- Fixed deprecated `datetime.utcnow()` calls in `server.py`, `app/domain/mastery.py`, and `tests/test_characterization.py`, wrapped `/api/admin/backup` in `try/finally: conn.close()`, fixed duplicate query in `tests/test_auth_and_security.py`, and added `httpd.server_close()` across all test suites.
+- Note: live Neon Postgres run uncovered `mcqs_id_seq` out of sync at `827` (`UniqueViolation` on `POST /api/mcq`); documented the one-line `setval(...)` fix in deployment notes.
+
+### Phase 2 — Study Room Refinement
+- Removed the floating top-navbar reveal/pin notch (`.sr-nav-notch`, `Alt+N`, `show_top_nav` UI toggle, `sr-topnav-pinned` CSS); kept the chromeless three-zone layout and fixed right-side navigation rail.
+- Added a subtle hairline elapsed-time progress bar (`.sr-elapsed-rail`) in `LeftZone.jsx` between `prep_start_date` and `exam_date` with zero extra labels.
+- Upgraded `StudyRoom.jsx::act()` to use an ordered pending-operation queue over `baseSnapshotRef` with `inFlightRef` tracking so a failed concurrent request rolls back only itself without wiping successful concurrent updates, plus automatic online resync (`window` `online` listener) and optimistic `start_time`/`end_time` updates on vertical drag-and-drop.
+- Hardened cached hydration and account switching (`api.js` enforces strict non-empty `_uid === curUid`; `app.js` clears Study Room cache and timer state on user change and logout).
+- Enlarged mobile calendar touch targets (`>= 44px` day cells, roomier view buttons, pills, and time strip on `<= 1023px`).
+
+### Phase 3 — Unified Learning Intelligence
+- Added pure domain module `app/domain/recommendations.py` (with unit tests in `tests/test_unit_domain.py`) ranking next-best chapter, spaced-repetition review, weak-area drill, or scheduled revision strictly from canonical `question_state`, `attempt_events`, `daily_stats`, and `study_revisions`.
+- Wired `get_unified_recommendations()` into `get_study_room_snapshot()` and exposed `GET /api/recommendations` (`/api/v1/recommendations`), surfaced as one compact `Next` chip inside `CentreZone.jsx`.
+
+### Phase 4 — Academic Content Audit & Review Gate
+- Added pure domain module `app/domain/content_audit.py` (with unit tests) checking answer keys, explanation completeness (`>= 40` chars), per-option wrong-distractor reasons, boilerplate markers, source/section refs, and chapter mapping, and normalizing legacy `Reviewed` to `needs_review`.
+- Added reproducible `scripts/audit_content.py` generating `docs/CONTENT_REVIEW.md` (483 MCQs audited: `0` bad answer keys, `286` approvable, `195` missing distractor reasons, `22` short explanations, `1` unmapped `chapter_id`, `4` duplicate stems; zero fabricated content).
+- Added `GET /api/admin/content/audit` and strict `400` approval gate in `POST /api/admin/mcq/approve`, wired into the Admin Console (`public/admin.js`). Bumped asset cache version to `20261223b`.
+
 ## 2026-12-23 — Target Save Postgres Fix, Zero-Flash Shell, Impactful Audio, Time-Block Grid & Highlighted Milestones
 1. **Fixed Neon Postgres `INSERT ... RETURNING id` (`database.py`, `app/study_room_repo.py`):** Skipped `SAVEPOINT _pl_lastval` / `SELECT LASTVAL()` in `_PgCursorWrapper.execute()` whenever SQL contains `\bRETURNING\b`, preventing cursor result-set clobbering that caused `TypeError` → `503 Temporary server error` when saving Study Targets and other Study Room records on Postgres.
 2. **Eliminated Old UI Flash (`public/sw.js`, `public/app.js`):** Changed Service Worker navigation requests (`/`, HTML) to network-first (offline cache fallback only), toggled `body.sr-workspace-active` synchronously inside `showLandingOrApp()` before async bundles arrive, and parallelised `react-app.js` + `features.js` loading with `Promise.all`.

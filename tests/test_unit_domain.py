@@ -480,6 +480,74 @@ class TestDomainUnit(unittest.TestCase):
         _, bad_ev_err = validate_calendar_event({"title": "X"})
         self.assertIsNotNone(bad_ev_err)
 
+    def test_unified_recommendations_single_source(self):
+        from app.domain.recommendations import compute_next_recommendations
+
+        res = compute_next_recommendations(
+            chapter_signals=[
+                {"subject_code": "FR", "chapter_code": "FR_115", "chapter_name": "Ind AS 115", "total_mcqs": 12, "attempted": 6, "correct": 2, "due_count": 3, "needs_practice": 4, "guess_flagged": 2, "weightage": "8 - 10 Marks"},
+                {"subject_code": "DT", "chapter_code": "DT_PGBP", "chapter_name": "PGBP", "total_mcqs": 20, "attempted": 0, "correct": 0, "due_count": 0, "needs_practice": 0, "guess_flagged": 0, "weightage": 20},
+                {"subject_code": "AFM", "chapter_code": "AFM_FX", "chapter_name": "Forex", "total_mcqs": 10, "attempted": 4, "correct": 1, "due_count": 0, "needs_practice": 3, "guess_flagged": 1, "weightage": 12},
+            ],
+            revisions=[
+                {"id": 9, "subject_code": "AFM", "topic_title": "Interest Rate Swaps", "stage": 2, "due_date": "2026-12-20", "status": "scheduled"},
+                {"id": 10, "subject_code": "DT", "topic_title": "Transfer Pricing", "stage": 1, "due_date": "2026-12-20", "status": "scheduled"},
+            ],
+            learner_totals={"total_attempts": 10, "due_questions": 3, "mastered": 2, "needs_practice": 7},
+            active_subject_codes=["FR", "AFM"],
+            today_iso="2026-12-23",
+            limit=3,
+        )
+        # Group I personalization filters out DT completely
+        self.assertTrue(all(item["subject_code"] != "DT" for item in res["queue"]))
+        # Due spaced-repetition items with low confidence take top priority
+        self.assertEqual(res["next_action"]["kind"], "due_review")
+        self.assertEqual(res["next_action"]["chapter_code"], "FR_115")
+        self.assertEqual(res["learner_state"]["revisions_due"], 1)
+
+    def test_content_audit_and_approval_gate(self):
+        from app.domain.content_audit import audit_mcq, normalize_review_status, summarize_content_audit
+
+        self.assertEqual(normalize_review_status("Reviewed"), "needs_review")
+        self.assertEqual(normalize_review_status("approved"), "approved")
+
+        good = audit_mcq({
+            "id": 1, "set_name": "A", "chapter_code": "A_DIR", "chapter_id": 10,
+            "question": "Valid question?",
+            "option_a": "Correct", "option_b": "Wrong 1", "option_c": "Wrong 2", "option_d": "Wrong 3",
+            "correct_option": "A",
+            "explanation": "Under Section 149 of the Companies Act, 2013, the statutory board composition rule applies.",
+            "why_incorrect_b": "Applies only to listed entities with turnover above the prescribed threshold.",
+            "why_incorrect_c": "Relates to Section 152 rotational director retirement rules.",
+            "why_incorrect_d": "Misstates the cooling-off period under Schedule IV.",
+            "section_ref": "Sec 149", "review_status": "needs_review",
+        })
+        self.assertTrue(good["can_approve"])
+        self.assertEqual(good["quality_score"], 100)
+
+        bad = audit_mcq({
+            "id": 2, "set_name": "FR", "chapter_code": "FR_115", "chapter_id": None,
+            "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D",
+            "correct_option": "B", "explanation": "Short.",
+            "why_incorrect_a": "Central Government approval is not applicable here.",
+            "why_incorrect_c": "", "why_incorrect_d": "",
+            "review_status": "draft",
+        })
+        self.assertFalse(bad["can_approve"])
+        self.assertIn("short_explanation", bad["issues"])
+        self.assertIn("missing_chapter_mapping", bad["issues"])
+        self.assertEqual(bad["missing_distractors"], ["C", "D"])
+        self.assertEqual(bad["boilerplate_distractors"], ["A"])
+
+        summary = summarize_content_audit([
+            {"id": 1, "set_name": "A", "chapter_code": "A_DIR", "chapter_id": 10, "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "A", "explanation": "X" * 50, "why_incorrect_b": "R1", "why_incorrect_c": "R2", "why_incorrect_d": "R3", "section_ref": "S1", "review_status": "approved"},
+            {"id": 2, "set_name": "FR", "chapter_code": "FR_115", "chapter_id": None, "option_a": "A", "option_b": "B", "option_c": "C", "option_d": "D", "correct_option": "B", "explanation": "Short", "review_status": "Reviewed"},
+        ])
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual(summary["approvable"], 1)
+        self.assertEqual(summary["by_status"]["approved"], 1)
+        self.assertEqual(summary["by_status"]["needs_review"], 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

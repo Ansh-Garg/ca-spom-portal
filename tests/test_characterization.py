@@ -48,6 +48,7 @@ class TestCharacterizationAndBudgets(unittest.TestCase):
         except Exception:
             pass
         cls.httpd.shutdown()
+        cls.httpd.server_close()
 
     @classmethod
     def _req(cls, method, path, body=None, csrf=None):
@@ -84,8 +85,8 @@ class TestCharacterizationAndBudgets(unittest.TestCase):
             self.assertIn(key, dash["data"])
 
         # Phase 3: /api/v1/today days_left matches DB after setting exam_date
-        from datetime import datetime, timedelta
-        target_30 = (datetime.utcnow().date() + timedelta(days=30)).isoformat()
+        from datetime import datetime, timedelta, timezone
+        target_30 = (datetime.now(timezone.utc).date() + timedelta(days=30)).isoformat()
         st_p, _, _ = self._req("POST", "/api/user/preferences", {"exam_date": target_30, "daily_goal": 20}, csrf=self.csrf)
         self.assertEqual(st_p, 200)
         st_t, _, today_res = self._req("GET", "/api/v1/today?set=A", csrf=self.csrf)

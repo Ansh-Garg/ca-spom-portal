@@ -425,6 +425,11 @@ const app = {
   setActiveUserId(uid) {
     if (!uid) return;
     try {
+      const prev = localStorage.getItem('spom_uid');
+      if (prev !== uid) {
+        localStorage.removeItem('pl_study_room_cache_v1');
+        localStorage.removeItem('pl_sr_pomodoro_run_v2');
+      }
       localStorage.setItem('spom_uid', uid);
     } catch (e) {}
     try {
@@ -694,8 +699,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261223a', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261223a', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261223b', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261223b', 'pl-features-bundle')
     ]);
   },
 
@@ -1364,6 +1369,10 @@ const app = {
         window.google.accounts.id.disableAutoSelect();
       }
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+      try {
+        localStorage.removeItem('pl_study_room_cache_v1');
+        localStorage.removeItem('pl_sr_pomodoro_run_v2');
+      } catch (e) {}
       this.isAuthenticated = false;
       this.userProfile = null;
       this.csrfToken = '';

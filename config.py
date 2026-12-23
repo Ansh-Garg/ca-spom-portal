@@ -42,6 +42,9 @@ GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
 GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
 ADMIN_EMAILS = [e.strip().lower() for e in os.environ.get("ADMIN_EMAILS", "").split(",") if e.strip()]
 ADMIN_BOOTSTRAP_TOKEN = os.environ.get("ADMIN_BOOTSTRAP_TOKEN", "").strip()
+ADMIN_SESSION_IDLE_MINUTES = max(5, int(os.environ.get("ADMIN_SESSION_IDLE_MINUTES", "480") or "480"))
+ADMIN_SESSION_ABSOLUTE_HOURS = max(1, int(os.environ.get("ADMIN_SESSION_ABSOLUTE_HOURS", "168") or "168"))
+TRUSTED_PROXY_HOPS = max(0, int(os.environ.get("TRUSTED_PROXY_HOPS", "1" if os.environ.get("RENDER", "").lower() == "true" else "0") or "0"))
 SESSION_COOKIE_NAME = "pl_session"
 CSRF_COOKIE_NAME = "pl_csrf"
 LEGAL_DRAFT = os.environ.get("LEGAL_DRAFT", "true").strip().lower() in ("1", "true", "yes")

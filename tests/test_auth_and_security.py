@@ -172,7 +172,6 @@ def run_tests():
         owner_prof = database.upsert_google_user("sub_owner_test_1", email="owner_test_1@example.com", name="OwnerTest", email_verified=True)
         created_uids.append(owner_prof["user_id"])
         conn = database.get_db_connection()
-        conn.cursor().execute("SELECT COUNT(*) AS c FROM users WHERE role = 'owner'")
         own_cnt = conn.cursor().execute("SELECT COUNT(*) AS c FROM users WHERE role = 'owner'").fetchone()
         existing_owners = int(own_cnt["c"] if isinstance(own_cnt, dict) else own_cnt[0])
         if existing_owners == 0:
@@ -237,6 +236,7 @@ def run_tests():
         print("\nALL AUTH & SECURITY TESTS PASSED!")
     finally:
         httpd.shutdown()
+        httpd.server_close()
         for uid in created_uids:
             database.delete_user_account(uid)
         conn = database.get_db_connection()

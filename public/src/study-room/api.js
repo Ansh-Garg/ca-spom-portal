@@ -14,9 +14,9 @@ export function loadCachedSnapshot() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     const curUid = activeUserId();
-    // Guard against flashing another user's cached workspace on account switch
-    if (parsed && parsed._uid && curUid && parsed._uid !== curUid) return null;
-    return parsed?.data || parsed || null;
+    // Strictly require matching authenticated user id to prevent cross-account cache leaks
+    if (!parsed || !parsed._uid || !curUid || parsed._uid !== curUid) return null;
+    return parsed.data || null;
   } catch (e) {
     return null;
   }
@@ -24,8 +24,9 @@ export function loadCachedSnapshot() {
 
 export function saveCachedSnapshot(data) {
   try {
-    if (!data) return;
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ _uid: activeUserId(), data }));
+    const curUid = activeUserId();
+    if (!data || !curUid) return;
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ _uid: curUid, data }));
   } catch (e) {}
 }
 

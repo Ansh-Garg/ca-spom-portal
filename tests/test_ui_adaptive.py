@@ -196,6 +196,7 @@ def run_ui_tests():
             except Exception:
                 pass
         httpd.shutdown()
+        httpd.server_close()
 
 
 if __name__ == "__main__":

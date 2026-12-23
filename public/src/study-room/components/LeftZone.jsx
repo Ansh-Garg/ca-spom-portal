@@ -144,6 +144,24 @@ function LeftZone({
           <span className="sr-exam-group-tag">{GROUP_SHORT[effectiveGroup] || 'BOTH GROUPS'}</span>
         </div>
 
+        {/* Hairline elapsed preparation time bar (time-based only, zero explanatory clutter) */}
+        {effectiveDate && mission?.prep_start_date && mission?.elapsed?.configured && (() => {
+          const pct = Math.max(0, Math.min(100, Math.round(Number(mission.elapsed.elapsed_pct || 0))));
+          return (
+            <div
+              className="sr-elapsed-rail"
+              role="progressbar"
+              aria-label="Elapsed preparation time"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pct}
+              title={`${pct}% elapsed (${fmtDateOrdinal(mission.prep_start_date)} → ${fmtDateOrdinal(effectiveDate)})`}
+            >
+              <div className="sr-elapsed-fill" style={{ width: `${pct}%` }} />
+            </div>
+          );
+        })()}
+
         {/* Active Pending SPOM quick dates (hidden completely when all SPOM cleared/exempt) */}
         {pendingSpomList.length > 0 && pendingSpomList.some((s) => spomDates[s.code]) && (
           <div className="sr-spom-pills">

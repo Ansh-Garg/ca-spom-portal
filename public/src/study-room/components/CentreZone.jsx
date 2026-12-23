@@ -32,6 +32,8 @@ function CentreZone({
   settings,
   dbChapters = [],
   checklist = [],
+  nextAction = null,
+  onRunNextAction,
   onLogSession,
   onSaveSettings,
 }) {
@@ -347,6 +349,19 @@ function CentreZone({
           {startBeepOn ? <IconVolume style={{ width: 13, height: 13 }} /> : <IconVolumeOff style={{ width: 13, height: 13 }} />}
           <span>Start beep: {startBeepOn ? 'On' : 'Off'}</span>
         </button>
+
+        {/* Single unified recommendation from question_state / attempt_events / revisions */}
+        {nextAction && onRunNextAction && (
+          <button
+            type="button"
+            className="sr-next-chip"
+            onClick={() => onRunNextAction(nextAction)}
+            title={`${nextAction.action_label}: ${nextAction.title} (${nextAction.reason})`}
+          >
+            <span className="sr-next-chip-tag">Next</span>
+            <span className="sr-next-chip-txt">{nextAction.title} · {nextAction.reason}</span>
+          </button>
+        )}
       </div>
 
       {/* Subtle Motivational Quote */}

@@ -7,3 +7,9 @@
 - **CA Final Dropdown & Copy:** The `CA Final (Papers 1-6)` popover is hidden until a second published exam group/paper exists beyond the two SPOM sets; landing copy avoids claiming content for unpublished papers.
 - **Fonts & Assets:** Google Fonts `Lora` and `Plus Jakarta Sans` are self-hosted in `public/fonts/` (or served locally with `font-display: swap` and preload) and `IBM Plex Mono` is removed in favor of system monospace.
 - **Legal & Trust Pages:** `/privacy`, `/terms`, `/disclaimer`, `/contact`, `/delete-account`, `/cookies`, and `/install` are server-rendered HTML pages sharing the site design tokens and marked `DRAFT, needs owner and legal review` while `LEGAL_DRAFT=true`.
+
+## 2026-12-23 — Admin Console Security & Quality Hardening
+- **`admin_console_audit.py` not present in workspace:** Searched repository recursively; the script was not on disk. Created an equivalent comprehensive security audit suite in `tests/test_admin_security_audit.py` wired into `scripts/check.py` (spawning a throwaway local SQLite server with `ADMIN_BOOTSTRAP_TOKEN`).
+- **No git commands:** Per standing workspace instructions ("No git commands — I sync to Git myself"), changes are applied cleanly in order without invoking `git commit`.
+- **Backup encryption:** Uses Python stdlib PBKDF2-HMAC-SHA256 + SHA-256 counter keystream + HMAC-SHA256 Encrypt-then-MAC (`prepledger-enc-v1`) so zero external cryptography dependencies are added to Render deployments.
+- **Owner 2FA enforcement:** Sensitive owner-only actions (`roles.manage`, `system.manage` backups/flags, `user.delete`, answer-key edits) require `totp_enabled = 1` on the owner account; TOTP setup/enable endpoints remain accessible so an owner can enrol first.

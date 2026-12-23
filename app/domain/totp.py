@@ -38,12 +38,19 @@ def compute_totp_code(secret: str, for_time: int | None = None, step_seconds: in
 
 def verify_totp_code(secret: str, code: str, window: int = 1, for_time: int | None = None) -> bool:
     """Constant-time verify TOTP code within +-window steps."""
+    return verify_totp_code_step(secret, code, window=window, for_time=for_time) is not None
+
+
+def verify_totp_code_step(secret: str, code: str, window: int = 1, for_time: int | None = None) -> int | None:
+    """Return matched 30s time-step integer on valid TOTP code, else None (for anti-replay)."""
     clean = (code or "").strip().replace(" ", "")
     if len(clean) != 6 or not clean.isdigit():
-        return False
+        return None
     now_t = int(for_time if for_time is not None else time.time())
+    base_step = now_t // 30
     for delta in range(-window, window + 1):
-        expected = compute_totp_code(secret, for_time=now_t + delta * 30)
+        step = base_step + delta
+        expected = compute_totp_code(secret, for_time=step * 30)
         if hmac.compare_digest(clean, expected):
-            return True
-    return False
+            return step
+    return None

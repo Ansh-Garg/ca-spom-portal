@@ -62,6 +62,7 @@ class _PgCursorWrapper:
         if "INSERT OR IGNORE INTO" in pg_sql:
             pg_sql = pg_sql.replace("INSERT OR IGNORE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
         elif "INSERT OR REPLACE INTO" in pg_sql:
+            # Prefer explicit ON CONFLICT (...) DO UPDATE at call sites; this fallback avoids syntax errors for legacy SQL.
             pg_sql = pg_sql.replace("INSERT OR REPLACE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
         if params:
             pg_sql = re.sub(r'%(?!s)', '%%', pg_sql.replace("?", "%s"))
@@ -96,6 +97,7 @@ class _PgCursorWrapper:
         if "INSERT OR IGNORE INTO" in pg_sql:
             pg_sql = pg_sql.replace("INSERT OR IGNORE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
         elif "INSERT OR REPLACE INTO" in pg_sql:
+            # Prefer explicit ON CONFLICT (...) DO UPDATE at call sites; this fallback avoids syntax errors for legacy SQL.
             pg_sql = pg_sql.replace("INSERT OR REPLACE INTO", "INSERT INTO", 1) + " ON CONFLICT DO NOTHING"
         pg_sql = re.sub(r'%(?!s)', '%%', pg_sql.replace("?", "%s"))
         self._cur.executemany(pg_sql, seq_of_params)
@@ -107,6 +109,9 @@ class _PgCursorWrapper:
 
     def fetchall(self):
         return [_DualRow(r) if isinstance(r, dict) else r for r in self._cur.fetchall()]
+
+    def fetchmany(self, size=200):
+        return [_DualRow(r) if isinstance(r, dict) else r for r in self._cur.fetchmany(size)]
 
     @property
     def lastrowid(self):
@@ -705,6 +710,27 @@ def run_migrations():
             study_room_repo.ensure_schema(cursor, pk_auto=pk_auto)
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (9, '009_study_events')")
             conn.commit()
+
+        if 10 not in applied:
+            pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+            _safe_add_column(cursor, "users", "totp_last_used_step INTEGER DEFAULT NULL")
+            cursor.execute(f"""
+            CREATE TABLE IF NOT EXISTS mcq_versions (
+                id {pk_auto},
+                mcq_id INTEGER NOT NULL,
+                actor_id TEXT,
+                actor_handle TEXT,
+                old_correct_option TEXT,
+                new_correct_option TEXT,
+                reason TEXT,
+                source_ref TEXT,
+                snapshot_json TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """)
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcq_versions_mcq ON mcq_versions(mcq_id)")
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (10, '010_security_hardening')")
+            conn.commit()
     except Exception:
         conn.rollback()
         raise
@@ -1008,18 +1034,19 @@ def get_session_and_profile(raw_token):
         last_seen = d.pop("_sess_seen", None)
         role_val = (d.get("role") or "user").strip().lower()
         if role_val in ("owner", "admin"):
-            # Admin session limits: 30-min idle, 8-hour absolute
+            idle_max_sec = config.ADMIN_SESSION_IDLE_MINUTES * 60
+            abs_max_sec = config.ADMIN_SESSION_ABSOLUTE_HOURS * 3600
             if last_seen:
                 try:
                     seen_dt = datetime.strptime(str(last_seen)[:19], "%Y-%m-%d %H:%M:%S")
-                    if (now_dt - seen_dt).total_seconds() > 1800000000000000:
+                    if (now_dt - seen_dt).total_seconds() > idle_max_sec:
                         return None, None
                 except ValueError:
                     pass
             if sess.get("created_at"):
                 try:
                     cr_dt = datetime.strptime(str(sess["created_at"])[:19], "%Y-%m-%d %H:%M:%S")
-                    if (now_dt - cr_dt).total_seconds() > 28800000000000000:
+                    if (now_dt - cr_dt).total_seconds() > abs_max_sec:
                         return None, None
                 except ValueError:
                     pass
@@ -1215,9 +1242,17 @@ def _sync_question_progress(conn):
         q_row = cursor.fetchone()
         if q_row:
             cursor.execute("""
-            INSERT OR REPLACE INTO question_progress 
+            INSERT INTO question_progress
             (user_id, mcq_id, set_name, chapter_code, attempt_count, correct_count, incorrect_count, last_result, last_attempted_at)
             VALUES ('default', ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, mcq_id) DO UPDATE SET
+                set_name = excluded.set_name,
+                chapter_code = excluded.chapter_code,
+                attempt_count = excluded.attempt_count,
+                correct_count = excluded.correct_count,
+                incorrect_count = excluded.incorrect_count,
+                last_result = excluded.last_result,
+                last_attempted_at = excluded.last_attempted_at
             """, (q_id, q_row['set_name'], q_row['chapter_code'], p['attempt_count'], p['correct_count'], p['incorrect_count'], p['last_result'], p['last_attempted_at']))
 
 # =========================================================================
@@ -3199,6 +3234,8 @@ def login_with_credentials(identifier, password):
         row = cursor.fetchone()
         if not row:
             return None, "No account found with that Guest ID or @username."
+        if row.get('is_suspended') if isinstance(row, dict) else (row['is_suspended'] if 'is_suspended' in row.keys() else 0):
+            return None, "account_suspended"
         if not row['is_active']:
             return None, "This account is deactivated."
 
@@ -5893,19 +5930,40 @@ def enable_totp_for_user(user_id, code):
         conn.close()
 
 
-def verify_totp_or_backup_for_user(user_id, code):
-    """Verify a 6-digit TOTP code or consume a one-time backup code."""
-    from app.domain.totp import verify_totp_code
-    clean = (code or "").strip().upper()
+def is_totp_enabled_for_user(user_id):
+    """Return True if user has active TOTP 2FA enabled."""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT totp_secret, totp_enabled, totp_backup_codes_json FROM users WHERE user_id = ?", (user_id,))
+        cursor.execute("SELECT totp_enabled FROM users WHERE user_id = ?", (user_id,))
+        row = cursor.fetchone()
+        return bool(row and row["totp_enabled"])
+    finally:
+        conn.close()
+
+
+def verify_totp_or_backup_for_user(user_id, code):
+    """Verify a 6-digit TOTP code (single-use per time step) or consume a one-time backup code."""
+    from app.domain.totp import verify_totp_code_step
+    clean = (code or "").strip().upper()
+    if not clean:
+        return False
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT totp_secret, totp_enabled, totp_backup_codes_json, totp_last_used_step FROM users WHERE user_id = ?", (user_id,))
         row = cursor.fetchone()
         if not row or not row["totp_enabled"]:
             return True
-        if row["totp_secret"] and verify_totp_code(row["totp_secret"], clean):
-            return True
+        if row["totp_secret"]:
+            step = verify_totp_code_step(row["totp_secret"], clean)
+            if step is not None:
+                last_step = row.get("totp_last_used_step") if isinstance(row, dict) else (row["totp_last_used_step"] if "totp_last_used_step" in row.keys() else None)
+                if last_step is not None and int(step) <= int(last_step):
+                    return False
+                cursor.execute("UPDATE users SET totp_last_used_step = ? WHERE user_id = ?", (int(step), user_id))
+                conn.commit()
+                return True
         hashes = json.loads(row["totp_backup_codes_json"] or "[]")
         code_hash = hashlib.sha256(clean.encode("utf-8")).hexdigest()
         if code_hash in hashes:
@@ -5931,12 +5989,33 @@ def set_user_view_mode(user_id, mode):
         conn.close()
 
 
+def _check_actor_can_manage(cursor, actor_id, target_user_id):
+    """Return (ok, error_msg) enforcing strict role hierarchy and no self-action."""
+    from app.domain.permissions import can_manage
+    if not target_user_id or actor_id == target_user_id:
+        return False, "Cannot perform this action on your own account."
+    cursor.execute("SELECT role FROM users WHERE user_id = ?", (actor_id,))
+    a_row = cursor.fetchone()
+    cursor.execute("SELECT role FROM users WHERE user_id = ?", (target_user_id,))
+    t_row = cursor.fetchone()
+    if not t_row:
+        return False, "Target user not found."
+    a_role = (a_row["role"] if a_row else "user") or "user"
+    t_role = (t_row["role"] or "user")
+    if not can_manage(a_role, t_role):
+        return False, f"Insufficient role hierarchy: {a_role} cannot manage {t_role}."
+    return True, None
+
+
 def set_user_internal(actor_id, actor_handle, target_user_id, is_internal, ip=None, ua=None):
-    """Mark or unmark an account as internal/test so it is excluded from public aggregates."""
+    """Mark or unmark an account as internal/test respecting role hierarchy."""
     val = 1 if is_internal else 0
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
+        allowed, _ = _check_actor_can_manage(cursor, actor_id, target_user_id)
+        if not allowed:
+            return False
         cursor.execute("UPDATE users SET is_internal = ? WHERE user_id = ?", (val, target_user_id))
         ok = cursor.rowcount > 0
         conn.commit()
@@ -6113,18 +6192,27 @@ def set_primary_identity(user_id, provider):
 
 
 def merge_accounts(keep_user_id, merge_user_id, ip=None, ua=None):
-    """Merge merge_user_id into keep_user_id (union of attempts, deduplicated notes/mistakes)."""
+    """Merge merge_user_id into keep_user_id (refuses admin/owner/suspended accounts)."""
     if not keep_user_id or not merge_user_id or keep_user_id == merge_user_id:
         return False, "Cannot merge an account into itself."
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT role FROM users WHERE user_id = ?", (merge_user_id,))
+        cursor.execute("SELECT role, COALESCE(is_suspended, 0) AS is_suspended FROM users WHERE user_id = ?", (keep_user_id,))
+        k_row = cursor.fetchone()
+        if not k_row:
+            return False, "Primary account not found."
+        if (k_row["role"] or "user").lower() in ("admin", "owner"):
+            return False, "Admin and owner accounts cannot be merged."
+
+        cursor.execute("SELECT role, COALESCE(is_suspended, 0) AS is_suspended FROM users WHERE user_id = ?", (merge_user_id,))
         m_row = cursor.fetchone()
         if not m_row:
             return False, "Secondary account not found."
-        if (m_row["role"] or "user").lower() == "owner":
-            return False, "Cannot merge away an owner account."
+        if (m_row["role"] or "user").lower() in ("admin", "owner"):
+            return False, "Admin and owner accounts cannot be merged."
+        if int(m_row["is_suspended"] or 0):
+            return False, "Cannot merge a suspended account."
 
         preview = get_merge_preview(keep_user_id, merge_user_id)
         for tbl in ("attempts", "attempt_events", "daily_stats", "practice_sessions", "mock_sessions", "question_reports"):
@@ -6184,10 +6272,13 @@ def can_user_access_feature(user_id, feature_key):
 
 
 def set_user_plan(actor_id, actor_handle, target_user_id, plan_code, reason="", ip=None, ua=None):
-    """Assign a plan to a user through the entitlements layer."""
+    """Assign a plan to a user through the entitlements layer respecting role hierarchy."""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
+        allowed, err = _check_actor_can_manage(cursor, actor_id, target_user_id)
+        if not allowed:
+            return False, err
         cursor.execute("SELECT code FROM plans WHERE code = ?", (plan_code,))
         if not cursor.fetchone():
             return False, "Plan not found."
@@ -6199,15 +6290,53 @@ def set_user_plan(actor_id, actor_handle, target_user_id, plan_code, reason="", 
     return True, "Plan updated."
 
 
-def admin_list_users(search="", limit=50, offset=0):
-    """List users for Admin Console with activity counts."""
+def admin_list_users(search="", limit=50, offset=0, role="", status="", plan="", auth_type="", internal="", sort="created_desc"):
+    """List users for Admin Console with filters, sorting, pagination, and security badges."""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        sql = """
+        where = " WHERE 1=1"
+        params = []
+        if search:
+            q = f"%{search.strip().lower()}%"
+            where += " AND (LOWER(COALESCE(u.handle,'')) LIKE ? OR LOWER(u.user_id) LIKE ? OR LOWER(COALESCE(u.email,'')) LIKE ? OR LOWER(COALESCE(u.display_name,'')) LIKE ?)"
+            params.extend([q, q, q, q])
+        if role in ("owner", "admin", "user"):
+            where += " AND LOWER(COALESCE(u.role, 'user')) = ?"
+            params.append(role)
+        if status == "suspended":
+            where += " AND COALESCE(u.is_suspended, 0) = 1"
+        elif status == "active":
+            where += " AND COALESCE(u.is_suspended, 0) = 0"
+        elif status == "reset_required":
+            where += " AND COALESCE(u.must_reset_password, 0) = 1"
+        if plan:
+            where += " AND COALESCE(u.plan_code, 'free') = ?"
+            params.append(plan)
+        if auth_type in ("guest", "google", "both"):
+            where += " AND LOWER(COALESCE(u.auth_type, 'guest')) = ?"
+            params.append(auth_type)
+        if internal in ("1", "true"):
+            where += " AND COALESCE(u.is_internal, 0) = 1"
+        elif internal in ("0", "false"):
+            where += " AND COALESCE(u.is_internal, 0) = 0"
+
+        order_map = {
+            "created_desc": "u.created_at DESC",
+            "created_asc": "u.created_at ASC",
+            "login_desc": "COALESCE(u.last_login_at, '') DESC",
+            "attempts_desc": "attempts_count DESC",
+            "handle_asc": "LOWER(COALESCE(u.handle, u.user_id)) ASC",
+        }
+        order_sql = order_map.get(sort, "u.created_at DESC")
+
+        sql = f"""
             SELECT u.user_id, u.handle, u.display_name, u.email, u.auth_type, u.role,
                    COALESCE(u.is_internal, 0) AS is_internal,
                    COALESCE(u.is_suspended, 0) AS is_suspended,
+                   COALESCE(u.must_reset_password, 0) AS must_reset_password,
+                   COALESCE(u.totp_enabled, 0) AS totp_enabled,
+                   CASE WHEN u.google_sub IS NOT NULL AND u.google_sub != '' THEN 1 ELSE 0 END AS google_linked,
                    COALESCE(u.plan_code, 'free') AS plan_code,
                    u.created_at, u.last_login_at,
                    (SELECT COUNT(*) FROM attempt_events ae WHERE ae.user_id = u.user_id) AS attempts_count,
@@ -6217,32 +6346,61 @@ def admin_list_users(search="", limit=50, offset=0):
                    (SELECT ae.mode FROM attempt_events ae WHERE ae.user_id = u.user_id ORDER BY ae.created_at DESC LIMIT 1) AS last_mode,
                    (SELECT m.set_name FROM attempt_events ae LEFT JOIN mcqs m ON m.id = ae.question_id WHERE ae.user_id = u.user_id ORDER BY ae.created_at DESC LIMIT 1) AS last_set
             FROM users u
-            WHERE 1=1
+            {where}
+            ORDER BY {order_sql}
+            LIMIT ? OFFSET ?
         """
-        params = []
-        if search:
-            q = f"%{search.strip().lower()}%"
-            sql += " AND (LOWER(COALESCE(u.handle,'')) LIKE ? OR LOWER(u.user_id) LIKE ? OR LOWER(COALESCE(u.email,'')) LIKE ?)"
-            params.extend([q, q, q])
-        sql += " ORDER BY u.created_at DESC LIMIT ? OFFSET ?"
-        params.extend([max(1, min(200, int(limit or 50))), max(0, int(offset or 0))])
-        cursor.execute(sql, tuple(params))
+        q_params = list(params) + [max(1, min(200, int(limit or 50))), max(0, int(offset or 0))]
+        cursor.execute(sql, tuple(q_params))
         return [dict(r) for r in cursor.fetchall()]
     finally:
         conn.close()
 
 
-def admin_suspend_user(actor_id, actor_handle, target_user_id, suspend=True, reason="", ip=None, ua=None):
-    """Suspend or reactivate a user (cannot suspend an owner)."""
+def admin_count_users(search="", role="", status="", plan="", auth_type="", internal=""):
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT role FROM users WHERE user_id = ?", (target_user_id,))
+        where = " WHERE 1=1"
+        params = []
+        if search:
+            q = f"%{search.strip().lower()}%"
+            where += " AND (LOWER(COALESCE(u.handle,'')) LIKE ? OR LOWER(u.user_id) LIKE ? OR LOWER(COALESCE(u.email,'')) LIKE ? OR LOWER(COALESCE(u.display_name,'')) LIKE ?)"
+            params.extend([q, q, q, q])
+        if role in ("owner", "admin", "user"):
+            where += " AND LOWER(COALESCE(u.role, 'user')) = ?"
+            params.append(role)
+        if status == "suspended":
+            where += " AND COALESCE(u.is_suspended, 0) = 1"
+        elif status == "active":
+            where += " AND COALESCE(u.is_suspended, 0) = 0"
+        elif status == "reset_required":
+            where += " AND COALESCE(u.must_reset_password, 0) = 1"
+        if plan:
+            where += " AND COALESCE(u.plan_code, 'free') = ?"
+            params.append(plan)
+        if auth_type in ("guest", "google", "both"):
+            where += " AND LOWER(COALESCE(u.auth_type, 'guest')) = ?"
+            params.append(auth_type)
+        if internal in ("1", "true"):
+            where += " AND COALESCE(u.is_internal, 0) = 1"
+        elif internal in ("0", "false"):
+            where += " AND COALESCE(u.is_internal, 0) = 0"
+        cursor.execute(f"SELECT COUNT(*) AS c FROM users u {where}", tuple(params))
         row = cursor.fetchone()
-        if not row:
-            return False, "User not found."
-        if (row["role"] or "user").lower() == "owner" and suspend:
-            return False, "Cannot suspend an owner."
+        return int(dict(row)["c"]) if row else 0
+    finally:
+        conn.close()
+
+
+def admin_suspend_user(actor_id, actor_handle, target_user_id, suspend=True, reason="", ip=None, ua=None):
+    """Suspend or reactivate a user enforcing strict role hierarchy."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        allowed, err = _check_actor_can_manage(cursor, actor_id, target_user_id)
+        if not allowed:
+            return False, err
         cursor.execute("UPDATE users SET is_suspended = ? WHERE user_id = ?", (1 if suspend else 0, target_user_id))
         if suspend:
             cursor.execute("DELETE FROM sessions WHERE user_id = ?", (target_user_id,))
@@ -6254,31 +6412,125 @@ def admin_suspend_user(actor_id, actor_handle, target_user_id, suspend=True, rea
 
 
 def admin_force_logout(actor_id, actor_handle, target_user_id, ip=None, ua=None):
-    """Revoke all sessions for target_user_id."""
+    """Revoke all sessions for target_user_id enforcing strict role hierarchy."""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
+        allowed, err = _check_actor_can_manage(cursor, actor_id, target_user_id)
+        if not allowed:
+            return -1, err
         cursor.execute("DELETE FROM sessions WHERE user_id = ?", (target_user_id,))
         cnt = cursor.rowcount
         conn.commit()
     finally:
         conn.close()
     log_admin_audit(actor_id, actor_handle, "user.force_logout", "user", target_user_id, after={"revoked_sessions": cnt}, ip=ip, user_agent=ua)
-    return cnt
+    return cnt, None
 
 
-def admin_force_password_reset(actor_id, actor_handle, target_user_id, ip=None, ua=None):
-    """Invalidate sessions and set must_reset_password=1 (user sees recovery flow on next login)."""
+def admin_revoke_session(actor_id, actor_handle, session_id, target_user_id, ip=None, ua=None):
+    """Revoke a single session belonging to target_user_id enforcing role hierarchy."""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
+        allowed, err = _check_actor_can_manage(cursor, actor_id, target_user_id)
+        if not allowed:
+            return False, err
+        cursor.execute("DELETE FROM sessions WHERE id = ? AND user_id = ?", (int(session_id), target_user_id))
+        ok = cursor.rowcount > 0
+        conn.commit()
+    finally:
+        conn.close()
+    if ok:
+        log_admin_audit(actor_id, actor_handle, "session.revoke", "session", session_id, after={"target_user_id": target_user_id}, ip=ip, user_agent=ua)
+    return ok, None if ok else "Session not found."
+
+
+def admin_force_password_reset(actor_id, actor_handle, target_user_id, ip=None, ua=None):
+    """Invalidate sessions and set must_reset_password=1 enforcing strict role hierarchy."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        allowed, err = _check_actor_can_manage(cursor, actor_id, target_user_id)
+        if not allowed:
+            return False, err
         cursor.execute("UPDATE users SET must_reset_password = 1 WHERE user_id = ?", (target_user_id,))
         cursor.execute("DELETE FROM sessions WHERE user_id = ?", (target_user_id,))
         conn.commit()
     finally:
         conn.close()
     log_admin_audit(actor_id, actor_handle, "user.force_password_reset", "user", target_user_id, ip=ip, user_agent=ua)
-    return True
+    return True, None
+
+
+def record_backup_metadata(actor_handle, redacted, size_bytes):
+    now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    entry = {"at": now_iso, "by": actor_handle, "redacted": bool(redacted), "size_bytes": int(size_bytes)}
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT flag_value FROM system_flags WHERE flag_key = 'backup_history_json'")
+        row = cursor.fetchone()
+        hist = json.loads(dict(row)["flag_value"] or "[]") if row else []
+        hist = ([entry] + hist)[:20]
+        for k, v in (("last_backup_at", now_iso), ("backup_history_json", json.dumps(hist))):
+            cursor.execute("""
+                INSERT INTO system_flags (flag_key, flag_value, updated_by, updated_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                ON CONFLICT (flag_key) DO UPDATE SET flag_value = excluded.flag_value, updated_by = excluded.updated_by, updated_at = CURRENT_TIMESTAMP
+            """, (k, v, actor_handle))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_backup_status():
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT flag_key, flag_value FROM system_flags WHERE flag_key IN ('last_backup_at', 'backup_history_json')")
+        rows = {dict(r)["flag_key"]: dict(r)["flag_value"] for r in cursor.fetchall()}
+        last_at = rows.get("last_backup_at") or ""
+        hist = json.loads(rows.get("backup_history_json") or "[]")
+        age_hours = None
+        if last_at:
+            try:
+                dt = datetime.fromisoformat(last_at.replace("Z", "+00:00"))
+                age_hours = round((datetime.now(timezone.utc) - dt).total_seconds() / 3600.0, 1)
+            except ValueError:
+                age_hours = None
+        return {"last_backup_at": last_at or None, "age_hours": age_hours, "history": hist}
+    finally:
+        conn.close()
+
+
+def admin_get_security_overview():
+    """Return active admin sessions, 2FA posture, recent failed logins, and locked rate-limit keys."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT s.id, s.user_id, u.handle, u.role, COALESCE(u.totp_enabled, 0) AS totp_enabled,
+                   s.ip_address, s.user_agent, s.created_at, s.last_seen_at, s.expires_at
+            FROM sessions s JOIN users u ON u.user_id = s.user_id
+            WHERE LOWER(COALESCE(u.role,'user')) IN ('owner','admin') AND s.expires_at > CURRENT_TIMESTAMP
+            ORDER BY s.last_seen_at DESC LIMIT 50
+        """)
+        admin_sessions = [dict(r) for r in cursor.fetchall()]
+        cursor.execute("SELECT user_id, handle, role, COALESCE(totp_enabled, 0) AS totp_enabled FROM users WHERE LOWER(COALESCE(role,'user')) IN ('owner','admin')")
+        admins_2fa = [dict(r) for r in cursor.fetchall()]
+        cursor.execute("SELECT id, user_id, event_type, ip_address, created_at FROM auth_audit_logs WHERE event_type LIKE '%fail%' ORDER BY id DESC LIMIT 25")
+        failed_logins = [dict(r) for r in cursor.fetchall()]
+        cursor.execute("SELECT key, attempts, locked_until FROM login_attempts WHERE attempts > 0 OR locked_until IS NOT NULL ORDER BY attempts DESC LIMIT 25")
+        locked_keys = [dict(r) for r in cursor.fetchall()]
+        return {
+            "admin_sessions": admin_sessions,
+            "admins_2fa": admins_2fa,
+            "failed_logins": failed_logins,
+            "locked_keys": locked_keys,
+        }
+    finally:
+        conn.close()
 
 
 def admin_get_funnel_analytics():
@@ -6372,9 +6624,10 @@ def admin_search_mcqs(set_name=None, search="", limit=40):
 
 
 def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
-    """Update editable MCQ fields from Admin Console and record audit entry."""
+    """Update editable MCQ fields from Admin Console with answer-key versioning & audit."""
     allowed = ("set_name", "chapter_code", "topic", "question", "option_a", "option_b", "option_c", "option_d",
-               "correct_option", "explanation", "section_ref", "exam_tip", "visibility")
+               "correct_option", "explanation", "why_incorrect_a", "why_incorrect_b", "why_incorrect_c", "why_incorrect_d",
+               "section_ref", "source_url_or_ref", "exam_tip", "visibility")
     updates = {}
     for k in allowed:
         if k in fields and fields[k] is not None:
@@ -6384,18 +6637,33 @@ def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
             updates[k] = val
     if "correct_option" in updates and updates["correct_option"] not in ("A", "B", "C", "D"):
         return False, "correct_option must be A, B, C, or D."
-    if "set_name" in updates and updates["set_name"] not in ("A", "B"):
-        return False, "set_name must be A or B."
+    if "set_name" in updates and updates["set_name"] not in ("A", "B", "FR", "AFM", "AUDIT", "DT", "IDT", "IBS"):
+        return False, "Invalid set_name."
     if not updates:
         return False, "No fields to update."
+
+    reason = str(fields.get("reason") or "").strip()
+    source_ref = str(fields.get("source_ref") or fields.get("source_url_or_ref") or fields.get("section_ref") or "").strip()
 
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, question, correct_option, visibility FROM mcqs WHERE id = ?", (int(mcq_id),))
+        cursor.execute("SELECT * FROM mcqs WHERE id = ?", (int(mcq_id),))
         old_row = cursor.fetchone()
         if not old_row:
             return False, "MCQ not found."
+        old_d = dict(old_row)
+        key_changed = "correct_option" in updates and updates["correct_option"] != (old_d.get("correct_option") or "").upper()
+        if key_changed:
+            if len(reason) < 10:
+                return False, "Changing correct_option requires a reason of at least 10 characters."
+            if not source_ref:
+                return False, "Changing correct_option requires a source or section reference."
+            cursor.execute("""
+                INSERT INTO mcq_versions (mcq_id, actor_id, actor_handle, old_correct_option, new_correct_option, reason, source_ref, snapshot_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, (int(mcq_id), actor_id, actor_handle, old_d.get("correct_option"), updates["correct_option"], reason, source_ref, json.dumps(old_d, default=str)))
+
         set_clause = ", ".join(f"{k} = ?" for k in updates.keys())
         params = list(updates.values()) + [int(mcq_id)]
         cursor.execute(f"UPDATE mcqs SET {set_clause} WHERE id = ?", tuple(params))
@@ -6405,9 +6673,9 @@ def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
         raise
     finally:
         conn.close()
-    log_admin_audit(actor_id, actor_handle, "content.mcq_edit", "mcq", mcq_id,
-                    before={"correct_option": old_row["correct_option"], "visibility": old_row["visibility"]},
-                    after=updates, ip=ip, user_agent=ua)
+    log_admin_audit(actor_id, actor_handle, "content.mcq_key_change" if key_changed else "content.mcq_edit", "mcq", mcq_id,
+                    before={"correct_option": old_d.get("correct_option"), "visibility": old_d.get("visibility")},
+                    after=updates, reason=reason, ip=ip, user_agent=ua)
     return True, "MCQ updated."
 
 

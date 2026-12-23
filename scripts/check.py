@@ -5,9 +5,9 @@ import subprocess
 import sys
 
 
-def run_step(label, cmd):
+def run_step(label, cmd, env=None):
     print(f"\n=== {label} ===")
-    res = subprocess.run(cmd, shell=False)
+    res = subprocess.run(cmd, shell=False, env=env)
     if res.returncode != 0:
         print(f"FAILED: {label}")
         sys.exit(res.returncode)
@@ -38,10 +38,37 @@ def secrets_scan():
 
 def main():
     py = sys.executable
-    run_step("1. Python Compile Check", [py, "-m", "py_compile", "config.py", "database.py", "server.py", "app/domain/mastery.py", "app/domain/handles.py", "app/domain/readiness.py", "app/domain/scoring.py", "app/domain/names.py", "app/observability/metrics.py"])
-    run_step("2. Fast Unit & Property Tests", [py, "tests/test_unit_domain.py"])
-    run_step("3. Characterization & Query-Budget Tests", [py, "tests/test_characterization.py"])
-    run_step("4. Guest Identity & Sign-Up Security Tests", [py, "tests/test_guest_identity.py"])
+    skip_ui = "--skip-ui" in sys.argv
+    live_db = "--live-db" in sys.argv
+    test_env = os.environ.copy()
+    if not live_db:
+        # Isolate automated checks onto local SQLite unless --live-db is explicitly requested
+        test_env["DATABASE_URL"] = "sqlite"
+        test_env["DIRECT_DATABASE_URL"] = "sqlite"
+        print("[INFO] Running quality gate against isolated SQLite (pass --live-db to target configured Postgres).")
+    run_step("1. Python Compile Check", [
+        py, "-m", "py_compile",
+        "config.py", "database.py", "server.py",
+        "app/study_room_repo.py",
+        "app/domain/mastery.py", "app/domain/handles.py", "app/domain/readiness.py",
+        "app/domain/scoring.py", "app/domain/names.py", "app/domain/study_room.py",
+        "app/domain/icai_schedule.py", "app/domain/mission_plan.py",
+        "app/domain/personalization.py", "app/domain/recommendations.py",
+        "app/domain/content_audit.py", "app/observability/metrics.py",
+    ], env=test_env)
+    run_step("2. Fast Unit & Property Tests", [py, "tests/test_unit_domain.py"], env=test_env)
+    run_step("3. PostgreSQL Adapter & RETURNING Regression Tests", [py, "tests/test_pg_adapter.py"], env=test_env)
+    run_step("4. Characterization & Query-Budget Tests", [py, "tests/test_characterization.py"], env=test_env)
+    run_step("5. Guest Identity & Sign-Up Security Tests", [py, "tests/test_guest_identity.py"], env=test_env)
+    run_step("6. Auth, Concurrency, CSRF & IDOR Tests", [py, "tests/test_auth_and_security.py"], env=test_env)
+    run_step("7. Reliability, Isolation & Cache Tests", [py, "tests/test_reliability_and_cache.py"], env=test_env)
+    run_step("8. End-to-End V1 Learner Journey Tests", [py, "tests/test_e2e_v1.py"], env=test_env)
+    if not skip_ui:
+        try:
+            import playwright  # noqa: F401
+            run_step("9. Playwright Adaptive UI Tests", [py, "tests/test_ui_adaptive.py"], env=test_env)
+        except ImportError:
+            print("\n=== 9. Playwright Adaptive UI Tests (SKIPPED: playwright not installed) ===")
     secrets_scan()
     print("\nALL MAKE CHECK GATES PASSED!")
 

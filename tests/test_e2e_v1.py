@@ -75,13 +75,22 @@ def run_e2e():
         assert st_b == 403 and st_a == 403, f"Expected 403 for non-admin, got {st_b}, {st_a}"
         print("[PASS] 1. Fresh user clean empty state, unified counts & 403 admin enforcement")
 
-        # 2. Set exam date -> study plan recommended_daily updates
-        st, _ = req(op, "POST", "/api/v1/user/preferences", {"exam_date": "2027-05-01", "daily_goal": 25, "onboarding_done": 1}, csrf=csrf)
+        # 2. Set official ICAI May 2027 exam date -> study plan recommended_daily updates
+        from app.domain.icai_schedule import resolve_ca_final_exam_date
+        official_may_2027, _, status_may_2027 = resolve_ca_final_exam_date("May 2027", "both")
+        assert official_may_2027 == "2027-05-03" and status_may_2027 == "official", f"Unexpected official ICAI schedule: {official_may_2027}, {status_may_2027}"
+        st, _ = req(op, "POST", "/api/v1/user/preferences", {
+            "ca_final_attempt": "May 2027",
+            "ca_final_group": "both",
+            "sync_attempt_date": True,
+            "daily_goal": 25,
+            "onboarding_done": 1
+        }, csrf=csrf)
         assert st == 200
         st, d1 = req(op, "GET", "/api/v1/dashboard?set=A", csrf=csrf)
-        assert d1["data"]["study_plan"]["exam_date"] == "2027-05-01"
+        assert d1["data"]["study_plan"]["exam_date"] == official_may_2027, f"Expected {official_may_2027}, got {d1['data']['study_plan']['exam_date']}"
         assert d1["data"]["study_plan"]["recommended_daily"] >= 5
-        print("[PASS] 2. Exam date -> study plan calculation")
+        print("[PASS] 2. Official ICAI May 2027 exam date -> study plan calculation")
 
         # 3. Answer with Guess vs Sure confidence -> question_state mastery
         st, pq = req(op, "GET", "/api/v1/practice/questions?set=A&mode=mixed&count=2", csrf=csrf)
@@ -148,6 +157,7 @@ def run_e2e():
             except Exception:
                 pass
         httpd.shutdown()
+        httpd.server_close()
 
 
 if __name__ == "__main__":

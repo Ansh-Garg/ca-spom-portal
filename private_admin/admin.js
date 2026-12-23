@@ -425,13 +425,42 @@
     },
 
     async renderContent(host) {
-      const [ov, subRes] = await Promise.all([api('/api/admin/overview'), api('/api/v1/subjects')]);
+      const [ov, subRes, audRes] = await Promise.all([
+        api('/api/admin/overview'),
+        api('/api/v1/subjects'),
+        api('/api/admin/content/audit'),
+      ]);
       const a = ov.data || {};
       const subjects = subRes.data || [];
+      const auditSum = audRes.summary || {};
+      const bySt = auditSum.by_status || {};
       const pending = a.pending_mcqs || [];
       const reports = a.open_reports || [];
       const dups = a.duplicate_mcqs || [];
       host.innerHTML = `
+        <div class="ui-card" style="margin-bottom:14px">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <h3 style="margin:0">Academic Content Audit</h3>
+            <span class="ui-badge">Mean quality: ${esc(String(auditSum.avg_quality_score ?? 0))}/100</span>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-bottom:10px">
+            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.total || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Total MCQs</div></div>
+            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${bySt.approved || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Approved</div></div>
+            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.approvable || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Ready to approve</div></div>
+            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.missing_distractors_count || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Missing distractors</div></div>
+            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.short_explanation_count || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Short explanation</div></div>
+            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.missing_chapter_map_count || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Unmapped chapter</div></div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('missing_distractors')">Missing distractors</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('short_explanation')">Short explanation</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('boilerplate')">Boilerplate</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('missing_source')">Missing source</button>
+            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('missing_chapter')">Missing chapter</button>
+            <button type="button" class="ui-btn ui-btn--primary" onclick="adm.loadAuditQueue('approvable')">Ready to approve</button>
+          </div>
+          <div id="adm-audit-queue" style="margin-top:10px"></div>
+        </div>
         <div class="ui-card" style="margin-bottom:14px">
           <h3 style="margin-top:0">CA Final &amp; SPOM Papers (Publish Control)</h3>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px">
@@ -517,10 +546,43 @@
         </div>`;
     },
 
+    async loadAuditQueue(filter) {
+      const box = document.getElementById('adm-audit-queue');
+      if (!box) return;
+      box.innerHTML = '<div class="ui-skeleton" style="height:48px"></div>';
+      const r = await api(`/api/admin/content/audit?filter=${encodeURIComponent(filter || '')}`);
+      const items = r.items || [];
+      if (!items.length) {
+        box.innerHTML = '<p style="font-size:13px;color:var(--ds-text-muted)">No items match this audit filter.</p>';
+        return;
+      }
+      box.innerHTML = `
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead><tr><th>ID</th><th>Paper / Ch</th><th>Score</th><th>Issues</th><th>Action</th></tr></thead>
+            <tbody>
+              ${items.slice(0, 30).map(it => `
+                <tr>
+                  <td>#${it.id}</td>
+                  <td>${esc(it.set_name || '')} / ${esc(it.chapter_code || '')}</td>
+                  <td>${it.quality_score}</td>
+                  <td style="font-size:12px">${esc((it.issues || []).join(', ') || 'None')}</td>
+                  <td>
+                    ${it.can_approve
+                      ? `<button type="button" class="ui-btn ui-btn--primary" style="min-height:32px;font-size:12px" onclick="adm.modMcq(${it.id}, true)">Approve</button>`
+                      : `<span class="ui-badge">Blocked</span>`}
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    },
+
     async modMcq(id, approve) {
       const reject_reason = approve ? '' : (prompt('Reason for rejection (optional):') || 'Needs revision');
       const r = await api('/api/admin/mcq/approve', { method: 'POST', body: { mcq_id: id, approve, reject_reason } });
-      this.toast(r.success ? (approve ? `MCQ #${id} approved.` : `MCQ #${id} rejected.`) : (r.error || 'Moderation failed.'), r.success ? 'success' : 'error');
+      const issueHint = (r.issues && r.issues.length) ? ` (${r.issues.join(', ')})` : '';
+      this.toast(r.success ? (approve ? `MCQ #${id} approved.` : `MCQ #${id} rejected.`) : `${r.error || 'Moderation failed.'}${issueHint}`, r.success ? 'success' : 'error');
       this.renderContent(document.getElementById('adm-content'));
     },
 

@@ -1,7 +1,7 @@
 """Canonical mastery & spaced-repetition rules (single source of truth)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Sequence
 
 SPACED_REPETITION_DAYS: tuple[int, ...] = (1, 3, 7, 21)
@@ -37,7 +37,7 @@ def next_review_due(
     intervals: Sequence[int] = SPACED_REPETITION_DAYS,
 ) -> str:
     """Compute UTC timestamp string for next spaced-repetition review."""
-    base = now or datetime.utcnow()
+    base = now or datetime.now(timezone.utc).replace(tzinfo=None)
     if not is_correct or confidence == "Guess":
         days = intervals[0] if intervals else 1
     else:

@@ -2469,88 +2469,6 @@ body.sr-workspace-active #mobile-bottom-nav,
 body.sr-workspace-active #google-nudge-banner {
   display: none !important;
 }
-/* Creative Top Navbar Reveal / Pin state inside Study Room (Alt+N or top-centre notch) */
-body.sr-workspace-active.sr-topnav-pinned #app-shell > .navbar {
-  display: block !important;
-  position: relative;
-  z-index: 45;
-  animation: srNavSlideDown 180ms ease;
-}
-@keyframes srNavSlideDown {
-  from { opacity: 0; transform: translateY(-100%); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@media (prefers-reduced-motion: reduce) {
-  body.sr-workspace-active.sr-topnav-pinned #app-shell > .navbar {
-    animation: none;
-  }
-}
-body.sr-workspace-active.sr-topnav-pinned #app-shell > main.container,
-body.sr-workspace-active.sr-topnav-pinned #tab-study-room.active,
-body.sr-workspace-active.sr-topnav-pinned .sr-desk {
-  height: calc(100dvh - 64px);
-}
-.sr-nav-notch {
-  position: fixed;
-  top: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 60;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 18px;
-  min-height: 0 !important;
-  min-width: 0 !important;
-  padding: 0 12px;
-  border: 1px solid var(--ds-border);
-  border-top: none;
-  border-radius: 0 0 10px 10px;
-  background: var(--ds-surface);
-  color: var(--ds-text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  opacity: 0.62;
-  cursor: pointer;
-  box-shadow: var(--sh-sm);
-  transition: height 150ms ease, opacity 150ms ease, padding 150ms ease, background-color 150ms ease, color 150ms ease;
-}
-.sr-nav-notch-lbl {
-  max-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  opacity: 0;
-  transition: max-width 160ms ease, opacity 150ms ease;
-}
-.sr-nav-notch:hover,
-.sr-nav-notch:focus-visible {
-  height: 24px;
-  opacity: 1;
-  color: var(--ds-text);
-  background: var(--ds-surface-2);
-  padding: 0 14px;
-}
-.sr-nav-notch:hover .sr-nav-notch-lbl,
-.sr-nav-notch:focus-visible .sr-nav-notch-lbl {
-  max-width: 72px;
-  opacity: 1;
-}
-.sr-nav-notch.is-pinned {
-  top: 63px;
-  opacity: 0.85;
-}
-@media (max-width: 1023px) {
-  body.sr-workspace-active.sr-topnav-pinned #app-shell > main.container,
-  body.sr-workspace-active.sr-topnav-pinned #tab-study-room.active,
-  body.sr-workspace-active.sr-topnav-pinned .sr-desk {
-    height: auto;
-  }
-  .sr-nav-notch {
-    height: 22px;
-    opacity: 0.85;
-  }
-}
 body.sr-workspace-active #app-shell > main.container {
   max-width: none !important;
   width: 100% !important;
@@ -2764,6 +2682,53 @@ body.sr-workspace-active #study-room-host {
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--ds-bronze);
+}
+.sr-elapsed-rail {
+  width: 100%;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 99px;
+  background: var(--ds-surface-2);
+  overflow: hidden;
+}
+.sr-elapsed-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: var(--ds-bronze);
+  transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sr-next-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  padding: 7px 12px;
+  min-height: 0 !important;
+  border-radius: 99px;
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+.sr-next-chip:hover {
+  border-color: var(--ds-bronze);
+  background: var(--ds-bronze-bg);
+}
+.sr-next-chip-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ds-bronze);
+  flex-shrink: 0;
+}
+.sr-next-chip-txt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sr-spom-pills {
   display: flex;
@@ -3723,6 +3688,25 @@ body.sr-workspace-active #study-room-host {
   flex: 1 1 auto;
   height: 1.5px;
   background: var(--ds-danger, #b42318);
+}
+@media (max-width: 1023px) {
+  .sr-mcal-cell {
+    min-height: 44px !important;
+  }
+  .sr-view-btn {
+    height: 38px;
+    min-width: 38px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+  .sr-ev-pill {
+    min-height: 44px !important;
+    padding: 9px 11px;
+    font-size: 13px;
+  }
+  .sr-timestrip-track {
+    height: 28px;
+  }
 }
 
 /* -------- EXTREME-RIGHT VERTICAL NAVIGATION RAIL (52px) -------- */
