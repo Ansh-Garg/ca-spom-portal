@@ -109,6 +109,7 @@ function CentreZone({
     }
   }, [totalSec, running]);
 
+  // Persist ONLY on discrete state transitions (0 localStorage writes per tick while running!)
   useEffect(() => {
     writeRunState({
       mode,
@@ -116,11 +117,35 @@ function CentreZone({
       chapterLabel,
       running,
       endAt,
-      remainingSec,
+      remainingSec: running ? null : remainingSec,
       cuePlayed: sessionCuePlayedRef.current,
       pausedMid: wasPausedMidSessionRef.current,
     });
-  }, [mode, subjectCode, chapterLabel, running, endAt, remainingSec]);
+  }, [mode, subjectCode, chapterLabel, running, endAt]);
+
+  // Also persist exact paused second when user hits pause
+  useEffect(() => {
+    if (!running && wasPausedMidSessionRef.current) {
+      writeRunState({
+        mode,
+        subjectCode,
+        chapterLabel,
+        running: false,
+        endAt: null,
+        remainingSec,
+        cuePlayed: sessionCuePlayedRef.current,
+        pausedMid: true,
+      });
+    }
+  }, [running, remainingSec]);
+
+  // Reflect active countdown in tab title when running; restore cleanly on pause/unmount
+  useEffect(() => {
+    if (!running) return undefined;
+    const origTitle = 'PrepLedger · Study Room';
+    document.title = `${pad2(remainingSec / 60)}:${pad2(remainingSec % 60)} · ${SUBJECT_LABEL_MAP[subjectCode] || subjectCode}`;
+    return () => { document.title = origTitle; };
+  }, [running, remainingSec, subjectCode]);
 
   const completeBlock = async (completedMode) => {
     setRunning(false);
@@ -150,7 +175,8 @@ function CentreZone({
     if (!running || !endAt) return undefined;
     const id = setInterval(() => {
       const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
-      setRemainingSec(left);
+      // Avoid redundant React state commits when the integer second has not changed
+      setRemainingSec((prev) => (prev === left ? prev : left));
       if (left <= 0) {
         clearInterval(id);
         completeBlock(mode);

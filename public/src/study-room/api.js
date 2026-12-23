@@ -1,9 +1,22 @@
 const CACHE_KEY = 'pl_study_room_cache_v1';
 
+function activeUserId() {
+  try {
+    return window.app?.userProfile?.user_id || window.app?.getUserId?.() || '';
+  } catch (e) {
+    return '';
+  }
+}
+
 export function loadCachedSnapshot() {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const curUid = activeUserId();
+    // Guard against flashing another user's cached workspace on account switch
+    if (parsed && parsed._uid && curUid && parsed._uid !== curUid) return null;
+    return parsed?.data || parsed || null;
   } catch (e) {
     return null;
   }
@@ -11,7 +24,14 @@ export function loadCachedSnapshot() {
 
 export function saveCachedSnapshot(data) {
   try {
-    if (data) localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+    if (!data) return;
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ _uid: activeUserId(), data }));
+  } catch (e) {}
+}
+
+export function clearCachedSnapshot() {
+  try {
+    localStorage.removeItem(CACHE_KEY);
   } catch (e) {}
 }
 

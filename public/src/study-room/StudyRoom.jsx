@@ -123,8 +123,8 @@ export function StudyRoomAlarmWatcher() {
 }
 
 export default function StudyRoom() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => loadCachedSnapshot());
+  const [loading, setLoading] = useState(() => !loadCachedSnapshot());
   const [error, setError] = useState('');
   const [syncState, setSyncState] = useState('idle'); // idle | syncing | synced | error
   const [activeTool, setActiveTool] = useState('overview'); // overview | calendar | targets | syllabus | revisions | analytics | settings
@@ -135,6 +135,8 @@ export default function StudyRoom() {
   const [msDone, setMsDone] = useState(false);
   const [msSaving, setMsSaving] = useState(false);
   const syncedTimerRef = useRef(null);
+  const dataRef = useRef(data);
+  useEffect(() => { dataRef.current = data; }, [data]);
 
   const markSynced = useCallback(() => {
     setSyncState('synced');
@@ -143,7 +145,7 @@ export default function StudyRoom() {
   }, []);
 
   const refresh = useCallback(async (isInitial = false) => {
-    if (isInitial) setLoading(true);
+    if (isInitial && !dataRef.current) setLoading(true);
     setError('');
     setSyncState('syncing');
     try {
@@ -172,7 +174,11 @@ export default function StudyRoom() {
     document.body.classList.toggle('sr-topnav-pinned', showTopNav);
   }, [showTopNav]);
 
-  const act = useCallback(async (fn, successMsg = null) => {
+  const act = useCallback(async (fn, successMsg = null, optimisticFn = null) => {
+    const prevSnapshot = dataRef.current;
+    if (optimisticFn && prevSnapshot) {
+      setData((cur) => (cur ? optimisticFn(cur) : cur));
+    }
     setSyncState('syncing');
     try {
       const res = await fn();
@@ -186,6 +192,9 @@ export default function StudyRoom() {
       if (successMsg) window.app?.showToast?.(successMsg, 'success');
       return res;
     } catch (err) {
+      if (optimisticFn && prevSnapshot) {
+        setData(prevSnapshot);
+      }
       setSyncState('error');
       window.app?.showToast?.(err.message || 'Sync failed. Please retry.', 'error');
       throw err;
@@ -193,9 +202,13 @@ export default function StudyRoom() {
   }, [markSynced]);
 
   const toggleTopNav = useCallback(() => {
-    const next = !Boolean(data?.settings?.show_top_nav);
-    act(() => studyRoomApi.saveSettings({ show_top_nav: next }));
-  }, [act, data?.settings?.show_top_nav]);
+    const next = !Boolean(dataRef.current?.settings?.show_top_nav);
+    act(
+      () => studyRoomApi.saveSettings({ show_top_nav: next }),
+      null,
+      (cur) => ({ ...cur, settings: { ...(cur.settings || {}), show_top_nav: next } }),
+    );
+  }, [act]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -224,13 +237,49 @@ export default function StudyRoom() {
   const openSettingsDrawer = useCallback(() => setActiveTool('settings'), []);
 
   const handlers = useMemo(() => ({
-    onSaveSettings: (patch) => act(() => studyRoomApi.saveSettings(patch)),
-    onToggleMilestone: (id) => act(() => studyRoomApi.toggleMilestone(id)),
+    onSaveSettings: (patch) => act(
+      () => studyRoomApi.saveSettings(patch),
+      null,
+      // Optimistically reflect pure UI toggles instantly (beep, clock, calendar view, quote, top nav)
+      Object.keys(patch || {}).every((k) => ['start_beep_enabled', 'complete_chime_enabled', 'clock_format', 'calendar_view', 'quote_index', 'show_top_nav'].includes(k))
+        ? (cur) => ({ ...cur, settings: { ...(cur.settings || {}), ...patch } })
+        : null,
+    ),
+    onToggleMilestone: (id) => act(
+      () => studyRoomApi.toggleMilestone(id),
+      null,
+      (cur) => {
+        const ms = cur.mission?.milestones || [];
+        let seenCurrent = false;
+        const nextMs = ms.map((m) => {
+          const completed = m.id === id ? !m.completed : m.completed;
+          const is_current = !completed && !seenCurrent;
+          if (is_current) seenCurrent = true;
+          const state = completed ? 'completed' : (m.days_left !== null && m.days_left < 0 ? 'overdue' : (is_current ? 'current' : 'upcoming'));
+          return { ...m, completed, is_current, state };
+        });
+        const completed_count = nextMs.filter((m) => m.completed).length;
+        return { ...cur, mission: { ...(cur.mission || {}), milestones: nextMs, completed_count } };
+      },
+    ),
     onResetMilestones: () => act(() => studyRoomApi.resetMilestones(), 'Milestones reset'),
     onLogSession: (payload) => act(() => studyRoomApi.logSession(payload)),
     onSaveTarget: (payload) => act(() => studyRoomApi.upsertTarget(payload)),
-    onToggleTarget: (id) => act(() => studyRoomApi.toggleTarget(id)),
-    onDeleteTarget: (id) => act(() => studyRoomApi.deleteTarget(id)),
+    onToggleTarget: (id) => act(
+      () => studyRoomApi.toggleTarget(id),
+      null,
+      (cur) => ({
+        ...cur,
+        targets: (cur.targets || []).map((t) => (
+          t.id === id ? { ...t, status: t.status === 'completed' ? 'pending' : 'completed' } : t
+        )),
+      }),
+    ),
+    onDeleteTarget: (id) => act(
+      () => studyRoomApi.deleteTarget(id),
+      null,
+      (cur) => ({ ...cur, targets: (cur.targets || []).filter((t) => t.id !== id) }),
+    ),
     onUpsertChecklist: (payload) => act(() => studyRoomApi.upsertChecklist(payload)),
     onImportChapters: async (code) => {
       const r = await act(() => studyRoomApi.importChapters(code));
@@ -240,16 +289,48 @@ export default function StudyRoom() {
       const r = await act(() => studyRoomApi.bulkAddChecklist(code, lines));
       window.app?.showToast?.(`Added ${r.imported || 0} topics`, 'success');
     },
-    onDeleteChecklist: (id) => act(() => studyRoomApi.deleteChecklist(id)),
+    onDeleteChecklist: (id) => act(
+      () => studyRoomApi.deleteChecklist(id),
+      null,
+      (cur) => ({ ...cur, checklist: (cur.checklist || []).filter((c) => c.id !== id) }),
+    ),
     onSaveRevision: (payload) => act(() => studyRoomApi.upsertRevision(payload)),
     onAdvanceRevision: (id) => act(() => studyRoomApi.advanceRevision(id)),
-    onDeleteRevision: (id) => act(() => studyRoomApi.deleteRevision(id)),
+    onDeleteRevision: (id) => act(
+      () => studyRoomApi.deleteRevision(id),
+      null,
+      (cur) => ({ ...cur, revisions: (cur.revisions || []).filter((r) => r.id !== id) }),
+    ),
     onSaveReminder: (payload) => act(() => studyRoomApi.upsertReminder(payload)),
-    onToggleReminder: (id) => act(() => studyRoomApi.toggleReminder(id)),
-    onDeleteReminder: (id) => act(() => studyRoomApi.deleteReminder(id)),
+    onToggleReminder: (id) => act(
+      () => studyRoomApi.toggleReminder(id),
+      null,
+      (cur) => ({
+        ...cur,
+        reminders: (cur.reminders || []).map((r) => (r.id === id ? { ...r, is_enabled: !r.is_enabled } : r)),
+      }),
+    ),
+    onDeleteReminder: (id) => act(
+      () => studyRoomApi.deleteReminder(id),
+      null,
+      (cur) => ({ ...cur, reminders: (cur.reminders || []).filter((r) => r.id !== id) }),
+    ),
     onUpsertEvent: (payload) => act(() => studyRoomApi.upsertEvent(payload)),
-    onMoveEvent: (payload) => act(() => studyRoomApi.moveEvent(payload)),
-    onDeleteEvent: (id) => act(() => studyRoomApi.deleteEvent(id)),
+    onMoveEvent: (payload) => act(
+      () => studyRoomApi.moveEvent(payload),
+      null,
+      (cur) => ({
+        ...cur,
+        events: (cur.events || []).map((ev) => (
+          ev.id === payload.id ? { ...ev, event_date: payload.event_date } : ev
+        )),
+      }),
+    ),
+    onDeleteEvent: (id) => act(
+      () => studyRoomApi.deleteEvent(id),
+      null,
+      (cur) => ({ ...cur, events: (cur.events || []).filter((ev) => ev.id !== id) }),
+    ),
   }), [act]);
 
   const saveMilestone = async (e) => {

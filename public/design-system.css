@@ -2605,6 +2605,72 @@ body.sr-workspace-active #study-room-host {
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-width: thin;
+  scrollbar-color: var(--ds-border) transparent;
+  overscroll-behavior: contain;
+  contain: layout style;
+}
+.sr-zone::-webkit-scrollbar,
+.sr-drawer-body::-webkit-scrollbar,
+.sr-cal-day-feed::-webkit-scrollbar,
+.sr-week-list::-webkit-scrollbar,
+.sr-agenda-list::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.sr-zone::-webkit-scrollbar-thumb,
+.sr-drawer-body::-webkit-scrollbar-thumb,
+.sr-cal-day-feed::-webkit-scrollbar-thumb,
+.sr-week-list::-webkit-scrollbar-thumb,
+.sr-agenda-list::-webkit-scrollbar-thumb {
+  background: var(--ds-border);
+  border-radius: 999px;
+}
+.sr-zone::-webkit-scrollbar-track,
+.sr-drawer-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Smooth GPU-composited motion primitives */
+@keyframes srFadeUp {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes srBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes srDrawerIn {
+  from { opacity: 0.7; transform: translate3d(28px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes srModalIn {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+.sr-view-enter {
+  animation: srFadeUp 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.sr-modal-backdrop {
+  animation: srBackdropIn 140ms ease;
+}
+.sr-modal {
+  animation: srModalIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+.sr-clock-svg circle:last-child {
+  will-change: stroke-dashoffset;
+}
+.sr-micro-btn:active,
+.sr-rail-btn:active,
+.sr-view-btn:active,
+.sr-mcal-cell:active:not(.is-empty),
+.sr-pomo-primary:active,
+.sr-ms-node:active,
+.sr-beep-toggle:active {
+  transform: scale(0.96);
+}
+.sr-desk {
+  transition: height 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Shared Micro Typography */
@@ -3370,9 +3436,11 @@ body.sr-workspace-active #study-room-host {
   inset: 0;
   right: 52px;
   background: rgba(28, 25, 23, 0.28);
-  z-index: 35;
+  backdrop-filter: blur(2px);
+  z-index: 45;
   display: flex;
   justify-content: flex-end;
+  animation: srBackdropIn 150ms ease;
 }
 .sr-drawer {
   width: min(560px, 100%);
@@ -3383,6 +3451,10 @@ body.sr-workspace-active #study-room-host {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  contain: layout style;
+  will-change: transform;
+  animation: srDrawerIn 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 50;
 }
 .sr-drawer-head {
   display: flex;
@@ -3401,7 +3473,21 @@ body.sr-workspace-active #study-room-host {
 .sr-drawer-body {
   padding: 16px 18px 24px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-border) transparent;
   flex: 1 1 auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sr-view-enter,
+  .sr-modal-backdrop,
+  .sr-modal,
+  .sr-drawer-backdrop,
+  .sr-drawer,
+  .sr-desk {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 .sr-spom-set-row {
   display: flex;

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, memo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, memo } from 'react';
 import {
   SUBJECT_LABEL_MAP,
   fmtClock,
@@ -289,7 +289,12 @@ function AdvancedCalendar({
     await onMoveEvent({ id: moving.id, event_date: targetIso });
   };
 
+  const toggleClockFormat = useCallback(() => {
+    onSaveSettings({ clock_format: clockFormat === '12h' ? '24h' : '12h' });
+  }, [onSaveSettings, clockFormat]);
+
   const monthCells = useMemo(() => {
+    if (view !== 'month') return [];
     const first = new Date(cursorDt.getFullYear(), cursorDt.getMonth(), 1);
     const offset = (first.getDay() + 6) % 7;
     const count = new Date(cursorDt.getFullYear(), cursorDt.getMonth() + 1, 0).getDate();
@@ -300,18 +305,20 @@ function AdvancedCalendar({
       out.push({ day: d, iso, items: itemsByDate[iso] || [] });
     }
     return out;
-  }, [cursorDt, itemsByDate]);
+  }, [view, cursorDt, itemsByDate]);
 
   const weekDays = useMemo(() => {
+    if (view !== 'week') return [];
     const start = getWeekStart(cursorDt);
     return Array.from({ length: 7 }, (_, i) => {
       const dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
       const iso = toIso(dt);
       return { iso, dt, label: WEEKDAYS[i], num: dt.getDate(), items: itemsByDate[iso] || [] };
     });
-  }, [cursorDt, itemsByDate]);
+  }, [view, cursorDt, itemsByDate]);
 
   const agendaDays = useMemo(() => {
+    if (view !== 'agenda') return [];
     const start = parseIso(cursorIso);
     const list = [];
     for (let i = 0; i < 30; i += 1) {
@@ -321,7 +328,7 @@ function AdvancedCalendar({
       if (its.length > 0 || iso === todayStr) list.push({ iso, items: its });
     }
     return list;
-  }, [cursorIso, itemsByDate, todayStr]);
+  }, [view, cursorIso, itemsByDate, todayStr]);
 
   const selectedItems = itemsByDate[selectedDate] || [];
 
@@ -370,7 +377,7 @@ function AdvancedCalendar({
       {!expanded && (
         <LiveClock
           clockFormat={clockFormat}
-          onToggleFormat={() => onSaveSettings({ clock_format: clockFormat === '12h' ? '24h' : '12h' })}
+          onToggleFormat={toggleClockFormat}
         />
       )}
 
@@ -428,7 +435,7 @@ function AdvancedCalendar({
 
       {/* MONTH VIEW */}
       {view === 'month' && (
-        <div className="sr-cal-body">
+        <div key="month" className="sr-cal-body sr-view-enter">
           <div className="sr-mcal-grid" role="grid">
             {WEEKDAYS.map((w) => (
               <div key={w} className="sr-mcal-wd">{w[0]}</div>
@@ -442,8 +449,8 @@ function AdvancedCalendar({
                 <button
                   key={cell.iso}
                   type="button"
-                  onDragOver={(e) => { e.preventDefault(); setDropDate(cell.iso); }}
-                  onDragLeave={() => setDropDate(null)}
+                  onDragOver={(e) => { e.preventDefault(); setDropDate((prev) => (prev === cell.iso ? prev : cell.iso)); }}
+                  onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropDate((prev) => (prev === cell.iso ? null : prev)); }}
                   onDrop={(e) => { e.preventDefault(); handleDropOnDate(cell.iso); }}
                   onClick={() => { setSelectedDate(cell.iso); setCursorIso(cell.iso); }}
                   className={`sr-mcal-cell${isToday ? ' is-today' : ''}${isSel ? ' is-selected' : ''}${isDrop ? ' is-drop' : ''}`}
@@ -480,7 +487,7 @@ function AdvancedCalendar({
 
       {/* WEEK VIEW */}
       {view === 'week' && (
-        <div className="sr-week-list">
+        <div key="week" className="sr-week-list sr-view-enter">
           {weekDays.map((wd) => {
             const isToday = wd.iso === todayStr;
             const isDrop = dropDate === wd.iso;
@@ -488,8 +495,8 @@ function AdvancedCalendar({
               <div
                 key={wd.iso}
                 className={`sr-week-row${isToday ? ' is-today' : ''}${isDrop ? ' is-drop' : ''}`}
-                onDragOver={(e) => { e.preventDefault(); setDropDate(wd.iso); }}
-                onDragLeave={() => setDropDate(null)}
+                onDragOver={(e) => { e.preventDefault(); setDropDate((prev) => (prev === wd.iso ? prev : wd.iso)); }}
+                onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDropDate((prev) => (prev === wd.iso ? null : prev)); }}
                 onDrop={(e) => { e.preventDefault(); handleDropOnDate(wd.iso); }}
               >
                 <button
@@ -512,7 +519,7 @@ function AdvancedCalendar({
 
       {/* DAY VIEW */}
       {view === 'day' && (
-        <div className="sr-day-view">
+        <div key="day" className="sr-day-view sr-view-enter">
           <div className="sr-day-feed-head">
             <strong>{fmtDateOrdinal(selectedDate)}</strong>
             <button type="button" className="sr-link-btn" onClick={() => openCreate(selectedDate)}>+ Add event</button>
@@ -529,7 +536,7 @@ function AdvancedCalendar({
 
       {/* AGENDA VIEW */}
       {view === 'agenda' && (
-        <div className="sr-agenda-list">
+        <div key="agenda" className="sr-agenda-list sr-view-enter">
           {agendaDays.map((ag) => (
             <div key={ag.iso} className="sr-agenda-group">
               <div className="sr-agenda-date">
