@@ -37,13 +37,36 @@ import config
 import seed_data
 import seed_intelligence
 from app.observability import metrics
-from app.domain.permissions import has_permission, permissions_for_role, is_admin_role
+from app.domain.permissions import (
+    has_permission, permissions_for_role, is_admin_role, can_manage,
+    normalize_request_path, is_admin_file_path, extract_client_ip,
+)
+from app.domain.http_utils import parse_int_param
 from app.domain.scoring import compute_cbt_duration_minutes
 
 PORT = config.PORT
 GOOGLE_CLIENT_ID = config.GOOGLE_CLIENT_ID
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 PUBLIC_DIR = os.path.join(BASE_DIR, "public")
+PRIVATE_ADMIN_DIR = os.path.join(BASE_DIR, "private_admin")
+
+_ADMIN_RL_LOCK = threading.Lock()
+_ADMIN_RL_BUCKETS = {}
+
+
+def _check_admin_rate_limit(key, max_requests=120, window_sec=60):
+    """Thread-safe sliding-window in-memory rate limiter for admin endpoints."""
+    now = time.monotonic()
+    with _ADMIN_RL_LOCK:
+        bucket = _ADMIN_RL_BUCKETS.get(key) or []
+        cutoff = now - window_sec
+        bucket = [t for t in bucket if t > cutoff]
+        if len(bucket) >= max_requests:
+            _ADMIN_RL_BUCKETS[key] = bucket
+            return False, max(1, int(window_sec - (now - bucket[0])))
+        bucket.append(now)
+        _ADMIN_RL_BUCKETS[key] = bucket
+        return True, 0
 
 
 class _TTLCache:
@@ -174,8 +197,11 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         return None
 
     def get_client_ip(self):
-        fwd = self.headers.get('X-Forwarded-For', '').split(',')[0].strip()
-        return fwd or (self.client_address[0] if self.client_address else '127.0.0.1')
+        return extract_client_ip(
+            self.client_address[0] if self.client_address else '127.0.0.1',
+            self.headers.get('X-Forwarded-For', ''),
+            trusted_proxy_hops=config.TRUSTED_PROXY_HOPS,
+        )
 
     def set_session_cookies(self, raw_token, csrf_token, remember_me=False):
         max_age = 30 * 86400 if remember_me else 7 * 86400
@@ -205,26 +231,43 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return True
         return False
 
-    def _require_permission(self, perm, sess, profile):
-        """Enforce RBAC permission and log denied attempts to admin_audit_log."""
+    def _require_permission(self, perm, sess, profile, sensitive=False):
+        """Enforce RBAC permission, admin rate limits, and owner 2FA on sensitive actions."""
         if not sess or not profile:
             self.send_json({"success": False, "error": "Authentication required"}, status_code=401)
             return False
         role = (profile.get("role") or "user").lower()
-        if has_permission(role, perm):
-            return True
-        database.log_admin_audit(
-            profile.get("user_id"),
-            profile.get("handle") or profile.get("user_id"),
-            "admin.access_denied",
-            "permission",
-            perm,
-            reason=f"role={role} path={self.path}",
-            ip=self.get_client_ip(),
-            user_agent=self.headers.get("User-Agent", ""),
-        )
-        self.send_json({"success": False, "error": "Admin permission required"}, status_code=403)
-        return False
+        if not has_permission(role, perm):
+            database.log_admin_audit(
+                profile.get("user_id"),
+                profile.get("handle") or profile.get("user_id"),
+                "admin.access_denied",
+                "permission",
+                perm,
+                reason=f"role={role} path={self.path}",
+                ip=self.get_client_ip(),
+                user_agent=self.headers.get("User-Agent", ""),
+            )
+            self.send_json({"success": False, "error": "Admin permission required"}, status_code=403)
+            return False
+        sk = sess.get("id") or profile.get("user_id")
+        ok_rl, retry_s = _check_admin_rate_limit(f"adm:{sk}", max_requests=120, window_sec=60)
+        if not ok_rl:
+            self.send_json({"success": False, "error": f"Admin rate limit exceeded. Retry in {retry_s}s."}, status_code=429)
+            return False
+        if sensitive:
+            ok_srl, s_retry = _check_admin_rate_limit(f"adm_sens:{sk}", max_requests=10, window_sec=60)
+            if not ok_srl:
+                self.send_json({"success": False, "error": f"Too many sensitive admin requests. Retry in {s_retry}s."}, status_code=429)
+                return False
+            if role == "owner" and not database.is_totp_enabled_for_user(profile.get("user_id")):
+                self.send_json({
+                    "success": False,
+                    "error": "Two-factor authentication must be enabled on owner accounts before performing sensitive actions.",
+                    "totp_setup_required": True,
+                }, status_code=403)
+                return False
+        return True
 
     def _require_step_up(self, sess):
         """Require password or fresh Google sign-in within the last 10 minutes."""
@@ -287,9 +330,33 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(response_bytes)
 
+    def _serve_private_admin(self, filename):
+        """Serve admin UI assets exclusively from PRIVATE_ADMIN_DIR with noindex + no-store."""
+        allowed = {"admin.html": "text/html; charset=utf-8", "admin.js": "application/javascript; charset=utf-8", "admin.css": "text/css; charset=utf-8"}
+        ctype = allowed.get(filename)
+        if not ctype:
+            return False
+        full_path = os.path.abspath(os.path.join(PRIVATE_ADMIN_DIR, filename))
+        if not full_path.startswith(os.path.abspath(PRIVATE_ADMIN_DIR)) or not os.path.isfile(full_path):
+            return False
+        with open(full_path, "rb") as f:
+            raw = f.read()
+        self._custom_cache_headers = True
+        self.send_response(200)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(raw)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Robots-Tag', 'noindex, nofollow')
+        self.end_headers()
+        self.wfile.write(raw)
+        return True
+
     def _serve_static_optimized(self, rel_path, cache_control=None):
         """Serve static files from PUBLIC_DIR with ETag, Cache-Control, and gzip (zero DB hits)."""
-        clean_rel = rel_path.lstrip("/") or "index.html"
+        norm = normalize_request_path(rel_path)
+        if is_admin_file_path(norm):
+            return False
+        clean_rel = norm.lstrip("/") or "index.html"
         full_path = os.path.abspath(os.path.join(PUBLIC_DIR, clean_rel))
         if not full_path.startswith(os.path.abspath(PUBLIC_DIR)) or not os.path.isfile(full_path):
             return False
@@ -481,19 +548,29 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 self.end_headers()
             return
 
-        # 0b. Static files & SPA routes (ZERO DB hits unless /admin*)
-        if path == "/admin" or path.startswith("/admin/") or path in ("/admin.html", "/admin.js", "/admin.css"):
+        # 0b. Normalized Admin Console gate (assets live in PRIVATE_ADMIN_DIR, unreachable by static handler)
+        norm_path = normalize_request_path(path)
+        if is_admin_file_path(norm_path):
             sess_adm, prof_adm = self.get_authenticated_session()
             if not sess_adm or not prof_adm or not is_admin_role(prof_adm.get("role")):
                 self.send_response(404)
                 self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("X-Robots-Tag", "noindex, nofollow")
                 self.end_headers()
                 self.wfile.write(b"Not found")
                 return
-            admin_target = "/admin.html" if (path == "/admin" or path.startswith("/admin/")) else path
-            if self._serve_static_optimized(admin_target, cache_control="no-store"):
+            if norm_path in ("/admin", "/admin.html") or norm_path.startswith("/admin/"):
+                admin_file = "admin.html"
+            elif norm_path == "/admin.js":
+                admin_file = "admin.js"
+            elif norm_path == "/admin.css":
+                admin_file = "admin.css"
+            else:
+                admin_file = ""
+            if admin_file and self._serve_private_admin(admin_file):
                 return
             self.send_response(404)
+            self.send_header("X-Robots-Tag", "noindex, nofollow")
             self.end_headers()
             return
 
@@ -757,9 +834,46 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             if not self._require_permission("users.view", sess, profile):
                 return
             q_str = query.get('q', [''])[0]
-            limit = int(query.get('limit', [50])[0] or 50)
-            offset = int(query.get('offset', [0])[0] or 0)
-            self.send_json({"success": True, "data": database.admin_list_users(search=q_str, limit=limit, offset=offset)})
+            limit, err_l = parse_int_param(query.get('limit', ['50'])[0], 50, 1, 200, "limit")
+            offset, err_o = parse_int_param(query.get('offset', ['0'])[0], 0, 0, 100000, "offset")
+            if err_l or err_o:
+                self.send_json({"success": False, "error": err_l or err_o}, status_code=400)
+                return
+            role_f = (query.get('role', [''])[0] or '').strip().lower()
+            status_f = (query.get('status', [''])[0] or '').strip().lower()
+            plan_f = (query.get('plan', [''])[0] or '').strip().lower()
+            auth_f = (query.get('auth_type', [''])[0] or '').strip().lower()
+            internal_f = (query.get('internal', [''])[0] or '').strip().lower()
+            sort_f = (query.get('sort', ['created_desc'])[0] or 'created_desc').strip().lower()
+            rows = database.admin_list_users(search=q_str, limit=limit, offset=offset, role=role_f, status=status_f, plan=plan_f, auth_type=auth_f, internal=internal_f, sort=sort_f)
+            total = database.admin_count_users(search=q_str, role=role_f, status=status_f, plan=plan_f, auth_type=auth_f, internal=internal_f)
+            if query.get('format', [''])[0] == 'csv':
+                buf = io.StringIO()
+                w = csv.writer(buf)
+                w.writerow(["user_id", "handle", "display_name", "email", "role", "plan_code", "auth_type", "is_suspended", "totp_enabled", "created_at", "last_login_at", "attempts_count"])
+                for r in rows:
+                    w.writerow([r.get(k, "") for k in ("user_id", "handle", "display_name", "email", "role", "plan_code", "auth_type", "is_suspended", "totp_enabled", "created_at", "last_login_at", "attempts_count")])
+                raw = buf.getvalue().encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Disposition", 'attachment; filename="admin_users.csv"')
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+                return
+            self.send_json({"success": True, "data": rows, "total": total, "limit": limit, "offset": offset})
+            return
+
+        if path == "/api/admin/security":
+            if not self._require_permission("system.view", sess, profile):
+                return
+            self.send_json({"success": True, "data": database.admin_get_security_overview()})
+            return
+
+        if path == "/api/admin/backups":
+            if not self._require_permission("system.view", sess, profile):
+                return
+            self.send_json({"success": True, "data": database.get_backup_status()})
             return
 
         if path == "/api/admin/user/detail":
@@ -888,29 +1002,29 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/admin/backup":
-            if not self._require_permission("system.manage", sess, profile):
+            if not self._require_permission("system.manage", sess, profile, sensitive=True):
                 return
             if not self._require_step_up(sess):
                 return
-            database.log_admin_audit(user_id, profile.get("handle"), "system.backup_download", "system", "db", ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
-            conn = database.get_db_connection()
+            from app import backup_service
+            include_secrets = query.get("include_secrets", ["0"])[0] == "1"
+            passphrase = (self.headers.get("X-Backup-Passphrase") or "").strip()
             try:
-                cur = conn.cursor()
-                backup_payload = {"exported_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "tables": {}}
-                for tbl in ["chapters", "mcqs", "topics", "handbook_content", "research_records", "syllabus_versions",
-                            "users", "attempts", "bookmarks", "mistakes_book", "question_progress", "flashcard_progress",
-                            "topic_revisions", "user_preferences"]:
-                    cur.execute(f"SELECT * FROM {tbl}")
-                    backup_payload["tables"][tbl] = [dict(r) for r in cur.fetchall()]
-            finally:
-                conn.close()
-            raw = json.dumps(backup_payload, indent=2, default=str, ensure_ascii=False).encode('utf-8')
+                raw, is_enc = backup_service.build_backup_bytes(database, include_secrets=include_secrets, passphrase=passphrase)
+            except ValueError as ve:
+                self.send_json({"success": False, "error": str(ve)}, status_code=400)
+                return
+            database.record_backup_metadata(profile.get("handle") or user_id, redacted=not is_enc, size_bytes=len(raw))
+            database.log_admin_audit(user_id, profile.get("handle"), "system.backup_download", "system", "db", after={"encrypted": is_enc, "size_bytes": len(raw)}, ip=self.get_client_ip(), user_agent=self.headers.get("User-Agent", ""))
+            tag = "encrypted" if is_enc else "redacted"
             self.send_response(200)
             self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Content-Disposition', f'attachment; filename="prepledger_backup_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")}.json"')
+            self.send_header('Content-Disposition', f'attachment; filename="prepledger_backup_{tag}_{datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")}.json"')
+            self.send_header('Cache-Control', 'no-store')
             self.send_header('Content-Length', str(len(raw)))
             self.end_headers()
-            self.wfile.write(raw)
+            for i in range(0, len(raw), 65536):
+                self.wfile.write(raw[i:i + 65536])
             return
 
         # 1. Platform Statistics (per-user 45s TTL cache)
@@ -1458,6 +1572,9 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             if not self.verify_csrf(sess):
                 self.send_json({"success": False, "error": "Invalid or missing CSRF token"}, status_code=403)
                 return
+            if profile.get("must_reset_password") and path not in ("/api/user/password", "/api/auth/recover", "/api/auth/logout"):
+                self.send_json({"success": False, "error": "password_reset_required", "message": "Password reset required before continuing."}, status_code=403)
+                return
 
         content_length = int(self.headers.get('Content-Length', 0))
         if content_length > 2 * 1024 * 1024:
@@ -1624,17 +1741,22 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == "/api/admin/bootstrap":
-            try:
-                data = json.loads(body_bytes.decode('utf-8'))
-                ok, msg = database.bootstrap_owner(
-                    user_id=user_id,
-                    token=data.get('token', ''),
-                    ip=self.client_address[0],
-                    user_agent=self.headers.get('User-Agent', ''),
-                )
-                self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 403)
-            except Exception:
-                self.send_json({"success": False, "error": "Invalid bootstrap request"}, status_code=400)
+            ip = self.get_client_ip()
+            ok_rl, retry_s = database.check_rate_limit(f"bootstrap_ip:{ip}", max_attempts=5)
+            if not ok_rl:
+                self.send_json({"success": False, "error": f"Too many bootstrap attempts. Retry in {retry_s}s."}, status_code=429)
+                return
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            ok, msg = database.bootstrap_owner(
+                user_id=user_id,
+                token=data.get('token', ''),
+                ip=ip,
+                user_agent=self.headers.get('User-Agent', ''),
+            )
+            database.record_auth_attempt(f"bootstrap_ip:{ip}", "bootstrap", success=ok)
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 403)
             return
 
         # Record immediate practice drill question attempt (1 atomic transaction + idempotency)
@@ -2052,6 +2174,15 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     return
 
                 profile, err = database.login_with_credentials(identifier, password)
+                if err == "account_suspended":
+                    database.log_auth_event(None, "login_suspended", ip, ua, {"identifier": identifier[:32]})
+                    support = config.SUPPORT_EMAIL or "support"
+                    self.send_json({
+                        "success": False,
+                        "error": "account_suspended",
+                        "message": f"This account is suspended. Contact {support} for assistance.",
+                    }, status_code=403)
+                    return
                 if err:
                     database.record_auth_attempt(f"login_ip:{ip}", "login", success=False)
                     if identifier:
@@ -2060,11 +2191,31 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     self.send_json({"success": False, "error": "Incorrect ID or password"}, status_code=401)
                     return
 
+                target_uid = profile['user_id']
+                if database.is_totp_enabled_for_user(target_uid):
+                    totp_code = (data.get('totp_code') or '').strip()
+                    if not totp_code:
+                        self.send_json({
+                            "success": False,
+                            "totp_required": True,
+                            "error": "Two-factor authentication code required.",
+                        }, status_code=401)
+                        return
+                    t_ok_rl, t_retry = database.check_rate_limit(f"totp_uid:{target_uid}", max_attempts=5)
+                    if not t_ok_rl:
+                        self.send_json({"success": False, "error": f"Too many 2FA attempts. Retry in {t_retry}s."}, status_code=429)
+                        return
+                    if not database.verify_totp_or_backup_for_user(target_uid, totp_code):
+                        database.record_auth_attempt(f"totp_uid:{target_uid}", "totp_login", success=False)
+                        database.log_auth_event(target_uid, "login_totp_failed", ip, ua)
+                        self.send_json({"success": False, "totp_required": True, "error": "Invalid or already-used 2FA code."}, status_code=401)
+                        return
+                    database.record_auth_attempt(f"totp_uid:{target_uid}", "totp_login", success=True)
+
                 database.record_auth_attempt(f"login_ip:{ip}", "login", success=True)
                 if identifier:
                     database.record_auth_attempt(f"login_id:{identifier.lower()}", "login", success=True)
 
-                target_uid = profile['user_id']
                 raw_tok, csrf_tok, _ = database.create_session(target_uid, ip, ua, remember_me=remember_me)
                 database.log_auth_event(target_uid, "login_success", ip, ua)
                 sec = "; Secure" if (self.headers.get('X-Forwarded-Proto', '').lower() == 'https') else ""
@@ -2226,15 +2377,35 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == "/api/auth/step-up":
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok_rl, retry_s = database.check_rate_limit(f"stepup:{user_id}", max_attempts=5)
+            if not ok_rl:
+                self.send_json({"success": False, "error": f"Too many verification attempts. Retry in {retry_s}s."}, status_code=429)
+                return
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            totp_needed = database.is_totp_enabled_for_user(user_id)
+            totp_code = (data.get('totp_code') or '').strip()
             pw = data.get('password') or ''
             if pw:
                 conn = database.get_db_connection()
-                row = conn.cursor().execute("SELECT password_hash FROM users WHERE user_id = ?", (user_id,)).fetchone()
-                conn.close()
+                try:
+                    row = conn.cursor().execute("SELECT password_hash FROM users WHERE user_id = ?", (user_id,)).fetchone()
+                finally:
+                    conn.close()
                 if not row or not database.verify_password(pw, row['password_hash']):
+                    database.record_auth_attempt(f"stepup:{user_id}", "stepup", success=False)
                     self.send_json({"success": False, "error": "Incorrect password."}, status_code=401)
                     return
+                if totp_needed:
+                    if not totp_code:
+                        self.send_json({"success": False, "totp_required": True, "error": "Enter your 6-digit 2FA code along with your password."}, status_code=401)
+                        return
+                    if not database.verify_totp_or_backup_for_user(user_id, totp_code):
+                        database.record_auth_attempt(f"stepup:{user_id}", "stepup", success=False)
+                        self.send_json({"success": False, "totp_required": True, "error": "Invalid or already-used 2FA code."}, status_code=401)
+                        return
+                database.record_auth_attempt(f"stepup:{user_id}", "stepup", success=True)
                 database.record_step_up(sess['id'], user_id)
                 self.send_json({"success": True})
                 return
@@ -2245,11 +2416,17 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                     from google.auth.transport import requests as g_requests
                     idinfo = g_id_token.verify_oauth2_token(id_token, g_requests.Request(), GOOGLE_CLIENT_ID)
                     if idinfo.get('sub') == profile.get('google_sub'):
+                        if totp_needed and (not totp_code or not database.verify_totp_or_backup_for_user(user_id, totp_code)):
+                            database.record_auth_attempt(f"stepup:{user_id}", "stepup", success=False)
+                            self.send_json({"success": False, "totp_required": True, "error": "Valid 2FA code required."}, status_code=401)
+                            return
+                        database.record_auth_attempt(f"stepup:{user_id}", "stepup", success=True)
                         database.record_step_up(sess['id'], user_id)
                         self.send_json({"success": True})
                         return
                 except Exception:
                     pass
+            database.record_auth_attempt(f"stepup:{user_id}", "stepup", success=False)
             self.send_json({"success": False, "error": "Password or fresh Google verification required."}, status_code=401)
             return
 
@@ -2271,8 +2448,15 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == "/api/auth/totp/verify":
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ok_rl, retry_s = database.check_rate_limit(f"totp_verify:{user_id}", max_attempts=5)
+            if not ok_rl:
+                self.send_json({"success": False, "error": f"Too many 2FA attempts. Retry in {retry_s}s."}, status_code=429)
+                return
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
             ok = database.verify_totp_or_backup_for_user(user_id, data.get('code', ''))
+            database.record_auth_attempt(f"totp_verify:{user_id}", "totp_verify", success=ok)
             if ok:
                 database.record_step_up(sess['id'], user_id)
             self.send_json({"success": ok}, status_code=200 if ok else 401)
@@ -2322,25 +2506,81 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": True})
             return
 
-        elif path == "/api/auth/identities/merge":
+        elif path in ("/api/auth/identities/merge", "/api/auth/identities/merge-preview"):
             if not self._require_step_up(sess):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            ip = self.get_client_ip()
+            ok_ip, r_ip = database.check_rate_limit(f"merge_ip:{ip}", max_attempts=5)
+            ok_u, r_u = database.check_rate_limit(f"merge_uid:{user_id}", max_attempts=5)
+            if not ok_ip or not ok_u:
+                self.send_json({"success": False, "error": f"Too many merge attempts. Retry in {max(r_ip, r_u)}s."}, status_code=429)
+                return
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            # Always derive keep_user_id from authenticated session (ignore client value)
+            keep_uid = user_id
+            merge_uid = (data.get('merge_user_id') or '').strip()
+            if not merge_uid or merge_uid == keep_uid:
+                self.send_json({"success": False, "error": "A valid secondary account is required."}, status_code=400)
+                return
+            with database.db_conn() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT user_id, role, COALESCE(is_suspended, 0) AS is_suspended, password_hash, google_sub FROM users WHERE user_id = ?", (merge_uid,))
+                m_row = cur.fetchone()
+            if not m_row:
+                database.record_auth_attempt(f"merge_uid:{user_id}", "merge", success=False)
+                self.send_json({"success": False, "error": "Secondary account not found or invalid credentials."}, status_code=403)
+                return
+            m_d = dict(m_row)
+            if (profile.get("role") or "user").lower() in ("admin", "owner") or (m_d.get("role") or "user").lower() in ("admin", "owner"):
+                self.send_json({"success": False, "error": "Admin and owner accounts cannot be merged."}, status_code=403)
+                return
+            if int(m_d.get("is_suspended") or 0):
+                self.send_json({"success": False, "error": "Suspended accounts cannot be merged."}, status_code=403)
+                return
+            # Require proof of ownership of the secondary account in the same request
+            verified_secondary = False
+            m_pw = data.get("merge_password") or ""
+            m_gcred = data.get("merge_google_credential") or ""
+            if m_pw and m_d.get("password_hash") and database.verify_password(m_pw, m_d["password_hash"]):
+                verified_secondary = True
+            elif m_gcred and GOOGLE_CLIENT_ID and m_d.get("google_sub"):
+                try:
+                    from google.oauth2 import id_token as g_id_token
+                    from google.auth.transport import requests as g_requests
+                    idinfo = g_id_token.verify_oauth2_token(m_gcred, g_requests.Request(), GOOGLE_CLIENT_ID)
+                    if idinfo.get("sub") == m_d["google_sub"]:
+                        verified_secondary = True
+                except Exception:
+                    verified_secondary = False
+            if not verified_secondary:
+                database.record_auth_attempt(f"merge_ip:{ip}", "merge", success=False)
+                database.record_auth_attempt(f"merge_uid:{user_id}", "merge", success=False)
+                self.send_json({"success": False, "error": "Proof of ownership (password or verified Google sign-in) is required for the secondary account."}, status_code=403)
+                return
+            database.record_auth_attempt(f"merge_uid:{user_id}", "merge", success=True)
+            if path.endswith("/merge-preview"):
+                preview = database.get_merge_preview(keep_uid, merge_uid)
+                self.send_json({"success": True, "data": preview})
+                return
             ok, msg = database.merge_accounts(
-                keep_user_id=data.get('keep_user_id') or user_id,
-                merge_user_id=data.get('merge_user_id'),
-                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+                keep_user_id=keep_uid,
+                merge_user_id=merge_uid,
+                ip=ip, ua=self.headers.get("User-Agent", ""),
             )
-            _invalidate_user_cache(user_id)
+            _invalidate_user_cache(keep_uid)
             self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
             return
 
         elif path == "/api/admin/user/role":
-            if not self._require_permission("roles.manage", sess, profile):
+            if not self._require_permission("roles.manage", sess, profile, sensitive=True):
                 return
             if not self._require_step_up(sess):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
             ok, msg = database.set_user_role(
                 user_id, profile.get("handle"), data.get("target_user_id"),
                 data.get("role"), reason=data.get("reason", ""),
@@ -2352,51 +2592,90 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
         elif path == "/api/admin/user/internal":
             if not self._require_permission("users.manage", sess, profile):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
             ok = database.set_user_internal(
                 user_id, profile.get("handle"), data.get("target_user_id"),
                 bool(data.get("is_internal", True)),
                 ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
             )
             _invalidate_global_cache()
-            self.send_json({"success": ok})
+            self.send_json({"success": ok}, status_code=200 if ok else 403)
             return
 
         elif path == "/api/admin/user/suspend":
-            if not self._require_permission("users.manage", sess, profile):
+            if not self._require_permission("users.manage", sess, profile, sensitive=True):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
             ok, msg = database.admin_suspend_user(
                 user_id, profile.get("handle"), data.get("target_user_id"),
                 suspend=bool(data.get("suspend", True)), reason=data.get("reason", ""),
                 ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
             )
-            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
+            self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 403)
             return
 
         elif path == "/api/admin/user/force-logout":
             if not self._require_permission("users.manage", sess, profile):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
-            cnt = database.admin_force_logout(user_id, profile.get("handle"), data.get("target_user_id"), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
-            self.send_json({"success": True, "revoked": cnt})
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            cnt, err = database.admin_force_logout(user_id, profile.get("handle"), data.get("target_user_id"), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
+            if err:
+                self.send_json({"success": False, "error": err}, status_code=403)
+            else:
+                self.send_json({"success": True, "revoked": cnt})
+            return
+
+        elif path == "/api/admin/session/revoke":
+            if not self._require_permission("users.manage", sess, profile):
+                return
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            sid_val, err_s = parse_int_param(data.get("session_id"), 0, 1, 10**12, "session_id")
+            if err_s:
+                self.send_json({"success": False, "error": err_s}, status_code=400)
+                return
+            ok, err = database.admin_revoke_session(user_id, profile.get("handle"), sid_val, data.get("target_user_id"), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
+            if err:
+                self.send_json({"success": False, "error": err}, status_code=403)
+            else:
+                self.send_json({"success": ok})
             return
 
         elif path == "/api/admin/user/force-reset":
             if not self._require_permission("users.manage", sess, profile):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
-            ok = database.admin_force_password_reset(user_id, profile.get("handle"), data.get("target_user_id"), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
-            self.send_json({"success": ok})
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            ok, err = database.admin_force_password_reset(user_id, profile.get("handle"), data.get("target_user_id"), ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""))
+            if err:
+                self.send_json({"success": False, "error": err}, status_code=403)
+            else:
+                self.send_json({"success": ok})
             return
 
         elif path == "/api/admin/user/delete":
-            if not self._require_permission("users.manage", sess, profile):
+            if not self._require_permission("users.manage", sess, profile, sensitive=True):
                 return
             if not self._require_step_up(sess):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
             tgt = data.get("target_user_id")
+            with database.db_conn() as conn:
+                cur = conn.cursor()
+                allowed_del, err_del = database._check_actor_can_manage(cur, user_id, tgt)
+            if not allowed_del:
+                self.send_json({"success": False, "error": err_del}, status_code=403)
+                return
             try:
                 ok = database.delete_user_account(tgt)
                 if ok:
@@ -2461,10 +2740,21 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             return
 
         elif path == "/api/admin/mcq/update":
-            if not self._require_permission("content.review", sess, profile):
+            if not self._require_permission("content.review", sess, profile, sensitive=True):
                 return
-            data = json.loads(body_bytes.decode('utf-8')) if body_bytes else {}
-            mcq_id = int(data.get('id') or data.get('mcq_id') or 0)
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            mcq_id, err_m = parse_int_param(data.get('id') or data.get('mcq_id'), 0, 1, 10**12, "mcq_id")
+            if err_m:
+                self.send_json({"success": False, "error": err_m}, status_code=400)
+                return
+            if "correct_option" in data and data.get("correct_option"):
+                with database.db_conn() as conn:
+                    row_old = conn.cursor().execute("SELECT correct_option FROM mcqs WHERE id = ?", (mcq_id,)).fetchone()
+                if row_old and str(data["correct_option"]).strip().upper() != str(dict(row_old)["correct_option"] or "").upper():
+                    if not self._require_step_up(sess):
+                        return
             ok, msg = database.admin_update_mcq(
                 user_id, profile.get("handle"), mcq_id, data,
                 ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),

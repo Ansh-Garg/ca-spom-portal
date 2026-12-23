@@ -1,11 +1,7 @@
-(() => {
-  function getCookie(name) {
-    const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
-    return m ? decodeURIComponent(m[1]) : '';
-  }
-
-  function esc(val) {
-    return String(val ?? '')
+/* PrepLedger Admin Console (private_admin/admin.js) — XSS-safe, mobile-first, RBAC + step-up aware */
+(function () {
+  function esc(v) {
+    return String(v ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -13,158 +9,134 @@
       .replace(/'/g, '&#39;');
   }
 
-  function fmtIN(n) {
-    try { return Number(n ?? 0).toLocaleString('en-IN'); } catch { return String(n ?? 0); }
-  }
-
-  function fmtDateTime(val) {
-    if (!val) return '—';
+  function fmtDate(v) {
+    if (!v) return '—';
     try {
-      const s = String(val).replace(' ', 'T');
-      const d = new Date(s.endsWith('Z') || s.includes('+') ? s : `${s}Z`);
-      if (Number.isNaN(d.getTime())) return String(val).slice(0, 16);
+      const d = new Date(String(v).replace(' ', 'T') + (String(v).includes('Z') || String(v).includes('+') ? '' : 'Z'));
+      if (Number.isNaN(d.getTime())) return String(v).slice(0, 16);
       return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return String(val).slice(0, 16);
+    } catch (e) {
+      return String(v).slice(0, 16);
     }
   }
 
-  function fmtRel(val) {
-    if (!val) return 'Never';
-    try {
-      const s = String(val).replace(' ', 'T');
-      const d = new Date(s.endsWith('Z') || s.includes('+') ? s : `${s}Z`);
-      const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
-      if (Number.isNaN(diffSec) || diffSec < 0) return fmtDateTime(val);
-      if (diffSec < 60) return 'Just now';
-      if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-      if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-      return `${Math.floor(diffSec / 86400)}d ago`;
-    } catch {
-      return String(val).slice(0, 10);
-    }
+  function fmtBytes(n) {
+    const num = Number(n || 0);
+    if (num < 1024) return `${num} B`;
+    if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+    return `${(num / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  let _stepUpResolver = null;
+  function getCookie(name) {
+    const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+
+  let _csrf = '';
+  let _stepUpResolve = null;
 
   async function api(url, opts = {}) {
-    const headers = { ...(opts.headers || {}) };
-    if (opts.method && opts.method !== 'GET') {
+    const method = (opts.method || 'GET').toUpperCase();
+    const headers = Object.assign({}, opts.headers || {});
+    if (!_csrf) _csrf = getCookie('pl_csrf');
+    if (method !== 'GET' && _csrf) headers['X-CSRF-Token'] = _csrf;
+    let body = opts.body;
+    if (body && typeof body === 'object' && !(body instanceof FormData)) {
       headers['Content-Type'] = 'application/json';
-      headers['X-CSRF-Token'] = getCookie('pl_csrf') || window._admCsrf || '';
+      body = JSON.stringify(body);
     }
-    const res = await fetch(url, {
-      credentials: 'same-origin',
-      ...opts,
-      headers,
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    });
-    let data;
-    try {
-      data = await res.json();
-    } catch {
-      data = { success: res.ok, error: `HTTP ${res.status}` };
-    }
-    if (res.status === 403 && data && data.step_up_required && !opts._retriedStepUp) {
-      const verified = await adm.requestStepUp();
-      if (verified) {
-        return api(url, { ...opts, _retriedStepUp: true });
-      }
-      return { success: false, error: 'Step-up verification cancelled.' };
-    }
-    if (!res.ok && data.success === undefined) {
-      data.success = false;
+    const res = await fetch(url, { method, headers, body, credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }));
+    if (res.status === 403 && data.step_up_required && !opts._retried) {
+      const ok = await window.adm.promptStepUp();
+      if (!ok) return data;
+      return api(url, Object.assign({}, opts, { _retried: true }));
     }
     return data;
   }
 
-  const SECTION_TITLES = {
+  const TITLES = {
     overview: 'Overview',
-    users: 'Users & Access',
+    users: 'Users',
     content: 'Content & Reports',
-    analytics: 'Analytics & Item Health',
+    security: 'Security',
+    backups: 'Backups',
+    health: 'Health',
+    analytics: 'Analytics',
     system: 'System & Flags',
     audit: 'Audit Log',
   };
 
-  const adm = {
+  window.adm = {
     section: 'overview',
-    me: null,
-    userSearch: '',
-    userOffset: 0,
+    actor: null,
+    userPage: 0,
     userLimit: 25,
-    analyticsSet: 'A',
-    healthHours: 24,
-    auditFilters: { actor: '', action: '', target: '', from: '', to: '' },
+    userFilters: { q: '', role: '', status: '', plan: '', auth_type: '', internal: '', sort: 'created_desc' },
+    _mcqMap: {},
+
+    async init() {
+      const me = await api('/api/user/me');
+      if (!me || !me.authenticated || !me.profile) {
+        location.href = '/login';
+        return;
+      }
+      _csrf = me.csrf_token || getCookie('pl_csrf');
+      this.actor = me.profile;
+      const badge = document.getElementById('adm-actor-badge');
+      if (badge) badge.textContent = `@${me.profile.handle || me.profile.user_id} (${me.profile.role || 'user'})`;
+      await this.show('overview');
+    },
 
     toast(msg, kind = 'success') {
-      const region = document.getElementById('adm-toast-region');
-      if (!region) return;
+      const host = document.getElementById('adm-toast-region');
+      if (!host) return;
       const el = document.createElement('div');
       el.className = `adm-toast adm-toast--${kind === 'error' ? 'error' : 'success'}`;
       el.textContent = msg;
-      region.innerHTML = '';
-      region.appendChild(el);
-      clearTimeout(this._toastTimer);
-      this._toastTimer = setTimeout(() => { if (region.contains(el)) el.remove(); }, 4500);
+      host.prepend(el);
+      setTimeout(() => el.remove(), 4500);
     },
 
-    requestStepUp() {
-      const modal = document.getElementById('adm-stepup-modal');
-      const pw = document.getElementById('adm-stepup-pw');
-      const totp = document.getElementById('adm-stepup-totp');
-      const err = document.getElementById('adm-stepup-err');
-      if (!modal) return Promise.resolve(false);
-      pw.value = '';
-      totp.value = '';
-      err.style.display = 'none';
-      modal.hidden = false;
-      pw.focus();
-      return new Promise(resolve => { _stepUpResolver = resolve; });
+    promptStepUp() {
+      return new Promise((resolve) => {
+        _stepUpResolve = resolve;
+        const modal = document.getElementById('adm-stepup-modal');
+        const err = document.getElementById('adm-stepup-err');
+        const pw = document.getElementById('adm-stepup-pw');
+        const totp = document.getElementById('adm-stepup-totp');
+        if (err) err.style.display = 'none';
+        if (pw) pw.value = '';
+        if (totp) totp.value = '';
+        if (modal) modal.hidden = false;
+        if (pw) setTimeout(() => pw.focus(), 50);
+      });
     },
 
     cancelStepUp() {
       const modal = document.getElementById('adm-stepup-modal');
       if (modal) modal.hidden = true;
-      if (_stepUpResolver) { const r = _stepUpResolver; _stepUpResolver = null; r(false); }
+      if (_stepUpResolve) { const r = _stepUpResolve; _stepUpResolve = null; r(false); }
     },
 
     async submitStepUp() {
-      const pw = document.getElementById('adm-stepup-pw').value;
-      const code = document.getElementById('adm-stepup-totp').value.trim();
+      const pw = document.getElementById('adm-stepup-pw')?.value || '';
+      const totp_code = document.getElementById('adm-stepup-totp')?.value.trim() || '';
       const err = document.getElementById('adm-stepup-err');
-      err.style.display = 'none';
-      let res;
-      if (code) {
-        res = await api('/api/auth/totp/verify', { method: 'POST', body: { code }, _retriedStepUp: true });
-      } else if (pw) {
-        res = await api('/api/auth/step-up', { method: 'POST', body: { password: pw }, _retriedStepUp: true });
-      } else {
-        err.textContent = 'Enter your password or 6-digit 2FA code.';
+      const r = await fetch('/api/auth/step-up', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': _csrf },
+        credentials: 'same-origin',
+        body: JSON.stringify({ password: pw, totp_code }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.success) {
+        document.getElementById('adm-stepup-modal').hidden = true;
+        if (_stepUpResolve) { const fn = _stepUpResolve; _stepUpResolve = null; fn(true); }
+      } else if (err) {
+        err.textContent = d.error || 'Verification failed.';
         err.style.display = 'block';
-        return;
       }
-      if (!res.success) {
-        err.textContent = res.error || 'Verification failed.';
-        err.style.display = 'block';
-        return;
-      }
-      document.getElementById('adm-stepup-modal').hidden = true;
-      this.toast('Identity verified for 10 minutes.', 'success');
-      if (_stepUpResolver) { const r = _stepUpResolver; _stepUpResolver = null; r(true); }
-    },
-
-    async init() {
-      const me = await api('/api/v1/user/me');
-      if (!me.authenticated || !['owner', 'admin'].includes((me.role || '').toLowerCase())) {
-        location.href = '/';
-        return;
-      }
-      this.me = me;
-      window._admCsrf = me.csrf_token;
-      const badge = document.getElementById('adm-actor-badge');
-      if (badge) badge.textContent = `@${me.profile?.handle || me.user_id} (${me.role})`;
-      this.show('overview');
     },
 
     async switchToStudent() {
@@ -175,253 +147,303 @@
     async show(sec) {
       this.section = sec;
       document.getElementById('adm-sidebar')?.classList.remove('open');
-      document.querySelectorAll('.adm-nav-btn').forEach(b => b.classList.toggle('active', b.dataset.sec === sec));
-      const titleEl = document.getElementById('adm-page-title');
-      if (titleEl) titleEl.textContent = SECTION_TITLES[sec] || sec;
+      document.querySelectorAll('.adm-nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.sec === sec));
+      const title = document.getElementById('adm-page-title');
+      if (title) title.textContent = TITLES[sec] || 'Overview';
       const host = document.getElementById('adm-content');
+      if (!host) return;
       host.innerHTML = '<div class="ui-skeleton" style="height:140px"></div>';
       try {
         if (sec === 'overview') return await this.renderOverview(host);
-        if (sec === 'users') return await this.renderUsers(host, this.userSearch, this.userOffset);
+        if (sec === 'users') return await this.renderUsers(host);
         if (sec === 'content') return await this.renderContent(host);
+        if (sec === 'security') return await this.renderSecurity(host);
+        if (sec === 'backups') return await this.renderBackups(host);
+        if (sec === 'health') return await this.renderHealth(host);
         if (sec === 'analytics') return await this.renderAnalytics(host);
         if (sec === 'system') return await this.renderSystem(host);
         if (sec === 'audit') return await this.renderAudit(host);
       } catch (e) {
-        host.innerHTML = `<div class="ui-empty">Failed to load section: ${esc(e?.message || 'Error')}</div>`;
+        host.innerHTML = `<div class="ui-card adm-err">Failed to load ${esc(sec)}. Please retry.</div>`;
       }
     },
 
     async renderOverview(host) {
-      const [ov, hp] = await Promise.all([api('/api/admin/overview'), api('/api/admin/system-health?hours=24')]);
-      const a = ov.data || {};
-      const h = hp.data || {};
-      const spikes = a.spike_details || [];
+      const [ov, audRes, secRes, bkpRes, hRes] = await Promise.all([
+        api('/api/admin/overview'),
+        api('/api/admin/content/audit'),
+        api('/api/admin/security'),
+        api('/api/admin/backups'),
+        api('/api/admin/system-health'),
+      ]);
+      const d = ov.data || {};
+      const s = audRes.summary || {};
+      const sec = secRes.data || {};
+      const bkp = bkpRes.data || {};
+      const h = hRes.data || {};
+      const recentAudit = d.recent_audit || [];
+      const openReps = (d.open_reports || []).length;
+      const pendingMcqs = (d.pending_mcqs || []).length;
+      const dupCnt = (d.duplicate_mcqs || []).length;
+      const failedCnt = (sec.failed_logins || []).length;
+      const bkpAge = bkp.age_hours === null || bkp.age_hours === undefined ? 'Never' : `${bkp.age_hours}h ago`;
+
       host.innerHTML = `
         <div class="adm-grid">
-          <div class="ui-card"><strong>Total Users</strong><div style="font-size:24px;margin-top:4px">${fmtIN(a.total_users ?? 0)}</div></div>
-          <div class="ui-card"><strong>Active Today</strong><div style="font-size:24px;margin-top:4px">${fmtIN(a.active_today ?? 0)}</div></div>
-          <div class="ui-card"><strong>Pending MCQs</strong><div style="font-size:24px;margin-top:4px">${fmtIN((a.pending_mcqs || []).length)}</div></div>
-          <div class="ui-card"><strong>Open Reports</strong><div style="font-size:24px;margin-top:4px">${fmtIN((a.open_reports || []).length)}</div></div>
-          <div class="ui-card"><strong>Failed-Login Spikes</strong><div style="font-size:24px;margin-top:4px">${fmtIN(a.failed_login_spikes ?? 0)}</div></div>
-          <div class="ui-card"><strong>API p95 (24h)</strong><div style="font-size:24px;margin-top:4px">${fmtIN(h.p95_ms ?? 0)} ms</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.total_users ?? d.users_count ?? 0)}</div><div class="adm-kpi-lbl">Total Users</div><div class="adm-kpi-sub">7d signups: ${esc(d.signups_7d ?? 0)}</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.active_users_7d ?? 0)}</div><div class="adm-kpi-lbl">Active (7d)</div><div class="adm-kpi-sub">Mocks 7d: ${esc(d.mocks_7d ?? 0)}</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(s.total ?? 0)}</div><div class="adm-kpi-lbl">MCQs Audited</div><div class="adm-kpi-sub">Quality: ${esc(s.avg_quality_score ?? 0)}/100</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(s.approvable ?? 0)}</div><div class="adm-kpi-lbl">Approvable MCQs</div><div class="adm-kpi-sub">${esc(s.missing_distractors_count ?? 0)} missing distractors</div></div>
         </div>
-        <div class="ui-card" style="margin-bottom:16px">
-          <strong>System Summary (24h):</strong> ${fmtIN(h.total_requests ?? 0)} requests &middot; p50 ${h.p50_ms ?? 0}ms &middot; p99 ${h.p99_ms ?? 0}ms &middot; Error rate ${((h.error_rate || 0) * 100).toFixed(2)}% &middot; Cache hit ${((h.cache_hit_rate || 0) * 100).toFixed(1)}%
+        <div class="adm-grid-2">
+          <div class="ui-card" style="padding:16px">
+            <h3 style="margin:0 0 8px;font-size:16px">Needs Attention</h3>
+            <div class="adm-attn-item"><span>Open question reports</span><button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.show('content')">${openReps}</button></div>
+            <div class="adm-attn-item"><span>Pending user MCQs</span><button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.show('content')">${pendingMcqs}</button></div>
+            <div class="adm-attn-item"><span>Potential duplicate questions</span><span class="adm-badge ${dupCnt ? 'adm-badge--warn' : 'adm-badge--ok'}">${dupCnt}</span></div>
+            <div class="adm-attn-item"><span>Recent failed logins</span><button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.show('security')">${failedCnt}</button></div>
+            <div class="adm-attn-item"><span>Last backup</span><button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.show('backups')">${esc(bkpAge)}</button></div>
+            <div class="adm-attn-item"><span>Slow queries (&gt;100ms)</span><button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.show('health')">${esc((h.slow_queries || []).length)}</button></div>
+          </div>
+          <div class="ui-card" style="padding:16px">
+            <h3 style="margin:0 0 8px;font-size:16px">Content Quality Gates</h3>
+            <div class="adm-attn-item"><span>Approved</span><span class="adm-badge adm-badge--ok">${esc(s.by_status?.approved ?? 0)}</span></div>
+            <div class="adm-attn-item"><span>Needs Review (incl. legacy Reviewed)</span><span class="adm-badge adm-badge--warn">${esc(s.by_status?.needs_review ?? 0)}</span></div>
+            <div class="adm-attn-item"><span>Missing distractor reasons</span><span class="adm-badge adm-badge--danger">${esc(s.missing_distractors_count ?? 0)}</span></div>
+            <div class="adm-attn-item"><span>Short explanations (&lt;40 chars)</span><span class="adm-badge adm-badge--warn">${esc(s.short_explanation_count ?? 0)}</span></div>
+            <div class="adm-attn-item"><span>Unmapped chapter_id</span><span class="adm-badge ${s.missing_chapter_map_count ? 'adm-badge--danger' : 'adm-badge--ok'}">${esc(s.missing_chapter_map_count ?? 0)}</span></div>
+            <div class="adm-attn-item"><span>Missing source/section ref</span><span class="adm-badge">${esc(s.missing_source_ref_count ?? 0)}</span></div>
+          </div>
         </div>
-        ${spikes.length ? `
-          <div class="ui-card adm-table-wrap">
-            <h3 style="margin-top:0">Recent Failed-Login Spikes</h3>
+        <div class="ui-card" style="padding:16px">
+          <h3 style="margin:0 0 10px;font-size:16px">Recent Audit Activity</h3>
+          <div class="adm-table-wrap">
             <table class="adm-table">
-              <thead><tr><th>Key</th><th>Kind</th><th>Failures</th><th>Updated</th></tr></thead>
+              <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
               <tbody>
-                ${spikes.map(s => `<tr><td>${esc(s.key)}</td><td>${esc(s.kind)}</td><td>${fmtIN(s.fail_count)}</td><td>${esc(String(s.updated_at || '').slice(0, 19))}</td></tr>`).join('')}
+                ${recentAudit.slice(0, 12).map((a) => `
+                  <tr>
+                    <td data-label="Time">${esc(fmtDate(a.created_at))}</td>
+                    <td data-label="Actor">@${esc(a.actor_handle || '—')}</td>
+                    <td data-label="Action"><code>${esc(a.action)}</code></td>
+                    <td data-label="Target">${esc(a.target_type || '')} ${esc(a.target_id || '')}</td>
+                    <td data-label="Reason">${esc(a.reason || '—')}</td>
+                  </tr>`).join('') || '<tr><td colspan="5">No audit events recorded yet.</td></tr>'}
               </tbody>
             </table>
-          </div>` : ''}`;
-    },
-
-    async renderUsers(host, q = '', offset = 0) {
-      this.userSearch = q;
-      this.userOffset = Math.max(0, offset);
-      const d = await api(`/api/admin/users?q=${encodeURIComponent(q)}&limit=${this.userLimit}&offset=${this.userOffset}`);
-      if (!d.success) {
-        host.innerHTML = `<div class="ui-empty">${esc(d.error || 'Failed to load users.')}</div>`;
-        return;
-      }
-      const rows = d.data || [];
-      const isOwner = (this.me?.role || '').toLowerCase() === 'owner';
-      host.innerHTML = `
-        <form class="adm-filter-bar" onsubmit="event.preventDefault(); adm.renderUsers(document.getElementById('adm-content'), document.getElementById('adm-u-search').value, 0)">
-          <input id="adm-u-search" class="adm-input" type="search" value="${esc(q)}" placeholder="Search handle, ID, or email..." style="flex:1;min-width:220px">
-          <button type="submit" class="ui-btn ui-btn--primary">Search</button>
-          ${q ? `<button type="button" class="ui-btn ui-btn--secondary" onclick="adm.renderUsers(document.getElementById('adm-content'), '', 0)">Clear</button>` : ''}
-        </form>
-        <div class="adm-table-wrap ui-card" style="overflow:visible">
-          <table class="adm-table">
-            <thead><tr><th>User</th><th>Role / Plan</th><th>Joined &amp; Last Login</th><th>Activity (What they're doing)</th><th style="width:52px;text-align:right">Actions</th></tr></thead>
-            <tbody>
-              ${rows.map(u => {
-                const uid = esc(u.user_id);
-                const role = (u.role || 'user').toLowerCase();
-                const plan = (u.plan_code || 'free').toLowerCase();
-                const lastActiveRaw = u.last_activity_at || u.last_login_at || u.created_at;
-                const lastActiveMs = lastActiveRaw ? new Date(String(lastActiveRaw).replace(' ', 'T') + (String(lastActiveRaw).includes('Z') ? '' : 'Z')).getTime() : 0;
-                const isRecent15m = Boolean(lastActiveMs && (Date.now() - lastActiveMs) < 15 * 60 * 1000);
-                const statusBadge = u.is_suspended
-                  ? '<span class="ui-badge ui-badge--danger">Suspended</span>'
-                  : (u.sessions_count > 0 && isRecent15m
-                    ? '<span class="ui-badge ui-badge--success">Active now</span>'
-                    : (u.sessions_count > 0
-                      ? '<span class="ui-badge">Signed in</span>'
-                      : '<span class="ui-badge" style="opacity:0.7">Offline</span>'));
-                const activityLine = u.last_mode
-                  ? `${esc(u.last_mode)} · Set ${esc(u.last_set || 'A')} (${fmtRel(u.last_activity_at)})`
-                  : (u.sessions_count > 0 ? 'Signed in · idle' : 'No activity yet');
-                return `
-                <tr>
-                  <td>
-                    <button type="button" style="background:none;border:none;padding:0;color:var(--ds-primary);font-weight:700;cursor:pointer;text-align:left" onclick="adm.openUserDetail('${uid}')">@${esc(u.handle || u.user_id)}</button>
-                    ${statusBadge}
-                    ${u.is_internal ? '<span class="ui-badge">Internal</span>' : ''}
-                    <br><span style="color:var(--ds-text-muted);font-size:12px">${esc(u.display_name || '')}${u.display_name && u.email ? ' · ' : ''}${esc(u.email || u.user_id)} · ${esc(u.auth_type || 'guest')}</span>
-                  </td>
-                  <td>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                      ${isOwner ? `
-                        <select class="adm-select" style="min-height:32px;padding:2px 6px;font-size:12px" aria-label="Role" onchange="adm.changeRole('${uid}', this.value, '${esc(role)}', this)">
-                          <option value="user" ${role === 'user' ? 'selected' : ''}>user</option>
-                          <option value="admin" ${role === 'admin' ? 'selected' : ''}>admin</option>
-                          <option value="owner" ${role === 'owner' ? 'selected' : ''}>owner</option>
-                        </select>` : `<span class="ui-badge">${esc(role)}</span>`}
-                      <select class="adm-select" style="min-height:32px;padding:2px 6px;font-size:12px" aria-label="Plan" onchange="adm.changePlan('${uid}', this.value, '${esc(plan)}', this)">
-                        <option value="free" ${plan === 'free' ? 'selected' : ''}>free</option>
-                        <option value="pro" ${plan === 'pro' ? 'selected' : ''}>pro</option>
-                      </select>
-                    </div>
-                  </td>
-                  <td style="font-size:12px;line-height:1.5">
-                    <div><strong>Joined:</strong> ${fmtDateTime(u.created_at)}</div>
-                    <div style="color:var(--ds-text-muted)"><strong>Last login:</strong> ${fmtRel(u.last_login_at)} &middot; <strong>Active:</strong> ${fmtRel(lastActiveRaw)}</div>
-                  </td>
-                  <td style="font-size:12px;line-height:1.5">
-                    <div><strong>${fmtIN(u.attempts_count)}</strong> Qs &middot; <strong>${fmtIN(u.mocks_count || 0)}</strong> mocks</div>
-                    <div style="color:var(--ds-text-muted)">${activityLine}</div>
-                  </td>
-                  <td style="text-align:right;position:relative">
-                    <div class="adm-kebab-wrap">
-                      <button type="button" class="adm-kebab-btn" aria-haspopup="menu" aria-label="User actions for ${uid}" onclick="adm.toggleUserMenu(event, '${uid}')">&#8942;</button>
-                      <div class="adm-kebab-menu" id="adm-u-menu-${uid}" role="menu" hidden>
-                        <button type="button" role="menuitem" onclick="adm.closeUserMenus(); adm.openUserDetail('${uid}')">Inspect Activity &amp; Profile</button>
-                        <button type="button" role="menuitem" onclick="adm.closeUserMenus(); adm.toggleInternal('${uid}', ${!u.is_internal})">${u.is_internal ? 'Unmark Internal Test' : 'Mark Internal Test'}</button>
-                        <button type="button" role="menuitem" onclick="adm.closeUserMenus(); adm.forceLogout('${uid}')">Force Logout (${u.sessions_count || 0})</button>
-                        <button type="button" role="menuitem" onclick="adm.closeUserMenus(); adm.forceReset('${uid}')">Force Password Reset</button>
-                        <button type="button" role="menuitem" class="is-danger" onclick="adm.closeUserMenus(); adm.suspendUser('${uid}', ${!u.is_suspended})">${u.is_suspended ? 'Reactivate User' : 'Suspend User'}</button>
-                        <button type="button" role="menuitem" class="is-danger" onclick="adm.closeUserMenus(); adm.deleteUser('${uid}')">Delete User</button>
-                      </div>
-                    </div>
-                  </td>
-                </tr>`;
-              }).join('') || '<tr><td colspan="5">No matching users found.</td></tr>'}
-            </tbody>
-          </table>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px">
-          <button type="button" class="ui-btn ui-btn--secondary" ${this.userOffset <= 0 ? 'disabled' : ''} onclick="adm.renderUsers(document.getElementById('adm-content'), adm.userSearch, Math.max(0, adm.userOffset - adm.userLimit))">&larr; Prev</button>
-          <span style="font-size:13px;color:var(--ds-text-muted)">Showing ${rows.length ? this.userOffset + 1 : 0}&ndash;${this.userOffset + rows.length}</span>
-          <button type="button" class="ui-btn ui-btn--secondary" ${rows.length < this.userLimit ? 'disabled' : ''} onclick="adm.renderUsers(document.getElementById('adm-content'), adm.userSearch, adm.userOffset + adm.userLimit)">Next &rarr;</button>
+          </div>
         </div>`;
     },
 
-    closeUserMenus() {
-      document.querySelectorAll('.adm-kebab-menu').forEach(m => { m.hidden = true; });
+    async renderUsers(host) {
+      const f = this.userFilters;
+      const params = new URLSearchParams({
+        q: f.q, role: f.role, status: f.status, plan: f.plan,
+        auth_type: f.auth_type, internal: f.internal, sort: f.sort,
+        limit: String(this.userLimit), offset: String(this.userPage * this.userLimit),
+      });
+      const r = await api(`/api/admin/users?${params.toString()}`);
+      const rows = r.data || [];
+      const total = Number(r.total ?? rows.length);
+      const totalPages = Math.max(1, Math.ceil(total / this.userLimit));
+      const actorRole = (this.actor?.role || 'user').toLowerCase();
+
+      host.innerHTML = `
+        <div class="ui-card" style="padding:14px;margin-bottom:14px">
+          <form class="adm-filter-bar" onsubmit="event.preventDefault(); adm.applyUserFilters()">
+            <input id="u-q" class="adm-input" style="flex:1;min-width:180px" value="${esc(f.q)}" placeholder="Search name, @handle, email, ID" aria-label="Search users">
+            <select id="u-role" class="adm-select" aria-label="Filter by role">
+              <option value="">All roles</option>
+              <option value="user" ${f.role === 'user' ? 'selected' : ''}>User</option>
+              <option value="admin" ${f.role === 'admin' ? 'selected' : ''}>Admin</option>
+              <option value="owner" ${f.role === 'owner' ? 'selected' : ''}>Owner</option>
+            </select>
+            <select id="u-status" class="adm-select" aria-label="Filter by status">
+              <option value="">All statuses</option>
+              <option value="active" ${f.status === 'active' ? 'selected' : ''}>Active</option>
+              <option value="suspended" ${f.status === 'suspended' ? 'selected' : ''}>Suspended</option>
+              <option value="reset_required" ${f.status === 'reset_required' ? 'selected' : ''}>Reset required</option>
+            </select>
+            <select id="u-auth" class="adm-select" aria-label="Filter by sign-in method">
+              <option value="">All auth</option>
+              <option value="guest" ${f.auth_type === 'guest' ? 'selected' : ''}>Guest</option>
+              <option value="google" ${f.auth_type === 'google' ? 'selected' : ''}>Google</option>
+              <option value="both" ${f.auth_type === 'both' ? 'selected' : ''}>Both</option>
+            </select>
+            <select id="u-int" class="adm-select" aria-label="Filter internal accounts">
+              <option value="">All accounts</option>
+              <option value="0" ${f.internal === '0' ? 'selected' : ''}>Students only</option>
+              <option value="1" ${f.internal === '1' ? 'selected' : ''}>Internal only</option>
+            </select>
+            <select id="u-sort" class="adm-select" aria-label="Sort users">
+              <option value="created_desc" ${f.sort === 'created_desc' ? 'selected' : ''}>Newest</option>
+              <option value="login_desc" ${f.sort === 'login_desc' ? 'selected' : ''}>Last login</option>
+              <option value="attempts_desc" ${f.sort === 'attempts_desc' ? 'selected' : ''}>Most active</option>
+              <option value="handle_asc" ${f.sort === 'handle_asc' ? 'selected' : ''}>Handle A–Z</option>
+            </select>
+            <button type="submit" class="ui-btn ui-btn--primary adm-ctl">Apply</button>
+            <a class="ui-btn ui-btn--secondary adm-ctl" style="text-decoration:none;display:inline-flex;align-items:center" href="/api/admin/users?${params.toString()}&format=csv">CSV</a>
+          </form>
+        </div>
+        <div class="ui-card" style="padding:14px">
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Name</th><th>Handle</th><th>Role &amp; Badges</th><th>Last Login</th><th>Activity</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${rows.map((u) => {
+                  const badges = [];
+                  if (u.is_suspended) badges.push('<span class="adm-badge adm-badge--danger">Suspended</span>');
+                  if (u.must_reset_password) badges.push('<span class="adm-badge adm-badge--warn">Reset</span>');
+                  if (u.totp_enabled) badges.push('<span class="adm-badge adm-badge--ok">2FA</span>');
+                  if (u.google_linked) badges.push('<span class="adm-badge">Google</span>');
+                  if (u.is_internal) badges.push('<span class="adm-badge">Internal</span>');
+                  return `
+                  <tr>
+                    <td data-label="Name"><strong>${esc(u.display_name || '—')}</strong></td>
+                    <td data-label="Handle">@${esc(u.handle || u.user_id)}</td>
+                    <td data-label="Role">${esc(u.role || 'user')} ${badges.join('')}</td>
+                    <td data-label="Last login">${esc(fmtDate(u.last_login_at))}</td>
+                    <td data-label="Activity">${u.attempts_count || 0} Qs · ${u.mocks_count || 0} mocks</td>
+                    <td data-label="Actions">
+                      <button type="button" class="ui-btn ui-btn--secondary adm-ctl" aria-label="Open actions for ${esc(u.handle || u.user_id)}" onclick="adm.openUserActions('${esc(u.user_id)}','${esc(u.handle || u.user_id)}','${esc(u.role || 'user')}',${u.is_suspended ? 1 : 0},${u.is_internal ? 1 : 0})">Actions</button>
+                    </td>
+                  </tr>`;
+                }).join('') || '<tr><td colspan="6">No users match these filters.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+          <div class="adm-pager">
+            <span>Showing ${rows.length} of ${total} users (page ${this.userPage + 1}/${totalPages})</span>
+            <div style="display:flex;gap:8px">
+              <button type="button" class="ui-btn ui-btn--secondary adm-ctl" ${this.userPage <= 0 ? 'disabled' : ''} onclick="adm.userPage--; adm.renderUsers(document.getElementById('adm-content'))">Previous</button>
+              <button type="button" class="ui-btn ui-btn--secondary adm-ctl" ${this.userPage + 1 >= totalPages ? 'disabled' : ''} onclick="adm.userPage++; adm.renderUsers(document.getElementById('adm-content'))">Next</button>
+            </div>
+          </div>
+        </div>
+        ${actorRole === 'owner' ? '<p class="adm-muted-sm" style="margin-top:8px">Role changes require a reason and step-up verification.</p>' : ''}`;
     },
 
-    toggleUserMenu(ev, uid) {
-      ev.stopPropagation();
-      const target = document.getElementById(`adm-u-menu-${uid}`);
-      if (!target) return;
-      const wasHidden = target.hidden;
-      this.closeUserMenus();
-      target.hidden = !wasHidden;
+    applyUserFilters() {
+      this.userPage = 0;
+      this.userFilters = {
+        q: document.getElementById('u-q')?.value.trim() || '',
+        role: document.getElementById('u-role')?.value || '',
+        status: document.getElementById('u-status')?.value || '',
+        auth_type: document.getElementById('u-auth')?.value || '',
+        internal: document.getElementById('u-int')?.value || '',
+        sort: document.getElementById('u-sort')?.value || 'created_desc',
+        plan: '',
+      };
+      this.renderUsers(document.getElementById('adm-content'));
     },
 
-    async changeRole(uid, newRole, oldRole, selectEl) {
-      const r = await api('/api/admin/user/role', { method: 'POST', body: { target_user_id: uid, role: newRole, reason: 'Admin console role update' } });
-      if (!r.success) {
-        if (selectEl) selectEl.value = oldRole;
-        this.toast(r.message || r.error || 'Could not update role.', 'error');
-        return;
+    openUserActions(uid, handle, role, isSusp, isInt) {
+      const sheet = document.getElementById('adm-sheet-backdrop');
+      const body = document.getElementById('adm-sheet-body');
+      const title = document.getElementById('adm-sheet-title');
+      if (!sheet || !body) return;
+      if (title) title.textContent = `@${handle} (${role})`;
+      const isOwner = (this.actor?.role || '').toLowerCase() === 'owner';
+      const self = uid === this.actor?.user_id;
+      const btns = [
+        `<button type="button" class="ui-btn ui-btn--secondary adm-btn-full" onclick="document.getElementById('adm-sheet-backdrop').hidden=true; adm.openUserDetail('${esc(uid)}')">View details &amp; sessions</button>`,
+      ];
+      if (!self) {
+        if (isOwner) {
+          btns.push(`<button type="button" class="ui-btn ui-btn--secondary adm-btn-full" onclick="document.getElementById('adm-sheet-backdrop').hidden=true; adm.changeRole('${esc(uid)}','${esc(role)}')">Change role</button>`);
+        }
+        btns.push(`<button type="button" class="ui-btn ui-btn--secondary adm-btn-full" onclick="adm.userAction('/api/admin/user/internal',{target_user_id:'${esc(uid)}',is_internal:${!isInt}},'Updated internal flag')">${isInt ? 'Remove internal flag' : 'Mark internal'}</button>`);
+        btns.push(`<button type="button" class="ui-btn ui-btn--secondary adm-btn-full" onclick="adm.userAction('/api/admin/user/force-logout',{target_user_id:'${esc(uid)}'},'Sessions revoked')">Force logout</button>`);
+        btns.push(`<button type="button" class="ui-btn ui-btn--secondary adm-btn-full" onclick="adm.userAction('/api/admin/user/force-reset',{target_user_id:'${esc(uid)}'},'Password reset required on next login')">Force password reset</button>`);
+        btns.push(`<button type="button" class="ui-btn ${isSusp ? 'ui-btn--primary' : 'ui-btn--danger'} adm-btn-full" onclick="adm.toggleSuspend('${esc(uid)}',${!isSusp})">${isSusp ? 'Reactivate user' : 'Suspend user'}</button>`);
+        btns.push(`<button type="button" class="ui-btn ui-btn--danger adm-btn-full" onclick="adm.deleteUser('${esc(uid)}','${esc(handle)}')">Delete user</button>`);
+      } else {
+        btns.push('<p class="adm-muted-sm">Use Settings to delete your own account.</p>');
       }
-      this.toast(r.message || 'Role updated.', 'success');
-      this.renderUsers(document.getElementById('adm-content'), this.userSearch, this.userOffset);
+      body.innerHTML = btns.join('');
+      sheet.hidden = false;
     },
 
-    async changePlan(uid, newPlan, oldPlan, selectEl) {
-      const r = await api('/api/admin/plan/assign', { method: 'POST', body: { target_user_id: uid, plan_code: newPlan, reason: 'Admin console plan update' } });
-      if (!r.success) {
-        if (selectEl) selectEl.value = oldPlan;
-        this.toast(r.message || r.error || 'Could not update plan.', 'error');
-        return;
-      }
-      this.toast(r.message || 'Plan updated.', 'success');
-      this.renderUsers(document.getElementById('adm-content'), this.userSearch, this.userOffset);
+    async userAction(url, body, okMsg) {
+      document.getElementById('adm-sheet-backdrop').hidden = true;
+      const r = await api(url, { method: 'POST', body });
+      this.toast(r.success ? okMsg : (r.error || r.message || 'Action failed.'), r.success ? 'success' : 'error');
+      this.renderUsers(document.getElementById('adm-content'));
     },
 
-    async toggleInternal(uid, val) {
-      const r = await api('/api/admin/user/internal', { method: 'POST', body: { target_user_id: uid, is_internal: val } });
-      this.toast(r.success ? 'Internal flag updated.' : (r.error || 'Failed to update internal flag.'), r.success ? 'success' : 'error');
-      this.renderUsers(document.getElementById('adm-content'), this.userSearch, this.userOffset);
+    async toggleSuspend(uid, suspend) {
+      const reason = suspend ? (prompt('Reason for suspension:') || '').trim() : 'Reactivated by admin';
+      if (suspend && reason.length < 3) { this.toast('Enter a short reason.', 'error'); return; }
+      await this.userAction('/api/admin/user/suspend', { target_user_id: uid, suspend, reason }, suspend ? 'User suspended.' : 'User reactivated.');
     },
 
-    async forceLogout(uid) {
-      const r = await api('/api/admin/user/force-logout', { method: 'POST', body: { target_user_id: uid } });
-      this.toast(r.success ? `Revoked ${r.revoked ?? 0} session(s).` : (r.error || 'Force logout failed.'), r.success ? 'success' : 'error');
-      this.renderUsers(document.getElementById('adm-content'), this.userSearch, this.userOffset);
+    async changeRole(uid, currentRole) {
+      const next = (prompt(`Enter new role (user / admin / owner). Current: ${currentRole}`, currentRole) || '').trim().toLowerCase();
+      if (!next || !['user', 'admin', 'owner'].includes(next)) { this.toast('Invalid role.', 'error'); return; }
+      const reason = (prompt('Reason for role change (required):') || '').trim();
+      if (reason.length < 5) { this.toast('Enter a reason of at least 5 characters.', 'error'); return; }
+      await this.userAction('/api/admin/user/role', { target_user_id: uid, role: next, reason }, 'Role updated.');
     },
 
-    async forceReset(uid) {
-      const r = await api('/api/admin/user/force-reset', { method: 'POST', body: { target_user_id: uid } });
-      this.toast(r.success ? 'Password reset required on next login.' : (r.error || 'Force reset failed.'), r.success ? 'success' : 'error');
-      this.renderUsers(document.getElementById('adm-content'), this.userSearch, this.userOffset);
-    },
-
-    async suspendUser(uid, suspend) {
-      const reason = prompt('Reason for status change:') || 'Admin action';
-      const r = await api('/api/admin/user/suspend', { method: 'POST', body: { target_user_id: uid, suspend, reason } });
-      this.toast(r.success ? (r.message || 'User status updated.') : (r.message || r.error || 'Status update failed.'), r.success ? 'success' : 'error');
-      this.renderUsers(document.getElementById('adm-content'), this.userSearch, this.userOffset);
-    },
-
-    async deleteUser(uid) {
-      if (!confirm(`Permanently delete user ${uid} and all their progress? This cannot be undone.`)) return;
-      const r = await api('/api/admin/user/delete', { method: 'POST', body: { target_user_id: uid, reason: 'Admin console deletion' } });
-      this.toast(r.success ? 'User deleted.' : (r.error || 'Could not delete user.'), r.success ? 'success' : 'error');
-      this.renderUsers(document.getElementById('adm-content'), this.userSearch, this.userOffset);
+    async deleteUser(uid, handle) {
+      document.getElementById('adm-sheet-backdrop').hidden = true;
+      const typed = (prompt(`Type ${handle} to permanently delete this account:`) || '').trim();
+      if (typed !== handle) { this.toast('Deletion cancelled: handle did not match.', 'error'); return; }
+      const reason = (prompt('Reason for deletion:') || 'Admin deletion').trim();
+      const r = await api('/api/admin/user/delete', { method: 'POST', body: { target_user_id: uid, reason } });
+      this.toast(r.success ? 'User deleted.' : (r.error || 'Delete failed.'), r.success ? 'success' : 'error');
+      this.renderUsers(document.getElementById('adm-content'));
     },
 
     async openUserDetail(uid) {
       const modal = document.getElementById('adm-detail-modal');
-      const title = document.getElementById('adm-detail-title');
       const body = document.getElementById('adm-detail-body');
+      const title = document.getElementById('adm-detail-title');
       if (!modal || !body) return;
-      title.textContent = `User: ${uid}`;
       body.innerHTML = '<div class="ui-skeleton" style="height:120px"></div>';
       modal.hidden = false;
-      const res = await api(`/api/admin/user/detail?user_id=${encodeURIComponent(uid)}`);
-      if (!res.success || !res.data) {
-        body.innerHTML = `<div class="ui-empty">${esc(res.error || 'Could not load user detail.')}</div>`;
-        return;
-      }
-      const { profile: p, identities, sessions, attempts, audits, recent_events = [], active_practice, preferences = {} } = res.data;
+      const r = await api(`/api/admin/user/detail?user_id=${encodeURIComponent(uid)}`);
+      if (!r.success || !r.data) { body.innerHTML = '<p class="adm-err">Could not load user detail.</p>'; return; }
+      const d = r.data;
+      const p = d.profile || {};
+      if (title) title.textContent = `${p.display_name || 'User'} (@${p.handle || uid})`;
+      const sessions = d.sessions || [];
+      const identities = d.identities || [];
+      const audits = d.audits || [];
       body.innerHTML = `
-        <div style="font-size:13px;line-height:1.6;margin-bottom:12px">
-          <div><strong>Name:</strong> ${esc(p.display_name || p.name || '-')} &middot; <strong>Handle:</strong> @${esc(p.handle || p.user_id)}</div>
-          <div><strong>Role:</strong> ${esc(p.role)} &middot; <strong>Plan:</strong> ${esc(p.plan_code || 'free')} &middot; <strong>Auth:</strong> ${esc(p.auth_type || 'guest')}</div>
-          <div><strong>Created:</strong> ${fmtDateTime(p.created_at)} &middot; <strong>Last Login:</strong> ${fmtDateTime(p.last_login_at)} (${fmtRel(p.last_login_at)})</div>
-          <div><strong>Target Attempt:</strong> ${esc(preferences.target_attempt || 'Not set')} &middot; <strong>Daily Goal:</strong> ${fmtIN(preferences.daily_goal || 20)} Qs</div>
+        <p class="adm-muted-sm">Email: ${esc(p.email || '—')} · Role: ${esc(p.role || 'user')} · Created: ${esc(fmtDate(p.created_at))}</p>
+        <h4>Sign-in methods (${identities.length})</h4>
+        <div>${identities.map((i) => `<span class="adm-badge">${esc(i.provider)}${i.email ? ` (${esc(i.email)})` : ''}</span>`).join('') || '<span class="adm-muted-sm">Legacy credentials</span>'}</div>
+        <h4 style="margin-top:14px">Sessions (${sessions.length})</h4>
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead><tr><th>IP</th><th>Created</th><th>Expires</th><th>Action</th></tr></thead>
+            <tbody>
+              ${sessions.map((s) => `
+                <tr>
+                  <td data-label="IP">${esc(s.ip_address || '—')}</td>
+                  <td data-label="Created">${esc(fmtDate(s.created_at))}</td>
+                  <td data-label="Expires">${esc(fmtDate(s.expires_at))}</td>
+                  <td data-label="Action"><button type="button" class="ui-btn ui-btn--danger adm-ctl" onclick="adm.revokeSession(${s.id},'${esc(uid)}')">Revoke</button></td>
+                </tr>`).join('') || '<tr><td colspan="4">No active sessions.</td></tr>'}
+            </tbody>
+          </table>
         </div>
-        ${active_practice ? `<div class="ui-card" style="padding:8px 10px;margin-bottom:10px;font-size:12px"><strong>Active Practice Session:</strong> Set ${esc(active_practice.set_name)} (${esc(active_practice.mode)}) &middot; Q${(active_practice.current_index || 0) + 1} &middot; ${fmtRel(active_practice.updated_at)}</div>` : ''}
-        <h4 style="margin:10px 0 6px">Recent Question Activity (${recent_events.length})</h4>
-        <div style="font-size:12px;max-height:130px;overflow-y:auto;margin-bottom:10px">
-          ${recent_events.map(ev => `<div>${ev.is_correct ? '✓' : '✗'} Q#${ev.question_id} &middot; Set ${esc(ev.set_name)} (${esc(ev.mode)}) &middot; ${ev.time_spent_sec || 0}s &middot; ${fmtRel(ev.created_at)}</div>`).join('') || 'No question events yet.'}
-        </div>
-        <h4 style="margin:10px 0 6px">Linked Identities (${identities.length})</h4>
-        <div style="font-size:13px;margin-bottom:10px">
-          ${identities.map(i => `<span class="ui-badge">${esc(i.provider)}${i.email ? `: ${esc(i.email)}` : ''}</span>`).join(' ') || 'None'}
-        </div>
-        <h4 style="margin:10px 0 6px">Active Sessions (${sessions.length})</h4>
-        <div style="font-size:12px;color:var(--ds-text-muted);margin-bottom:10px">
-          ${sessions.map(s => `<div>#${s.id} &middot; ${esc(s.ip_address || '-')} &middot; ${esc((s.user_agent || '').slice(0, 48))} &middot; expires ${fmtDateTime(s.expires_at)}</div>`).join('') || 'No active sessions.'}
-        </div>
-        <h4 style="margin:10px 0 6px">Recent Mock Attempts (${attempts.length})</h4>
-        <div style="font-size:12px;margin-bottom:10px">
-          ${attempts.map(a => `<div>Set ${esc(a.set_name)} (${esc(a.mode)}): ${a.score}/${a.max_marks} (${a.percentage}%) &middot; ${a.passed ? 'PASS' : 'FAIL'}</div>`).join('') || 'No mock attempts yet.'}
-        </div>
-        <h4 style="margin:10px 0 6px">Audit Trail (${audits.length})</h4>
-        <div style="font-size:12px;color:var(--ds-text-muted)">
-          ${audits.map(au => `<div>${fmtDateTime(au.created_at)} &middot; ${esc(au.actor_handle || '-')} &middot; <strong>${esc(au.action)}</strong> ${esc(au.reason || '')}</div>`).join('') || 'No audit events.'}
+        <h4 style="margin-top:14px">Audit Trail (${audits.length})</h4>
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Reason</th></tr></thead>
+            <tbody>
+              ${audits.map((a) => `<tr><td data-label="Time">${esc(fmtDate(a.created_at))}</td><td data-label="Actor">@${esc(a.actor_handle || '—')}</td><td data-label="Action">${esc(a.action)}</td><td data-label="Reason">${esc(a.reason || '—')}</td></tr>`).join('') || '<tr><td colspan="4">No audit entries.</td></tr>'}
+            </tbody>
+          </table>
         </div>`;
+    },
+
+    async revokeSession(sessionId, uid) {
+      const r = await api('/api/admin/session/revoke', { method: 'POST', body: { session_id: sessionId, target_user_id: uid } });
+      this.toast(r.success ? 'Session revoked.' : (r.error || 'Could not revoke session.'), r.success ? 'success' : 'error');
+      this.openUserDetail(uid);
     },
 
     async renderContent(host) {
@@ -436,505 +458,325 @@
       const bySt = auditSum.by_status || {};
       const pending = a.pending_mcqs || [];
       const reports = a.open_reports || [];
-      const dups = a.duplicate_mcqs || [];
       host.innerHTML = `
-        <div class="ui-card" style="margin-bottom:14px">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-            <h3 style="margin:0">Academic Content Audit</h3>
-            <span class="ui-badge">Mean quality: ${esc(String(auditSum.avg_quality_score ?? 0))}/100</span>
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <div class="adm-modal-head"><h3 style="margin:0">Academic Content Audit</h3><span class="adm-badge">Mean quality: ${esc(auditSum.avg_quality_score ?? 0)}/100</span></div>
+          <div class="adm-grid">
+            <div class="adm-kpi"><div class="adm-kpi-val">${esc(auditSum.total ?? 0)}</div><div class="adm-kpi-lbl">Total MCQs</div></div>
+            <div class="adm-kpi"><div class="adm-kpi-val">${esc(bySt.approved ?? 0)}</div><div class="adm-kpi-lbl">Approved</div></div>
+            <div class="adm-kpi"><div class="adm-kpi-val">${esc(auditSum.approvable ?? 0)}</div><div class="adm-kpi-lbl">Approvable</div></div>
+            <div class="adm-kpi"><div class="adm-kpi-val">${esc(auditSum.missing_distractors_count ?? 0)}</div><div class="adm-kpi-lbl">Missing distractors</div></div>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px;margin-bottom:10px">
-            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.total || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Total MCQs</div></div>
-            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${bySt.approved || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Approved</div></div>
-            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.approvable || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Ready to approve</div></div>
-            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.missing_distractors_count || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Missing distractors</div></div>
-            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.short_explanation_count || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Short explanation</div></div>
-            <div style="padding:8px 10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm)"><strong>${auditSum.missing_chapter_map_count || 0}</strong><div style="font-size:11px;color:var(--ds-text-muted)">Unmapped chapter</div></div>
+          <div class="adm-filter-bar">
+            <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.loadAuditQueue('missing_distractors')">Missing distractors</button>
+            <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.loadAuditQueue('short_explanation')">Short explanation</button>
+            <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.loadAuditQueue('boilerplate')">Boilerplate</button>
+            <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.loadAuditQueue('missing_chapter')">Unmapped chapter</button>
+            <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.loadAuditQueue('approvable')">Ready to approve</button>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('missing_distractors')">Missing distractors</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('short_explanation')">Short explanation</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('boilerplate')">Boilerplate</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('missing_source')">Missing source</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.loadAuditQueue('missing_chapter')">Missing chapter</button>
-            <button type="button" class="ui-btn ui-btn--primary" onclick="adm.loadAuditQueue('approvable')">Ready to approve</button>
-          </div>
-          <div id="adm-audit-queue" style="margin-top:10px"></div>
+          <div id="adm-audit-queue"></div>
         </div>
-        <div class="ui-card" style="margin-bottom:14px">
-          <h3 style="margin-top:0">CA Final &amp; SPOM Papers (Publish Control)</h3>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px">
-            ${subjects.map(s => `
-              <div style="padding:10px;border:1px solid var(--ds-border);border-radius:var(--rad-sm);display:flex;justify-content:space-between;align-items:center;gap:8px">
-                <div>
-                  <div style="font-weight:700;font-size:13px">${esc(s.code)} &middot; ${esc(s.name)}</div>
-                  <div style="font-size:12px;color:var(--ds-text-muted)">${s.mcq_count || 0} MCQs &middot; ${s.chapter_count || 0} chapters</div>
-                </div>
-                <button type="button" class="ui-btn ${s.is_published ? 'ui-btn--secondary' : 'ui-btn--primary'}" onclick="adm.toggleSubjectPublish(${s.id}, ${!s.is_published})">${s.is_published ? 'Published' : 'Publish'}</button>
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <h3 style="margin-top:0">Paper Publish Control</h3>
+          <div class="adm-grid-2">
+            ${subjects.map((s) => `
+              <div style="padding:10px;border:1px solid var(--ds-border);border-radius:10px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <div><strong>${esc(s.code)}</strong> · ${esc(s.name)}<div class="adm-muted-sm" style="margin:0">${s.mcq_count || 0} MCQs · ${s.chapter_count || 0} ch</div></div>
+                <button type="button" class="ui-btn ${s.is_published ? 'ui-btn--secondary' : 'ui-btn--primary'} adm-ctl" onclick="adm.toggleSubjectPublish(${s.id}, ${!s.is_published})">${s.is_published ? 'Published' : 'Publish'}</button>
+              </div>`).join('')}
+          </div>
+        </div>
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <h3 style="margin-top:0">Pending MCQs (${pending.length})</h3>
+          ${pending.map((m) => `
+            <div class="adm-attn-item">
+              <span><strong>#${m.id}</strong> (${esc(m.set_name)}/${esc(m.chapter_code)}): ${esc(m.question)}</span>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.modMcq(${m.id}, true)">Approve</button>
+                <button type="button" class="ui-btn ui-btn--danger adm-ctl" onclick="adm.modMcq(${m.id}, false)">Reject</button>
               </div>
-            `).join('')}
-          </div>
+            </div>`).join('') || '<p class="adm-muted-sm">No pending MCQs.</p>'}
         </div>
-        <div class="ui-card" style="margin-bottom:14px">
-          <h3 style="margin-top:0">Search &amp; Edit Question Bank</h3>
-          <form class="adm-filter-bar" onsubmit="event.preventDefault(); adm.searchMcqs()">
-            <select id="adm-mcq-set" class="adm-select">
-              <option value="">All Papers</option>
-              <option value="A">Set A (Law SPOM)</option>
-              <option value="B">Set B (SCPM SPOM)</option>
-              <option value="FR">Paper 1 (FR)</option>
-              <option value="AFM">Paper 2 (AFM)</option>
-              <option value="AUDIT">Paper 3 (AUDIT)</option>
-              <option value="DT">Paper 4 (DT)</option>
-              <option value="IDT">Paper 5 (IDT)</option>
-              <option value="IBS">Paper 6 (IBS)</option>
-            </select>
-            <input id="adm-mcq-q" class="adm-input" style="flex:1;min-width:200px" placeholder="Search question text, topic, chapter, or ID...">
-            <button type="submit" class="ui-btn ui-btn--primary">Search MCQs</button>
-          </form>
-          <div id="adm-mcq-results"></div>
-        </div>
-        <div class="ui-card" style="margin-bottom:14px">
-          <h3 style="margin-top:0">Bulk MCQ Import (JSON Array or CSV)</h3>
-          <textarea id="adm-bulk-raw" class="adm-input" rows="4" style="width:100%;font-family:monospace;font-size:12px" placeholder='[{"set_name":"A","chapter_code":"A_DIR","question":"...","option_a":"...","option_b":"...","option_c":"...","option_d":"...","correct_option":"A"}]'></textarea>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center">
-            <input type="file" accept=".json,.csv" onchange="adm.loadBulkFile(this)" style="font-size:13px">
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.downloadBulkTemplate('csv')">Download CSV Template</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.downloadBulkTemplate('json')">Download JSON Template</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.previewBulkImport()">Validate &amp; Preview</button>
-            <button type="button" class="ui-btn ui-btn--primary" id="adm-bulk-upload-btn" disabled onclick="adm.submitBulkImport()">Upload Valid MCQs</button>
-          </div>
-          <div id="adm-bulk-preview" style="margin-top:10px;font-size:13px"></div>
-        </div>
-        <h3>Pending User MCQs (${pending.length})</h3>
-        ${pending.map(m => `
-          <div class="ui-card" style="margin-bottom:8px">
-            <div><strong>#${m.id} (${esc(m.set_name)}/${esc(m.chapter_code)})</strong>: ${esc(m.question)}</div>
-            <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-              <button type="button" class="ui-btn ui-btn--primary" onclick="adm.modMcq(${m.id}, true)">Approve</button>
-              <button type="button" class="ui-btn ui-btn--danger" onclick="adm.modMcq(${m.id}, false)">Reject</button>
-            </div>
-          </div>`).join('') || '<p>No pending MCQs.</p>'}
-        <h3>Open Question Reports (${reports.length})</h3>
-        ${reports.map(r => `
-          <div class="ui-card" style="margin-bottom:10px">
-            <div style="margin-bottom:8px">
-              <strong>MCQ #${r.mcq_id}</strong> (${esc(r.set_name || '')}/${esc(r.chapter_code || '')}) &middot; Reason: <em>${esc(r.reason)}</em> &middot; by @${esc(r.handle || 'user')}
-              <div style="margin-top:4px;font-size:13px;color:var(--ds-text-muted)">${esc(r.details || r.mcq_question)}</div>
-            </div>
-            <div class="adm-filter-bar" style="margin-bottom:0">
-              <select id="adm-rep-opt-${r.id}" class="adm-select" style="min-height:38px">
-                <option value="">Keep current answer</option>
-                <option value="A">Fix answer to A</option>
-                <option value="B">Fix answer to B</option>
-                <option value="C">Fix answer to C</option>
-                <option value="D">Fix answer to D</option>
-              </select>
-              <input id="adm-rep-note-${r.id}" class="adm-input" style="min-height:38px;flex:1;min-width:160px" placeholder="Resolution note (optional)">
-              <button type="button" class="ui-btn ui-btn--primary" style="min-height:38px" onclick="adm.resolveRep(${r.id}, 'resolved')">Mark Fixed</button>
-              <button type="button" class="ui-btn ui-btn--secondary" style="min-height:38px" onclick="adm.resolveRep(${r.id}, 'dismissed')">Dismiss</button>
-            </div>
-          </div>`).join('') || '<p>No open reports.</p>'}
-        <h3>Potential Duplicate Questions (${dups.length})</h3>
-        <div class="adm-table-wrap ui-card">
-          <table class="adm-table">
-            <thead><tr><th>Original</th><th>Duplicate</th><th>Set/Chapter</th><th>Snippet</th></tr></thead>
-            <tbody>
-              ${dups.slice(0, 25).map(x => `<tr><td>#${x.original_id}</td><td>#${x.duplicate_id}</td><td>${esc(x.set_name)}/${esc(x.chapter_code)}</td><td>${esc(x.snippet)}</td></tr>`).join('') || '<tr><td colspan="4">No duplicates detected.</td></tr>'}
-            </tbody>
-          </table>
+        <div class="ui-card" style="padding:16px">
+          <h3 style="margin-top:0">Open Reports (${reports.length})</h3>
+          ${reports.map((r) => `
+            <div class="adm-attn-item">
+              <span><strong>MCQ #${r.mcq_id}</strong> · ${esc(r.reason)} · @${esc(r.handle || 'user')}</span>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.resolveRep(${r.id}, 'resolved')">Mark Fixed</button>
+                <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.resolveRep(${r.id}, 'dismissed')">Dismiss</button>
+              </div>
+            </div>`).join('') || '<p class="adm-muted-sm">No open reports.</p>'}
         </div>`;
     },
 
     async loadAuditQueue(filter) {
       const box = document.getElementById('adm-audit-queue');
       if (!box) return;
-      box.innerHTML = '<div class="ui-skeleton" style="height:48px"></div>';
       const r = await api(`/api/admin/content/audit?filter=${encodeURIComponent(filter || '')}`);
       const items = r.items || [];
-      if (!items.length) {
-        box.innerHTML = '<p style="font-size:13px;color:var(--ds-text-muted)">No items match this audit filter.</p>';
-        return;
-      }
-      box.innerHTML = `
+      box.innerHTML = items.length ? `
         <div class="adm-table-wrap">
           <table class="adm-table">
-            <thead><tr><th>ID</th><th>Paper / Ch</th><th>Score</th><th>Issues</th><th>Action</th></tr></thead>
+            <thead><tr><th>ID</th><th>Paper/Ch</th><th>Score</th><th>Issues</th><th>Action</th></tr></thead>
             <tbody>
-              ${items.slice(0, 30).map(it => `
+              ${items.slice(0, 30).map((it) => `
                 <tr>
-                  <td>#${it.id}</td>
-                  <td>${esc(it.set_name || '')} / ${esc(it.chapter_code || '')}</td>
-                  <td>${it.quality_score}</td>
-                  <td style="font-size:12px">${esc((it.issues || []).join(', ') || 'None')}</td>
-                  <td>
-                    ${it.can_approve
-                      ? `<button type="button" class="ui-btn ui-btn--primary" style="min-height:32px;font-size:12px" onclick="adm.modMcq(${it.id}, true)">Approve</button>`
-                      : `<span class="ui-badge">Blocked</span>`}
-                  </td>
+                  <td data-label="ID">#${it.id}</td>
+                  <td data-label="Paper">${esc(it.set_name)}/${esc(it.chapter_code)}</td>
+                  <td data-label="Score">${it.quality_score}</td>
+                  <td data-label="Issues">${esc((it.issues || []).join(', ') || 'None')}</td>
+                  <td data-label="Action">${it.can_approve ? `<button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.modMcq(${it.id}, true)">Approve</button>` : '<span class="adm-badge adm-badge--danger">Blocked</span>'}</td>
                 </tr>`).join('')}
             </tbody>
           </table>
-        </div>`;
+        </div>` : '<p class="adm-muted-sm">No items match this filter.</p>';
     },
 
     async modMcq(id, approve) {
-      const reject_reason = approve ? '' : (prompt('Reason for rejection (optional):') || 'Needs revision');
+      const reject_reason = approve ? '' : (prompt('Reason for rejection:') || 'Needs revision');
       const r = await api('/api/admin/mcq/approve', { method: 'POST', body: { mcq_id: id, approve, reject_reason } });
-      const issueHint = (r.issues && r.issues.length) ? ` (${r.issues.join(', ')})` : '';
-      this.toast(r.success ? (approve ? `MCQ #${id} approved.` : `MCQ #${id} rejected.`) : `${r.error || 'Moderation failed.'}${issueHint}`, r.success ? 'success' : 'error');
+      const hint = (r.issues && r.issues.length) ? ` (${r.issues.join(', ')})` : '';
+      this.toast(r.success ? (approve ? `MCQ #${id} approved.` : `MCQ #${id} rejected.`) : `${r.error || 'Failed.'}${hint}`, r.success ? 'success' : 'error');
       this.renderContent(document.getElementById('adm-content'));
     },
 
-    async searchMcqs() {
-      const s = document.getElementById('adm-mcq-set')?.value || '';
-      const q = document.getElementById('adm-mcq-q')?.value.trim() || '';
-      const box = document.getElementById('adm-mcq-results');
-      if (!box) return;
-      box.innerHTML = '<div class="ui-skeleton" style="height:60px"></div>';
-      const r = await api(`/api/admin/mcqs?set=${encodeURIComponent(s)}&q=${encodeURIComponent(q)}&limit=30`);
-      const rows = r.data || [];
-      this._mcqMap = {};
-      rows.forEach(m => { this._mcqMap[m.id] = m; });
-      box.innerHTML = rows.map(m => `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--ds-border)">
-          <div style="font-size:13px"><strong>#${m.id} (${esc(m.set_name)}/${esc(m.chapter_code)})</strong> <span class="ui-badge">${esc(m.visibility)}</span> ${esc(String(m.question || '').slice(0, 110))}</div>
-          <button type="button" class="ui-btn ui-btn--secondary" style="min-height:36px" onclick="adm.openMcqEditor(${m.id})">Edit</button>
-        </div>`).join('') || '<div class="ui-empty">No matching MCQs found.</div>';
+    async resolveRep(id, status) {
+      const r = await api('/api/admin/report/resolve', { method: 'POST', body: { report_id: id, status, admin_notes: status } });
+      this.toast(r.success ? 'Report updated.' : (r.error || 'Failed.'), r.success ? 'success' : 'error');
+      this.renderContent(document.getElementById('adm-content'));
     },
 
-    openMcqEditor(id) {
-      const m = (this._mcqMap || {})[id];
-      if (!m) return;
+    async toggleSubjectPublish(sid, pub) {
+      const r = await api('/api/admin/subject/publish', { method: 'POST', body: { subject_id: sid, is_published: pub } });
+      this.toast(r.success ? 'Subject updated.' : (r.error || 'Failed.'), r.success ? 'success' : 'error');
+      this.renderContent(document.getElementById('adm-content'));
+    },
+
+    async renderSecurity(host) {
+      const r = await api('/api/admin/security');
+      const d = r.data || {};
+      const admins = d.admins_2fa || [];
+      const sessions = d.admin_sessions || [];
+      const failed = d.failed_logins || [];
+      const locked = d.locked_keys || [];
+      host.innerHTML = `
+        <div class="adm-grid-2">
+          <div class="ui-card" style="padding:16px">
+            <h3 style="margin-top:0">Admin 2FA Posture</h3>
+            ${admins.map((a) => `<div class="adm-attn-item"><span>@${esc(a.handle || a.user_id)} (${esc(a.role)})</span><span class="adm-badge ${a.totp_enabled ? 'adm-badge--ok' : 'adm-badge--danger'}">${a.totp_enabled ? '2FA Enabled' : '2FA Missing'}</span></div>`).join('')}
+            <button type="button" class="ui-btn ui-btn--primary adm-ctl" style="margin-top:10px" onclick="adm.setupTotp()">Setup / Reset My 2FA</button>
+          </div>
+          <div class="ui-card" style="padding:16px">
+            <h3 style="margin-top:0">Rate-Limit / Locked Keys (${locked.length})</h3>
+            ${locked.slice(0, 12).map((l) => `<div class="adm-attn-item"><span><code>${esc(l.key)}</code></span><span class="adm-badge ${l.locked_until ? 'adm-badge--danger' : 'adm-badge--warn'}">${l.attempts} tries</span></div>`).join('') || '<p class="adm-muted-sm">No locked keys.</p>'}
+          </div>
+        </div>
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <h3 style="margin-top:0">Active Admin Sessions (${sessions.length})</h3>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Admin</th><th>Role</th><th>IP</th><th>Last Seen</th><th>Expires</th></tr></thead>
+              <tbody>
+                ${sessions.map((s) => `<tr><td data-label="Admin">@${esc(s.handle || s.user_id)}</td><td data-label="Role">${esc(s.role)}</td><td data-label="IP">${esc(s.ip_address || '—')}</td><td data-label="Last seen">${esc(fmtDate(s.last_seen_at))}</td><td data-label="Expires">${esc(fmtDate(s.expires_at))}</td></tr>`).join('') || '<tr><td colspan="5">None.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="ui-card" style="padding:16px">
+          <h3 style="margin-top:0">Recent Failed Logins (${failed.length})</h3>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Time</th><th>Event</th><th>IP</th></tr></thead>
+              <tbody>
+                ${failed.map((f) => `<tr><td data-label="Time">${esc(fmtDate(f.created_at))}</td><td data-label="Event">${esc(f.event_type)}</td><td data-label="IP">${esc(f.ip_address || '—')}</td></tr>`).join('') || '<tr><td colspan="3">No recent failures.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    },
+
+    async setupTotp() {
+      const r = await api('/api/auth/totp/setup', { method: 'POST', body: {} });
+      if (!r.success || !r.data) { this.toast(r.error || 'Setup failed.', 'error'); return; }
       const modal = document.getElementById('adm-detail-modal');
       const title = document.getElementById('adm-detail-title');
       const body = document.getElementById('adm-detail-body');
-      title.textContent = `Edit MCQ #${m.id}`;
+      title.textContent = 'Enable Two-Factor Authentication';
       body.innerHTML = `
-        <form onsubmit="event.preventDefault(); adm.saveMcqEdit(${m.id})" style="display:flex;flex-direction:column;gap:8px">
-          <label style="font-size:12px;font-weight:600">Question</label>
-          <textarea id="edm-q" class="adm-input" rows="3">${esc(m.question)}</textarea>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <div><label style="font-size:12px">Option A</label><input id="edm-a" class="adm-input" style="width:100%" value="${esc(m.option_a)}"></div>
-            <div><label style="font-size:12px">Option B</label><input id="edm-b" class="adm-input" style="width:100%" value="${esc(m.option_b)}"></div>
-            <div><label style="font-size:12px">Option C</label><input id="edm-c" class="adm-input" style="width:100%" value="${esc(m.option_c)}"></div>
-            <div><label style="font-size:12px">Option D</label><input id="edm-d" class="adm-input" style="width:100%" value="${esc(m.option_d)}"></div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <div><label style="font-size:12px">Correct</label><select id="edm-corr" class="adm-select">${['A','B','C','D'].map(k => `<option value="${k}" ${m.correct_option===k?'selected':''}>${k}</option>`).join('')}</select></div>
-            <div><label style="font-size:12px">Visibility</label><select id="edm-vis" class="adm-select">${['global','pending_review','rejected'].map(v => `<option value="${v}" ${m.visibility===v?'selected':''}>${v}</option>`).join('')}</select></div>
-            <div style="flex:1"><label style="font-size:12px">Section Ref</label><input id="edm-ref" class="adm-input" style="width:100%" value="${esc(m.section_ref || '')}"></div>
-          </div>
-          <label style="font-size:12px;font-weight:600">Explanation</label>
-          <textarea id="edm-exp" class="adm-input" rows="2">${esc(m.explanation || '')}</textarea>
-          <label style="font-size:12px;font-weight:600">Exam Tip</label>
-          <input id="edm-tip" class="adm-input" value="${esc(m.exam_tip || '')}">
-          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
-            <button type="submit" class="ui-btn ui-btn--primary">Save Changes</button>
-          </div>
-        </form>`;
+        <p class="adm-muted-sm">Add this secret to your authenticator app, then enter the 6-digit code to enable.</p>
+        <p><strong>Secret:</strong> <code>${esc(r.data.secret)}</code></p>
+        <p class="adm-muted-sm">Save these one-time backup codes safely: <code>${esc((r.data.backup_codes || []).join(', '))}</code></p>
+        <div class="adm-filter-bar">
+          <input id="totp-enable-code" class="adm-input" inputmode="numeric" maxlength="6" placeholder="6-digit code" aria-label="6-digit authenticator code">
+          <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.enableTotp()">Enable 2FA</button>
+        </div>`;
       modal.hidden = false;
     },
 
-    async saveMcqEdit(id) {
-      const payload = {
-        id,
-        question: document.getElementById('edm-q').value,
-        option_a: document.getElementById('edm-a').value,
-        option_b: document.getElementById('edm-b').value,
-        option_c: document.getElementById('edm-c').value,
-        option_d: document.getElementById('edm-d').value,
-        correct_option: document.getElementById('edm-corr').value,
-        visibility: document.getElementById('edm-vis').value,
-        section_ref: document.getElementById('edm-ref').value,
-        explanation: document.getElementById('edm-exp').value,
-        exam_tip: document.getElementById('edm-tip').value,
-      };
-      const r = await api('/api/admin/mcq/update', { method: 'POST', body: payload });
-      this.toast(r.success ? `MCQ #${id} updated.` : (r.message || r.error || 'Update failed.'), r.success ? 'success' : 'error');
+    async enableTotp() {
+      const code = document.getElementById('totp-enable-code')?.value.trim() || '';
+      const r = await api('/api/auth/totp/enable', { method: 'POST', body: { code } });
+      this.toast(r.success ? '2FA enabled.' : (r.message || r.error || 'Invalid code.'), r.success ? 'success' : 'error');
       if (r.success) {
         document.getElementById('adm-detail-modal').hidden = true;
-        this.searchMcqs();
+        this.renderSecurity(document.getElementById('adm-content'));
       }
     },
 
-    async toggleSubjectPublish(subjectId, isPublished) {
-      const r = await api('/api/admin/subject/publish', { method: 'POST', body: { subject_id: subjectId, is_published: isPublished } });
-      this.toast(r.success ? (isPublished ? 'Paper published.' : 'Paper unpublished.') : (r.error || 'Failed to update paper.'), r.success ? 'success' : 'error');
-      if (r.success) this.loadTab('content');
+    async renderBackups(host) {
+      const r = await api('/api/admin/backups');
+      const d = r.data || {};
+      const hist = d.history || [];
+      host.innerHTML = `
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <h3 style="margin-top:0">Database Backups</h3>
+          <p class="adm-muted-sm">Last backup: <strong>${esc(d.last_backup_at ? fmtDate(d.last_backup_at) : 'Never')}</strong>${d.age_hours !== null && d.age_hours !== undefined ? ` (${esc(d.age_hours)}h ago)` : ''}</p>
+          <div class="adm-filter-bar">
+            <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.downloadBackup(false)">Download Redacted Backup</button>
+            <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.downloadBackup(true)">Download Encrypted Full Backup</button>
+          </div>
+          <p class="adm-muted-sm" style="margin-top:8px">Dry-run verify locally: <code>python scripts/restore_backup.py &lt;file.json&gt; --dry-run</code></p>
+        </div>
+        <div class="ui-card" style="padding:16px">
+          <h3 style="margin-top:0">Backup History (${hist.length})</h3>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Time</th><th>By</th><th>Mode</th><th>Size</th></tr></thead>
+              <tbody>
+                ${hist.map((b) => `<tr><td data-label="Time">${esc(fmtDate(b.at))}</td><td data-label="By">@${esc(b.by || '—')}</td><td data-label="Mode">${b.redacted ? 'Redacted' : 'Encrypted'}</td><td data-label="Size">${esc(fmtBytes(b.size_bytes))}</td></tr>`).join('') || '<tr><td colspan="4">No backups recorded yet.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
     },
 
-    downloadBulkTemplate(fmt) {
-      const sample = [{
-        set_name: 'A',
-        chapter_code: 'A_DIR',
-        topic: 'Independent Directors',
-        question: 'Sample question text under Section 149 of the Companies Act, 2013?',
-        option_a: 'Option A text',
-        option_b: 'Option B text',
-        option_c: 'Option C text',
-        option_d: 'Option D text',
-        correct_option: 'B',
-        explanation: 'Concise statutory rationale citing Section 149.',
-        section_ref: 'Section 149(6)',
-        source_tag: 'ICAI BoS Module',
-        difficulty: 'medium'
-      }];
-      let content = '';
-      let mime = 'application/json';
-      let ext = 'json';
-      if (fmt === 'csv') {
-        const cols = Object.keys(sample[0]);
-        const escCsv = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-        content = [cols.join(','), cols.map(c => escCsv(sample[0][c])).join(',')].join('\n');
-        mime = 'text/csv';
-        ext = 'csv';
-      } else {
-        content = JSON.stringify(sample, null, 2);
+    async downloadBackup(encrypted) {
+      const headers = {};
+      if (encrypted) {
+        const pp = (prompt('Enter encryption passphrase (at least 12 characters):') || '').trim();
+        if (pp.length < 12) { this.toast('Passphrase must be at least 12 characters.', 'error'); return; }
+        headers['X-Backup-Passphrase'] = pp;
       }
-      const blob = new Blob([content], { type: mime });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `prepledger-mcq-template.${ext}`;
-      a.click();
-    },
-
-    loadBulkFile(input) {
-      const f = input?.files?.[0];
-      if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const el = document.getElementById('adm-bulk-raw');
-        if (el) el.value = String(reader.result || '');
-      };
-      reader.readAsText(f);
-    },
-
-    _parseBulkRows(raw) {
-      const txt = (raw || '').trim();
-      if (!txt) return [];
-      if (txt.startsWith('[') || txt.startsWith('{')) {
-        const parsed = JSON.parse(txt);
-        return Array.isArray(parsed) ? parsed : (parsed.mcqs || [parsed]);
-      }
-      // Simple CSV parser (header row + data rows)
-      const lines = txt.split(/\r?\n/).filter(l => l.trim());
-      if (lines.length < 2) return [];
-      const splitCsv = (line) => {
-        const out = []; let cur = ''; let q = false;
-        for (let i = 0; i < line.length; i++) {
-          const ch = line[i];
-          if (ch === '"' && line[i + 1] === '"') { cur += '"'; i++; }
-          else if (ch === '"') q = !q;
-          else if (ch === ',' && !q) { out.push(cur.trim()); cur = ''; }
-          else cur += ch;
-        }
-        out.push(cur.trim());
-        return out;
-      };
-      const hdr = splitCsv(lines[0]).map(h => h.toLowerCase());
-      return lines.slice(1).map(l => {
-        const cols = splitCsv(l);
-        const obj = {};
-        hdr.forEach((h, idx) => { obj[h] = cols[idx] ?? ''; });
-        return obj;
-      });
-    },
-
-    previewBulkImport() {
-      const raw = document.getElementById('adm-bulk-raw')?.value || '';
-      const box = document.getElementById('adm-bulk-preview');
-      const btn = document.getElementById('adm-bulk-upload-btn');
-      let rows = [];
-      try {
-        rows = this._parseBulkRows(raw);
-      } catch (e) {
-        if (box) box.innerHTML = `<span class="ui-badge ui-badge--danger">Parse error: ${esc(e.message)}</span>`;
-        if (btn) btn.disabled = true;
+      const ok = await this.promptStepUp();
+      if (!ok) return;
+      const url = encrypted ? '/api/admin/backup?include_secrets=1' : '/api/admin/backup';
+      const res = await fetch(url, { credentials: 'same-origin', headers });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        this.toast(d.error || `Backup failed (${res.status}).`, 'error');
         return;
       }
-      const req = ['set_name', 'chapter_code', 'question', 'option_a', 'option_b', 'option_c', 'option_d', 'correct_option'];
-      const valid = [];
-      const invalid = [];
-      rows.forEach((r, idx) => {
-        const miss = req.filter(k => !String(r[k] || '').trim());
-        const corr = String(r.correct_option || '').trim().toUpperCase();
-        if (miss.length) invalid.push(`Row ${idx + 1}: missing ${miss.join(', ')}`);
-        else if (!['A', 'B', 'C', 'D'].includes(corr)) invalid.push(`Row ${idx + 1}: invalid correct_option '${corr}'`);
-        else valid.push({ ...r, set_name: String(r.set_name).trim().toUpperCase(), correct_option: corr });
-      });
-      this._validBulkMcqs = valid;
-      if (btn) btn.disabled = valid.length === 0;
-      if (box) {
-        box.innerHTML = `
-          <div><span class="ui-badge ui-badge--success">${valid.length} valid</span> <span class="ui-badge ${invalid.length ? 'ui-badge--danger' : ''}">${invalid.length} invalid</span></div>
-          ${invalid.length ? `<div style="color:var(--ds-danger);margin-top:6px">${invalid.slice(0, 5).map(esc).join('<br>')}</div>` : ''}`;
-      }
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = encrypted ? 'prepledger_backup_encrypted.json' : 'prepledger_backup_redacted.json';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      this.toast('Backup downloaded.', 'success');
+      this.renderBackups(document.getElementById('adm-content'));
     },
 
-    async submitBulkImport() {
-      const mcqs = this._validBulkMcqs || [];
-      if (!mcqs.length) return;
-      const r = await api('/api/v1/mcqs/bulk-upload', { method: 'POST', body: { mcqs } });
-      this.toast(r.success ? `Imported ${r.inserted ?? mcqs.length} MCQs.` : (r.error || 'Bulk upload failed.'), r.success ? 'success' : 'error');
-      if (r.success) {
-        this._validBulkMcqs = [];
-        document.getElementById('adm-bulk-raw').value = '';
-        document.getElementById('adm-bulk-preview').innerHTML = '';
-        document.getElementById('adm-bulk-upload-btn').disabled = true;
-      }
-    },
-
-    async resolveRep(id, status = 'resolved') {
-      const corrected_option = document.getElementById(`adm-rep-opt-${id}`)?.value || '';
-      const admin_notes = document.getElementById(`adm-rep-note-${id}`)?.value || '';
-      const r = await api('/api/admin/report/resolve', { method: 'POST', body: { report_id: id, status, corrected_option, admin_notes } });
-      this.toast(r.success ? `Report #${id} marked ${status}.` : (r.error || 'Resolve failed.'), r.success ? 'success' : 'error');
-      this.renderContent(document.getElementById('adm-content'));
+    async renderHealth(host) {
+      const r = await api('/api/admin/system-health');
+      const d = r.data || {};
+      const eps = d.endpoints || d.routes || [];
+      const slow = d.slow_queries || [];
+      host.innerHTML = `
+        <div class="adm-grid">
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.total_requests ?? 0)}</div><div class="adm-kpi-lbl">Requests</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.error_rate_pct ?? 0)}%</div><div class="adm-kpi-lbl">Error rate</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(slow.length)}</div><div class="adm-kpi-lbl">Slow queries (&gt;100ms)</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.cold_starts ?? 0)}</div><div class="adm-kpi-lbl">Cold starts</div></div>
+        </div>
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <h3 style="margin-top:0">Endpoint Latency</h3>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Endpoint</th><th>Hits</th><th>p50 (ms)</th><th>p95 (ms)</th></tr></thead>
+              <tbody>
+                ${(Array.isArray(eps) ? eps : Object.entries(eps).map(([k, v]) => ({ path: k, ...v }))).slice(0, 30).map((e) => `
+                  <tr>
+                    <td data-label="Endpoint"><code>${esc(e.path || e.endpoint || '—')}</code></td>
+                    <td data-label="Hits">${esc(e.count ?? e.hits ?? 0)}</td>
+                    <td data-label="p50">${esc(e.p50_ms ?? e.p50 ?? '—')}</td>
+                    <td data-label="p95">${esc(e.p95_ms ?? e.p95 ?? '—')}</td>
+                  </tr>`).join('') || '<tr><td colspan="4">Warm up endpoints to collect metrics.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="ui-card" style="padding:16px">
+          <h3 style="margin-top:0">Slow Queries (&gt;100ms)</h3>
+          ${slow.slice(0, 15).map((q) => `<div class="adm-attn-item"><code>${esc(String(q.sql || q).slice(0, 100))}</code><span class="adm-badge adm-badge--warn">${esc(q.ms ?? q.duration_ms ?? '—')}ms</span></div>`).join('') || '<p class="adm-muted-sm">No slow queries logged.</p>'}
+        </div>`;
     },
 
     async renderAnalytics(host) {
-      const set = this.analyticsSet || 'A';
-      const [fn, ia] = await Promise.all([api('/api/admin/analytics/funnel'), api(`/api/v1/admin/item-analysis?set=${encodeURIComponent(set)}`)]);
-      const f = fn.data || {};
-      const items = ia.data || [];
-      const convAttempt = f.signups ? ((f.first_attempt_users / f.signups) * 100).toFixed(1) : '0.0';
-      const convMock = f.signups ? ((f.first_mock_users / f.signups) * 100).toFixed(1) : '0.0';
+      const r = await api('/api/admin/analytics/funnel');
+      const d = r.data || {};
       host.innerHTML = `
         <div class="adm-grid">
-          <div class="ui-card"><strong>Signups (non-internal)</strong><div style="font-size:22px">${fmtIN(f.signups ?? 0)}</div></div>
-          <div class="ui-card"><strong>First Attempt</strong><div style="font-size:22px">${fmtIN(f.first_attempt_users ?? 0)} <span style="font-size:13px;color:var(--ds-text-muted)">(${convAttempt}%)</span></div></div>
-          <div class="ui-card"><strong>First Mock</strong><div style="font-size:22px">${fmtIN(f.first_mock_users ?? 0)} <span style="font-size:13px;color:var(--ds-text-muted)">(${convMock}%)</span></div></div>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-          <h3 style="margin:0">Item Analysis (Set ${esc(set)}, n &ge; 20 flagged first)</h3>
-          <div style="display:flex;gap:6px">
-            <button type="button" class="ui-btn ${set === 'A' ? 'ui-btn--primary' : 'ui-btn--secondary'}" onclick="adm.analyticsSet='A'; adm.renderAnalytics(document.getElementById('adm-content'))">Set A</button>
-            <button type="button" class="ui-btn ${set === 'B' ? 'ui-btn--primary' : 'ui-btn--secondary'}" onclick="adm.analyticsSet='B'; adm.renderAnalytics(document.getElementById('adm-content'))">Set B</button>
-          </div>
-        </div>
-        ${items.slice(0, 25).map(x => `<div class="ui-card" style="margin-bottom:8px"><strong>#${x.question_id} (${esc(x.chapter_code)})</strong> &middot; n=${fmtIN(x.n)} &middot; p=${x.difficulty_index ?? '-'} ${x.flagged ? `<span class="ui-badge ui-badge--danger">${esc((x.reasons || []).join('; '))}</span>` : '<span class="ui-badge ui-badge--success">OK</span>'}</div>`).join('') || '<div class="ui-empty">No items with sufficient sample yet (requires n &ge; 5 to preview).</div>'}`;
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.total_users ?? 0)}</div><div class="adm-kpi-lbl">Non-internal users</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.attempted_users ?? 0)}</div><div class="adm-kpi-lbl">Attempted MCQ</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.mock_users ?? 0)}</div><div class="adm-kpi-lbl">Completed mock</div></div>
+          <div class="adm-kpi"><div class="adm-kpi-val">${esc(d.returned_7d ?? 0)}</div><div class="adm-kpi-lbl">7d returning</div></div>
+        </div>`;
     },
 
     async renderSystem(host) {
-      const hours = this.healthHours || 24;
-      const [env, hp] = await Promise.all([api('/api/admin/system/env-check'), api(`/api/admin/system-health?hours=${hours}`)]);
-      const chk = env.data || {};
-      const flags = env.flags || {};
-      const h = hp.data || {};
+      const r = await api('/api/admin/system/env-check');
+      const flags = r.flags || {};
+      const checks = r.data || [];
       host.innerHTML = `
-        <div class="ui-card" style="margin-bottom:14px">
-          <h3 style="margin-top:0">Environment Checklist (Configured / Missing)</h3>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            ${Object.entries(chk).map(([k, v]) => `<span class="ui-badge ${v ? 'ui-badge--success' : 'ui-badge--danger'}">${esc(k)}: ${v ? 'Set' : 'Missing'}</span>`).join('')}
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <div class="adm-modal-head"><h3 style="margin:0">Cache &amp; Maintenance</h3><button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.clearCache()">Clear Server Cache</button></div>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Flag</th><th>Value</th></tr></thead>
+              <tbody>${Object.entries(flags).map(([k, v]) => `<tr><td data-label="Flag"><code>${esc(k)}</code></td><td data-label="Value">${esc(v)}</td></tr>`).join('') || '<tr><td colspan="2">No flags set.</td></tr>'}</tbody>
+            </table>
           </div>
         </div>
-        <div class="ui-card" style="margin-bottom:14px">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
-            <h3 style="margin:0">System Health (${hours}h)</h3>
-            <div style="display:flex;gap:6px">
-              <button type="button" class="ui-btn ${hours === 24 ? 'ui-btn--primary' : 'ui-btn--secondary'}" onclick="adm.healthHours=24; adm.renderSystem(document.getElementById('adm-content'))">24h</button>
-              <button type="button" class="ui-btn ${hours === 168 ? 'ui-btn--primary' : 'ui-btn--secondary'}" onclick="adm.healthHours=168; adm.renderSystem(document.getElementById('adm-content'))">7d</button>
-            </div>
-          </div>
-          <div>${fmtIN(h.total_requests ?? 0)} requests &middot; p50 ${h.p50_ms ?? 0}ms &middot; p95 ${h.p95_ms ?? 0}ms &middot; p99 ${h.p99_ms ?? 0}ms &middot; Errors ${((h.error_rate || 0) * 100).toFixed(2)}% &middot; Cache hit ${((h.cache_hit_rate || 0) * 100).toFixed(1)}%</div>
-        </div>
-        <div class="ui-card" style="margin-bottom:14px">
-          <h3 style="margin-top:0">Controls</h3>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.clearCache()">Clear Cache</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.downloadBackup()">Download DB Backup</button>
-            <button type="button" class="ui-btn ui-btn--secondary" onclick="adm.toggleFlag('maintenance_mode', '${flags.maintenance_mode === '1' ? '0' : '1'}')">Maintenance Mode: ${flags.maintenance_mode === '1' ? 'ON' : 'OFF'}</button>
-          </div>
+        <div class="ui-card" style="padding:16px">
+          <h3 style="margin-top:0">Environment Checks</h3>
+          ${(Array.isArray(checks) ? checks : []).map((c) => `<div class="adm-attn-item"><span>${esc(c.name || c.key)}</span><span class="adm-badge ${c.ok ? 'adm-badge--ok' : 'adm-badge--warn'}">${esc(c.ok ? 'OK' : (c.status || 'Check'))}</span></div>`).join('') || '<p class="adm-muted-sm">No checks returned.</p>'}
         </div>`;
     },
 
     async clearCache() {
       const r = await api('/api/admin/cache/clear', { method: 'POST', body: {} });
-      this.toast(r.success ? (r.message || 'Server cache cleared.') : (r.error || 'Failed to clear cache.'), r.success ? 'success' : 'error');
-    },
-
-    async downloadBackup() {
-      const res = await fetch('/api/admin/backup', { credentials: 'same-origin' });
-      if (res.status === 403) {
-        const d = await res.json().catch(() => ({}));
-        if (d.step_up_required) {
-          const ok = await this.requestStepUp();
-          if (ok) return this.downloadBackup();
-        }
-        this.toast(d.error || 'Permission denied.', 'error');
-        return;
-      }
-      if (!res.ok) {
-        this.toast(`Backup failed (HTTP ${res.status}).`, 'error');
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `spom_backup_${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      this.toast('Backup downloaded.', 'success');
-    },
-
-    async toggleFlag(key, value) {
-      const r = await api('/api/admin/flags', { method: 'POST', body: { key, value } });
-      this.toast(r.success ? `Flag ${key} updated.` : (r.error || 'Flag update failed.'), r.success ? 'success' : 'error');
-      this.renderSystem(document.getElementById('adm-content'));
+      this.toast(r.success ? 'Server cache cleared.' : (r.error || 'Failed.'), r.success ? 'success' : 'error');
     },
 
     async renderAudit(host) {
-      const f = this.auditFilters;
-      const qs = new URLSearchParams({
-        actor: f.actor || '',
-        action: f.action || '',
-        target: f.target || '',
-        from: f.from || '',
-        to: f.to || '',
-        limit: '100',
-      }).toString();
-      const d = await api(`/api/admin/audit?${qs}`);
-      const rows = d.data || [];
+      const r = await api('/api/admin/audit?limit=100');
+      const rows = r.data || [];
       host.innerHTML = `
-        <form class="adm-filter-bar" onsubmit="event.preventDefault(); adm.applyAuditFilters()">
-          <input id="adm-aud-actor" class="adm-input" value="${esc(f.actor)}" placeholder="Actor handle...">
-          <input id="adm-aud-action" class="adm-input" value="${esc(f.action)}" placeholder="Action (e.g. user.suspend)">
-          <input id="adm-aud-target" class="adm-input" value="${esc(f.target)}" placeholder="Target ID...">
-          <button type="submit" class="ui-btn ui-btn--primary">Filter</button>
-          <a class="ui-btn ui-btn--secondary" href="/api/admin/audit?${qs}&format=csv">Export CSV</a>
-        </form>
-        <div class="adm-table-wrap ui-card">
-          <table class="adm-table">
-            <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th></tr></thead>
-            <tbody>
-              ${rows.map(r => `<tr><td>${esc(String(r.created_at || '').slice(0, 19))}</td><td>${esc(r.actor_handle || '-')}</td><td>${esc(r.action)}</td><td>${esc(r.target_type || '')}:${esc(r.target_id || '')}</td><td>${esc(r.reason || '')}</td></tr>`).join('') || '<tr><td colspan="5">No audit entries match these filters.</td></tr>'}
-            </tbody>
-          </table>
+        <div class="ui-card" style="padding:16px">
+          <div class="adm-modal-head">
+            <h3 style="margin:0">Append-Only Audit Log (${rows.length})</h3>
+            <a class="ui-btn ui-btn--secondary adm-ctl" style="text-decoration:none;display:inline-flex;align-items:center" href="/api/admin/audit?limit=200&format=csv">Export CSV</a>
+          </div>
+          <div class="adm-table-wrap">
+            <table class="adm-table">
+              <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Reason</th><th>IP</th></tr></thead>
+              <tbody>
+                ${rows.map((a) => `
+                  <tr>
+                    <td data-label="Time">${esc(fmtDate(a.created_at))}</td>
+                    <td data-label="Actor">@${esc(a.actor_handle || '—')}</td>
+                    <td data-label="Action"><code>${esc(a.action)}</code></td>
+                    <td data-label="Target">${esc(a.target_type || '')} ${esc(a.target_id || '')}</td>
+                    <td data-label="Reason">${esc(a.reason || '—')}</td>
+                    <td data-label="IP">${esc(a.ip_address || '—')}</td>
+                  </tr>`).join('') || '<tr><td colspan="6">No audit entries.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
         </div>`;
-    },
-
-    applyAuditFilters() {
-      this.auditFilters = {
-        actor: document.getElementById('adm-aud-actor')?.value.trim() || '',
-        action: document.getElementById('adm-aud-action')?.value.trim() || '',
-        target: document.getElementById('adm-aud-target')?.value.trim() || '',
-        from: '',
-        to: '',
-      };
-      this.renderAudit(document.getElementById('adm-content'));
     },
   };
 
-  window.adm = adm;
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('.adm-kebab-wrap')) adm.closeUserMenus();
-  });
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') adm.closeUserMenus();
-  });
-  adm.init();
+  window.addEventListener('DOMContentLoaded', () => adm.init());
 })();

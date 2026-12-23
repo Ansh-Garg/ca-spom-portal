@@ -1720,6 +1720,10 @@
             </div>
             <small id="login-caps-warn" class="caps-warn" style="display: none;">Caps Lock is ON</small>
           </div>
+          <div id="auth-login-totp-wrap" class="form-group" style="display: none;">
+            <label for="auth-login-totp">Two-factor authentication code</label>
+            <input type="text" id="auth-login-totp" class="form-control" inputmode="numeric" maxlength="12" autocomplete="one-time-code" placeholder="6-digit code or backup code">
+          </div>
           <label class="u-flex-wrap u-mb-3 u-text-muted">
             <input type="checkbox" id="auth-login-remember" checked>
             <span>Keep me signed in (30 days)</span>

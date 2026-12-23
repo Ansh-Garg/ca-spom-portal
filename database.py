@@ -712,22 +712,7 @@ def run_migrations():
             conn.commit()
 
         if 10 not in applied:
-            pk_auto = "SERIAL PRIMARY KEY" if config.IS_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
             _safe_add_column(cursor, "users", "totp_last_used_step INTEGER DEFAULT NULL")
-            cursor.execute(f"""
-            CREATE TABLE IF NOT EXISTS mcq_versions (
-                id {pk_auto},
-                mcq_id INTEGER NOT NULL,
-                actor_id TEXT,
-                actor_handle TEXT,
-                old_correct_option TEXT,
-                new_correct_option TEXT,
-                reason TEXT,
-                source_ref TEXT,
-                snapshot_json TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-            """)
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcq_versions_mcq ON mcq_versions(mcq_id)")
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (10, '010_security_hardening')")
             conn.commit()
@@ -6521,7 +6506,7 @@ def admin_get_security_overview():
         admins_2fa = [dict(r) for r in cursor.fetchall()]
         cursor.execute("SELECT id, user_id, event_type, ip_address, created_at FROM auth_audit_logs WHERE event_type LIKE '%fail%' ORDER BY id DESC LIMIT 25")
         failed_logins = [dict(r) for r in cursor.fetchall()]
-        cursor.execute("SELECT key, attempts, locked_until FROM login_attempts WHERE attempts > 0 OR locked_until IS NOT NULL ORDER BY attempts DESC LIMIT 25")
+        cursor.execute("SELECT key, fail_count AS attempts, locked_until FROM login_attempts WHERE fail_count > 0 OR locked_until IS NOT NULL ORDER BY fail_count DESC LIMIT 25")
         locked_keys = [dict(r) for r in cursor.fetchall()]
         return {
             "admin_sessions": admin_sessions,
@@ -6660,9 +6645,14 @@ def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
             if not source_ref:
                 return False, "Changing correct_option requires a source or section reference."
             cursor.execute("""
-                INSERT INTO mcq_versions (mcq_id, actor_id, actor_handle, old_correct_option, new_correct_option, reason, source_ref, snapshot_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, (int(mcq_id), actor_id, actor_handle, old_d.get("correct_option"), updates["correct_option"], reason, source_ref, json.dumps(old_d, default=str)))
+                INSERT INTO mcq_versions (mcq_id, edited_by_user_id, reason, snapshot_json)
+                VALUES (?, ?, ?, ?)
+            """, (
+                int(mcq_id),
+                actor_id,
+                f"{reason} [source: {source_ref}]",
+                json.dumps({**old_d, "new_correct_option": updates["correct_option"], "source_ref": source_ref}, default=str),
+            ))
 
         set_clause = ", ".join(f"{k} = ?" for k in updates.keys())
         params = list(updates.values()) + [int(mcq_id)]

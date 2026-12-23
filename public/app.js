@@ -855,6 +855,8 @@ const app = {
     e.preventDefault();
     const idEl = document.getElementById('auth-login-id');
     const pwEl = document.getElementById('auth-login-pw');
+    const totpWrap = document.getElementById('auth-login-totp-wrap');
+    const totpEl = document.getElementById('auth-login-totp');
     const remEl = document.getElementById('auth-login-remember');
     const errEl = document.getElementById('auth-login-error');
     const btn = document.getElementById('auth-login-submit');
@@ -862,18 +864,24 @@ const app = {
     if (btn) btn.disabled = true;
 
     try {
+      const payload = {
+        identifier: (idEl?.value || '').trim(),
+        password: (pwEl?.value || '').trim(),
+        remember_me: Boolean(remEl?.checked)
+      };
+      const totpVal = (totpEl?.value || '').trim();
+      if (totpVal) payload.totp_code = totpVal;
+
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({
-          identifier: (idEl?.value || '').trim(),
-          password: (pwEl?.value || '').trim(),
-          remember_me: Boolean(remEl?.checked)
-        })
+        body: JSON.stringify(payload)
       });
       const data = await res.json();
       if (data.success && data.user) {
+        if (totpWrap) totpWrap.style.display = 'none';
+        if (totpEl) totpEl.value = '';
         this.csrfToken = data.csrf_token || '';
         this.userProfile = data.user;
         this.isAuthenticated = true;
@@ -882,9 +890,16 @@ const app = {
         this.showLandingOrApp(true);
         await this.bootstrapAuthenticatedApp();
         this.showToast(`Welcome back, @${data.user.handle || data.user.user_id}`, 'success');
+      } else if (data.totp_required) {
+        if (totpWrap) totpWrap.style.display = 'block';
+        if (totpEl) totpEl.focus();
+        if (errEl) {
+          errEl.textContent = data.error || 'Enter your 6-digit 2FA code.';
+          errEl.style.display = 'block';
+        }
       } else {
         if (errEl) {
-          errEl.textContent = data.error || 'Incorrect ID or password';
+          errEl.textContent = data.message || data.error || 'Incorrect ID or password';
           errEl.style.display = 'block';
         }
       }

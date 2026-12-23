@@ -63,12 +63,13 @@ def main():
     run_step("6. Auth, Concurrency, CSRF & IDOR Tests", [py, "tests/test_auth_and_security.py"], env=test_env)
     run_step("7. Reliability, Isolation & Cache Tests", [py, "tests/test_reliability_and_cache.py"], env=test_env)
     run_step("8. End-to-End V1 Learner Journey Tests", [py, "tests/test_e2e_v1.py"], env=test_env)
+    run_step("9. Admin Console Security Audit Gate", [py, "tests/test_admin_security_audit.py"], env=test_env)
     if not skip_ui:
         try:
             import playwright  # noqa: F401
-            run_step("9. Playwright Adaptive UI Tests", [py, "tests/test_ui_adaptive.py"], env=test_env)
+            run_step("10. Playwright Adaptive UI Tests", [py, "tests/test_ui_adaptive.py"], env=test_env)
         except ImportError:
-            print("\n=== 9. Playwright Adaptive UI Tests (SKIPPED: playwright not installed) ===")
+            print("\n=== 10. Playwright Adaptive UI Tests (SKIPPED: playwright not installed) ===")
     secrets_scan()
     print("\nALL MAKE CHECK GATES PASSED!")
 
