@@ -6881,8 +6881,30 @@ def subject_code_to_legacy(code):
     return c or "A"
 
 
+_SUBJECT_CTX_CACHE = {}
+_SUBJECT_CTX_LOCK = threading.Lock()
+_SUBJECT_CTX_TTL = 300.0
+
+
+def _invalidate_subject_ctx_cache():
+    with _SUBJECT_CTX_LOCK:
+        _SUBJECT_CTX_CACHE.clear()
+
+
 def resolve_subject_context(subject_id=None, set_param=None):
-    """Resolve (subject_id, legacy_set_name, subject_dict). Logs DEPRECATED_SET_PARAM when ?set= is used without subject_id."""
+    """Resolve (subject_id, legacy_set_name, subject_dict) with 300s in-memory cache to avoid nested pool checkouts."""
+    cache_key = (
+        str(config.IS_POSTGRES),
+        str(DB_FILE if not config.IS_POSTGRES else ""),
+        str(subject_id or "").strip().upper(),
+        str(set_param or "").strip().upper(),
+    )
+    now = time.monotonic()
+    with _SUBJECT_CTX_LOCK:
+        hit = _SUBJECT_CTX_CACHE.get(cache_key)
+        if hit and now < hit[0]:
+            return hit[1][0], hit[1][1], dict(hit[1][2])
+
     with db_conn() as conn:
         cursor = conn.cursor()
         row = None
@@ -6902,9 +6924,14 @@ def resolve_subject_context(subject_id=None, set_param=None):
             cursor.execute("SELECT * FROM subjects WHERE is_published = 1 ORDER BY id ASC LIMIT 1")
             row = cursor.fetchone()
         if not row:
-            return 1, ("B" if str(set_param or "").upper() == "B" else "A"), {"id": 1, "code": "LAW_SPOM", "name": "Corporate & Economic Laws (SPOM Set A)", "is_published": 1}
-        d = dict(row)
-        return int(d["id"]), subject_code_to_legacy(d.get("code")), d
+            res = (1, ("B" if str(set_param or "").upper() == "B" else "A"), {"id": 1, "code": "LAW_SPOM", "name": "Corporate & Economic Laws (SPOM Set A)", "is_published": 1})
+        else:
+            d = dict(row)
+            res = (int(d["id"]), subject_code_to_legacy(d.get("code")), d)
+
+    with _SUBJECT_CTX_LOCK:
+        _SUBJECT_CTX_CACHE[cache_key] = (now + _SUBJECT_CTX_TTL, (res[0], res[1], dict(res[2])))
+    return res
 
 
 def set_subject_published(subject_id, is_published):
@@ -6914,7 +6941,8 @@ def set_subject_published(subject_id, is_published):
         cursor.execute("UPDATE subjects SET is_published = ? WHERE id = ?", (1 if is_published else 0, int(subject_id)))
         ok = cursor.rowcount > 0
         conn.commit()
-        return ok
+    _invalidate_subject_ctx_cache()
+    return ok
 
 
 def get_subjects(user_id=None):

@@ -728,7 +728,12 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             else:
                 ch_cached = _CACHE.get("global:sr_chapters")
                 db_ch = ch_cached[0] if ch_cached else None
-                snap = study_room_repo.get_study_room_snapshot(database, user_id, cached_chapters=db_ch)
+                sb_cached = _CACHE.get("global:sr_subjects")
+                db_sb = sb_cached[0] if sb_cached else None
+                if db_sb is None:
+                    db_sb = database.get_subjects(user_id=None)
+                    _CACHE.set("global:sr_subjects", db_sb, ttl_sec=300)
+                snap = study_room_repo.get_study_room_snapshot(database, user_id, cached_chapters=db_ch, cached_subjects=db_sb)
                 if not ch_cached and snap.get("db_chapters"):
                     _CACHE.set("global:sr_chapters", snap["db_chapters"], ttl_sec=300)
                 _CACHE.set(ck_sr, snap, ttl_sec=5)
@@ -2815,7 +2820,12 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 if want_snap:
                     ch_cached = _CACHE.get("global:sr_chapters")
                     db_ch = ch_cached[0] if ch_cached else None
-                    snap = study_room_repo.get_study_room_snapshot(database, user_id, cached_chapters=db_ch)
+                    sb_cached = _CACHE.get("global:sr_subjects")
+                    db_sb = sb_cached[0] if sb_cached else None
+                    if db_sb is None:
+                        db_sb = database.get_subjects(user_id=None)
+                        _CACHE.set("global:sr_subjects", db_sb, ttl_sec=300)
+                    snap = study_room_repo.get_study_room_snapshot(database, user_id, cached_chapters=db_ch, cached_subjects=db_sb)
                     if not ch_cached and snap.get("db_chapters"):
                         _CACHE.set("global:sr_chapters", snap["db_chapters"], ttl_sec=300)
                     _CACHE.set(f"user:{user_id}:study_room", snap, ttl_sec=5)

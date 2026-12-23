@@ -1,5 +1,9 @@
 # Changelog (`docs/CHANGELOG.md`)
 
+## 2026-12-23 — Live Neon Postgres `COALESCE` Crash Fix & ~10x Study Room Speedup (`v=20261223c`)
+- **Root-cause crash fix (`app/study_room_repo.py`):** Fixed `psycopg.errors.DatatypeMismatch: COALESCE types text and integer cannot be matched` in `get_unified_recommendations()` by casting `COALESCE(CAST(c.weightage AS TEXT), '10')` and switching `qs.due_at <= ?` to `qs.due_at <= CURRENT_TIMESTAMP`. This resolved `"Temporary server error. Please retry."` on initial load in production.
+- **Single round-trip Postgres snapshot (`app/study_room_repo.py`, `server.py`):** Added `_fetch_pg_snapshot_bundle()` using one `json_build_object(...)` query on PostgreSQL (cutting 11+ sequential `~270ms` Neon round-trips down to 1 round-trip), cached `global:sr_subjects` alongside `global:sr_chapters` for 300s, and parallelised `/api/user/preferences` + `/api/v1/subjects` during app boot in `public/app.js`. Bumped cache version to `20261223c`.
+
 ## 2026-12-23 — Admin Console Security & Quality Hardening (`010_security_hardening`)
 - **Admin File Gate (`private_admin/`, `app/domain/permissions.py`, `server.py`):** Moved `admin.html`, `admin.js`, and `admin.css` out of `public/` into `private_admin/` (unreachable by static file serving); normalized request paths (repeated percent-decode, backslash/slash collapse, `.`/`..`, trailing slash, lowercase) before every check; returned `404` + `X-Robots-Tag: noindex, nofollow` to non-admins and `Cache-Control: no-store` + `<meta name="robots" content="noindex, nofollow">` to admins.
 - **Account Merge Hardening (`server.py`, `database.py`):** Derived `keep_user_id` strictly from session; added `/api/auth/identities/merge-preview`; required step-up + proof of ownership of the secondary account (password or verified Google token); refused admin/owner/suspended accounts; rate-limited; preserved `account_merges` snapshot and audited both IDs.

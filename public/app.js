@@ -699,8 +699,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261223b', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261223b', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261223c', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261223c', 'pl-features-bundle')
     ]);
   },
 
@@ -1114,18 +1114,19 @@ const app = {
     await this._ensureAppBundlesLoaded();
     try {
       let prefSubId = null;
-      try {
-        const pr = await this.apiFetch('/api/user/preferences');
-        const pd = await pr.json();
-        if (pd && pd.success && pd.data) {
-          prefSubId = pd.data.preferred_subject_id || pd.data.preferred_set || null;
-          if (window.plFeatures) window.plFeatures.prefs = pd.data;
-        }
-      } catch (e) {}
+      const prefPromise = this.apiFetch('/api/user/preferences').then(r => r.json()).catch(() => null);
+      const subjPromise = window.plSubjectCtx ? window.plSubjectCtx.loadSubjects(null).catch(() => null) : Promise.resolve(null);
+      const [pd] = await Promise.all([prefPromise, subjPromise]);
+      if (pd && pd.success && pd.data) {
+        prefSubId = pd.data.preferred_subject_id || pd.data.preferred_set || null;
+        if (window.plFeatures) window.plFeatures.prefs = pd.data;
+      }
       if (window.plSubjectCtx) {
-        const activeSubj = await window.plSubjectCtx.loadSubjects(prefSubId);
-        this.currentSet = window.plSubjectCtx.getLegacySet();
-        await this.switchSubject(activeSubj.id, { showToastMessage: false, skipDashboardFetches: true, persist: false });
+        const activeSubj = prefSubId ? await window.plSubjectCtx.setSubject(prefSubId, { persist: false, silent: true }) : window.plSubjectCtx.getSubject();
+        if (activeSubj) {
+          this.currentSet = window.plSubjectCtx.getLegacySet();
+          await this.switchSubject(activeSubj.id, { showToastMessage: false, skipDashboardFetches: true, persist: false });
+        }
       } else {
         await this.switchSet(this.currentSet || 'A', false, true);
       }
