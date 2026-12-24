@@ -695,11 +695,12 @@ const app = {
     document.head.appendChild(s);
   },
 
-  _loadScriptOnce(src, id) {
+  _loadScriptOnce(src, id, isModule = false) {
     if (document.getElementById(id)) return Promise.resolve();
     return new Promise((resolve) => {
       const s = document.createElement('script');
       s.id = id;
+      if (isModule) s.type = 'module';
       s.src = src;
       s.defer = true;
       s.onload = () => resolve();
@@ -710,9 +711,18 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261224b', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261224b', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261224c', 'pl-react-bundle', true),
+      this._loadScriptOnce('dist/features.js?v=20261224c', 'pl-features-bundle', false)
     ]);
+  },
+
+  async _ensureStudyRoomLoaded() {
+    if (window.plStudyRoom && window.plStudyRoom.render) return;
+    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261224c', 'pl-study-room-bundle', true);
+    // Allow ESM module graph to finish evaluating before resolving
+    for (let i = 0; i < 40 && !(window.plStudyRoom && window.plStudyRoom.render); i++) {
+      await new Promise((r) => setTimeout(r, 25));
+    }
   },
 
   openAuthScreen(mode = 'login', preferred = null) {
@@ -1158,6 +1168,15 @@ const app = {
     if (window.plFeatures) {
       await window.plFeatures.initAfterAuth();
     }
+    // Prefetch Study Room chunk on idle so reminders fire without blocking Dashboard LCP
+    if (landing !== 'study-room') {
+      const idleLoad = () => { if (this.isAuthenticated) this._ensureStudyRoomLoaded().catch(() => {}); };
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(idleLoad, { timeout: 4000 });
+      } else {
+        setTimeout(idleLoad, 3500);
+      }
+    }
   },
 
   _genClientEventId() {
@@ -1199,30 +1218,6 @@ const app = {
     try {
       localStorage.setItem('pl_save_queue_v1', JSON.stringify(items.slice(-50)));
     } catch (e) {}
-  },
-
-  async reliableSave(url, body, onConfirmed = null) {
-    const payload = Object.assign({ client_event_id: this._genClientEventId() }, body || {});
-    this.setSaveStatus('saving', 'Saving...');
-    try {
-      const res = await this.apiFetch(url, { method: 'POST', body: payload });
-      const data = res.ok ? await res.json() : null;
-      if (res.ok && data && data.success) {
-        this.setSaveStatus('saved', 'Saved ✓');
-        if (typeof onConfirmed === 'function') onConfirmed(data);
-        return data;
-      }
-      throw new Error((data && data.error) || `HTTP ${res.status}`);
-    } catch (err) {
-      const q = this._getSaveQueue();
-      if (!q.some(it => it.body && it.body.client_event_id === payload.client_event_id)) {
-        q.push({ url, body: payload, ts: Date.now() });
-        this._setSaveQueue(q);
-      }
-      this.setSaveStatus('retrying', 'Failed — retrying...');
-      setTimeout(() => this.flushSaveQueue(), 4000);
-      return null;
-    }
   },
 
   async flushSaveQueue() {
@@ -1562,10 +1557,6 @@ const app = {
     }
   },
 
-  async switchGuestSyncId() {
-    return this.loginWithCredentials();
-  },
-
   async startNewGuestSession() {
     const pwInput = document.getElementById('new-guest-password-input');
     const password = (pwInput ? pwInput.value : '').trim();
@@ -1868,14 +1859,6 @@ const app = {
     }
   },
 
-  getActiveSubjectMeta() {
-    const activeSubj = window.plSubjectCtx?.getSubject?.();
-    if (activeSubj && activeSubj.name) return activeSubj;
-    return this.currentSet === 'B'
-      ? { id: 2, code: 'SCPM_SPOM', name: 'Strategic Cost & Performance Management (SPOM Set B)', legacy_set: 'B' }
-      : { id: 1, code: 'LAW_SPOM', name: 'Corporate & Economic Laws (SPOM Set A)', legacy_set: 'A' };
-  },
-
   getChapterName(chapterCode, fallback = '') {
     const chObj = (this.chapters || []).find(ch => ch.code === chapterCode);
     return (chObj && chObj.name) || fallback || '';
@@ -2071,13 +2054,19 @@ const app = {
     }
   },
 
-  loadStudyRoomTab() {
+  async loadStudyRoomTab() {
     const host = document.getElementById('study-room-host');
     if (!host) return;
-    if (window.plReact && window.plReact.renderStudyRoom) {
+    if (!(window.plStudyRoom && window.plStudyRoom.render)) {
+      host.innerHTML = '<div style="padding:24px"><div class="skeleton" style="height:260px;border-radius:12px"></div></div>';
+      await this._ensureStudyRoomLoaded();
+    }
+    if (window.plStudyRoom && window.plStudyRoom.render) {
+      window.plStudyRoom.render(host);
+    } else if (window.plReact && window.plReact.renderStudyRoom) {
       window.plReact.renderStudyRoom(host);
     } else {
-      host.innerHTML = '<div class="empty-state"><p>Loading Study Room...</p><button type="button" class="btn btn-secondary btn-sm" onclick="app.loadStudyRoomTab()">Retry</button></div>';
+      host.innerHTML = '<div class="empty-state"><p>Could not load Study Room.</p><button type="button" class="btn btn-secondary btn-sm" onclick="app.loadStudyRoomTab()">Retry</button></div>';
     }
   },
 
@@ -3502,17 +3491,6 @@ const app = {
     this.startPracticeSession('mixed', count, chapterCode, cohort);
   },
 
-  launchCohortMock() {
-    const cohort = this.coverageState.selectedCohort || 'never_attempted';
-    const chSelect = document.getElementById('cohort-chapter-select');
-    const chapterCode = chSelect ? chSelect.value : 'all';
-
-    const countSelect = document.getElementById('cohort-count-select');
-    const count = countSelect ? parseInt(countSelect.value) : 20;
-
-    this.startMockTest(this.currentSet, 'custom_chapters', chapterCode, count, cohort);
-  },
-
   launchCustomChapterDrill() {
     if (!this.selectedChapters || this.selectedChapters.length === 0) {
       this.showToast("Please select at least one chapter from the Studio above to begin testing.", 'warning');
@@ -3529,24 +3507,6 @@ const app = {
     const count = countSelect ? parseInt(countSelect.value) : 10;
     const chaptersStr = this.selectedChapters.join(',');
     this.startPracticeSession('chapter', count, chaptersStr);
-  },
-
-  launchCustomChapterMock() {
-    if (!this.selectedChapters || this.selectedChapters.length === 0) {
-      this.showToast("Please select at least one chapter from the Studio above to begin testing.", 'warning');
-      const card = document.getElementById('chapter-selection-card');
-      if (card) {
-        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        card.classList.add('pulse-highlight');
-        setTimeout(() => card.classList.remove('pulse-highlight'), 2500);
-      }
-      return;
-    }
-
-    const countSelect = document.getElementById('custom-test-count');
-    const count = countSelect ? parseInt(countSelect.value) : 20;
-    const chaptersStr = this.selectedChapters.join(',');
-    this.startMockTest(this.currentSet, 'custom_chapters', chaptersStr, count);
   },
 
   // =========================================================================
@@ -4252,14 +4212,6 @@ const app = {
   // =========================================================================
   // CBT Mock Test Simulator (TCS iON Emulation)
   // =========================================================================
-
-  promptMockStart() {
-    if (this.mockExam.active) {
-      this.showTab('mock');
-    } else {
-      this.startMockTest(this.currentSet, 'full_mock_50');
-    }
-  },
 
   async startMockTest(setName, mode = 'full_mock_50', chapters = null, count = 50, cohort = null) {
     const activeSubj = window.plSubjectCtx?.getSubject?.();
@@ -5046,42 +4998,6 @@ const app = {
     if (modal) modal.classList.remove('active');
   },
 
-  async submitResearchLog() {
-    const source_name = (document.getElementById('res-ingest-title')?.value || '').trim();
-    const source_type = document.getElementById('res-ingest-type')?.value || 'YouTube SPOM Review';
-    const author_or_channel = (document.getElementById('res-ingest-author')?.value || '').trim();
-    const key_findings = (document.getElementById('res-ingest-summary')?.value || '').trim();
-    const questions_extracted = 5;
-
-    if (!source_name || !key_findings) {
-      this.showToast("Please provide source title and key findings", 'warning');
-      return;
-    }
-
-    try {
-      const res = await this.apiFetch('/api/research/ingest', {
-        method: 'POST',
-        body: {
-          set_name: this.currentSet,
-          source_name,
-          source_type,
-          author_or_channel,
-          key_findings,
-          questions_extracted
-        }
-      });
-      const data = await res.json();
-      if (data.success) {
-        this.showToast("Research entry logged successfully", 'success');
-        this.closeResearchModal();
-        this.loadResearchLogs();
-      }
-    } catch (err) {
-      console.error(err);
-      this.showToast("Failed to save research log", 'error');
-    }
-  },
-
   async loadResearchLogs() {
     const container = document.getElementById('research-log-table-body');
     if (!container) return;
@@ -5103,88 +5019,6 @@ const app = {
       }
     } catch (err) {
       console.error("Error loading research logs:", err);
-    }
-  },
-
-  async submitNewMCQ() {
-    const question = (document.getElementById('new-mcq-question')?.value || '').trim();
-    const chapter_code = document.getElementById('new-mcq-chapter')?.value;
-    const topic = (document.getElementById('new-mcq-topic')?.value || '').trim();
-    const option_a = (document.getElementById('new-mcq-opt-a')?.value || '').trim();
-    const option_b = (document.getElementById('new-mcq-opt-b')?.value || '').trim();
-    const option_c = (document.getElementById('new-mcq-opt-c')?.value || '').trim();
-    const option_d = (document.getElementById('new-mcq-opt-d')?.value || '').trim();
-    const correct_option = document.getElementById('new-mcq-correct')?.value;
-    const explanation = (document.getElementById('new-mcq-exp')?.value || '').trim();
-    const source_tag = (document.getElementById('new-mcq-source')?.value || '').trim() || 'Custom Added';
-
-    if (!question || !option_a || !option_b || !option_c || !option_d) {
-      this.showToast("Please fill in question text and all 4 options", 'warning');
-      return;
-    }
-
-    try {
-      const res = await this.apiFetch('/api/mcq', {
-        method: 'POST',
-        body: {
-          set_name: this.currentSet,
-          chapter_code,
-          topic,
-          question,
-          option_a,
-          option_b,
-          option_c,
-          option_d,
-          correct_option,
-          explanation,
-          source_tag,
-          section_group: this.currentSet === 'A' ? "Part I: Corporate Laws" : "Part I: Strategic Cost"
-        }
-      });
-      const data = await res.json();
-      if (data.success) {
-        this.showToast("MCQ added to repository!", 'success');
-        const form = document.getElementById('create-mcq-form');
-        if (form) form.reset();
-        this.fetchStats();
-        this.loadQBQuestions();
-      }
-    } catch (err) {
-      console.error(err);
-      this.showToast("Failed to add question", 'error');
-    }
-  },
-
-  async uploadCSV() {
-    const fileInput = document.getElementById('bulk-file-input');
-    if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
-      this.showToast("Please choose a CSV file first", 'warning');
-      return;
-    }
-
-    const file = fileInput.files[0];
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('set_name', this.currentSet);
-
-    try {
-      this.showToast("Uploading and validating questions...", 'info');
-      const res = await this.apiFetch('/api/upload', {
-        method: 'POST',
-        body: formData
-      });
-      const data = await res.json();
-      if (data.success) {
-        this.showToast(`Imported ${data.inserted} questions successfully!`, 'success');
-        fileInput.value = '';
-        this.fetchStats();
-        this.loadQBQuestions();
-      } else {
-        this.showToast(data.error || "Upload failed", 'error');
-      }
-    } catch (err) {
-      console.error(err);
-      this.showToast("Error uploading file", 'error');
     }
   },
 

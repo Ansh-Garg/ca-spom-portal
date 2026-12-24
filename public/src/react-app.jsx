@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
-import StudyRoom, { StudyRoomAlarmWatcher } from './study-room/StudyRoom.jsx';
 
 const fmtIN = (n) => {
   try {
@@ -682,9 +681,12 @@ function GlobalOverlays() {
       { label: 'Unified Review Queue (Due + Mistakes + Starred)', hint: 'Revision', fn: () => { close(); window.plFeatures?.openReviewQueue?.(); } },
       { label: 'My Private Notes (Search & Export)', hint: 'Notes', fn: () => { close(); window.plFeatures?.openNotesDrawer?.(); } },
       { label: 'One-Page Revision Sheet (Print / PDF)', hint: 'Print', fn: () => { close(); window.plFeatures?.openRevisionSheet?.(); } },
+      { label: 'Quick 10Q Practice Drill', hint: 'Practice', fn: () => { close(); window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); } },
+      { label: 'Open Mistakes Book', hint: 'Navigate', fn: () => { close(); window.app?.showTab?.('mistakes'); } },
       { label: 'Open CA Final Study Room (Targets, Calendar, Pomodoro)', hint: 'Study Room', fn: () => { close(); window.app?.showTab?.('study-room'); } },
       { label: 'Open Mocks', hint: 'Navigate', fn: () => { close(); window.app?.showTab?.('mocks'); } },
       { label: 'Open Progress & Mastery', hint: 'Navigate', fn: () => { close(); window.app?.showTab?.('progress'); } },
+      { label: 'Toggle Light / Dark Theme', hint: 'Theme', fn: () => { close(); window.app?.toggleTheme?.(); } },
       { label: 'Open Settings & Theme', hint: 'Settings', fn: () => { close(); window.plFeatures?.openSettingsPage?.('prefs'); } },
     ];
     subjects.filter((s) => s.is_published).forEach((s) => {
@@ -764,12 +766,7 @@ function mountShell() {
     ovHost.id = 'pl-react-overlay-host';
     document.body.appendChild(ovHost);
   }
-  _getRoot(ovHost).render(
-    <>
-      <GlobalOverlays />
-      <StudyRoomAlarmWatcher />
-    </>
-  );
+  _getRoot(ovHost).render(<GlobalOverlays />);
 }
 
 window.plReact = {
@@ -791,7 +788,18 @@ window.plReact = {
   },
   renderStudyRoom(hostEl) {
     if (!hostEl) return;
-    _getRoot(hostEl).render(<StudyRoom />);
+    if (window.plStudyRoom && window.plStudyRoom.render) {
+      window.plStudyRoom.render(hostEl);
+      return;
+    }
+    if (window.app && window.app._ensureStudyRoomLoaded) {
+      hostEl.innerHTML = '<div class="sr-lazy-skeleton" style="padding:24px"><div class="skeleton" style="height:260px;border-radius:12px"></div></div>';
+      window.app._ensureStudyRoomLoaded().then(() => {
+        if (window.plStudyRoom && window.plStudyRoom.render) {
+          window.plStudyRoom.render(hostEl);
+        }
+      });
+    }
   },
   refreshPaperBar() {
     mountShell();

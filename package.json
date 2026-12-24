@@ -4,7 +4,7 @@
   "private": true,
   "description": "PrepLedger CA Final SPOM practice and mock-test portal",
   "scripts": {
-    "build": "esbuild public/app.js public/features.js public/src/react-app.jsx public/styles.css public/design-system.css public/adaptive.css --bundle --minify --jsx=automatic --outdir=public/dist",
+    "build": "esbuild public/app.js public/features.js public/styles.css public/design-system.css public/adaptive.css --bundle --minify --outdir=public/dist && esbuild public/src/react-app.jsx public/src/study-room-entry.jsx --bundle --minify --splitting --format=esm --jsx=automatic --outdir=public/dist/src",
     "test": "python tests/test_unit_domain.py && python tests/test_characterization.py",
     "check": "python scripts/check.py"
   },
