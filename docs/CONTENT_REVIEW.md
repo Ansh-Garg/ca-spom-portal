@@ -1,6 +1,6 @@
 # Academic Content Review Report (`docs/CONTENT_REVIEW.md`)
 
-Generated: 2026-12-24 08:21 UTC by `scripts/audit_content.py` (rule engine: `app/domain/content_audit.py`).
+Generated: 2026-12-24 08:50 UTC by `scripts/audit_content.py` (rule engine: `app/domain/content_audit.py`).
 
 > Policy: Unreviewed or incomplete questions cannot be approved through `/api/admin/mcq/approve`. No distractor explanations are auto-fabricated.
 
@@ -8,19 +8,19 @@ Generated: 2026-12-24 08:21 UTC by `scripts/audit_content.py` (rule engine: `app
 
 | Metric | Count |
 | --- | ---: |
-| Total MCQs audited | 578 |
+| Total MCQs audited | 748 |
 | Backfilled `chapter_id` this run | 0 |
-| Currently `approved` | 135 |
-| Normalized `needs_review` (incl. legacy `Reviewed`) | 443 |
-| Passing all approval gates (`can_approve`) | 381 |
+| Currently `approved` | 134 |
+| Normalized `needs_review` (incl. legacy `Reviewed`) | 614 |
+| Passing all approval gates (`can_approve`) | 553 |
 | Invalid / empty answer keys | 0 |
-| Missing wrong-distractor reasons (MCQs) | 195 |
+| Missing wrong-distractor reasons (MCQs) | 194 |
 | Boilerplate distractor reasons (MCQs) | 1 |
 | Short / missing explanations (< 40 chars) | 22 |
 | Missing source or section reference | 0 |
-| Missing `chapter_id` / `chapter_code` mapping | 1 |
-| Potential duplicate stems | 4 |
-| Mean quality score (0–100) | 89.5 |
+| Missing `chapter_id` / `chapter_code` mapping | 0 |
+| Potential duplicate stems | 3 |
+| Mean quality score (0–100) | 91.9 |
 
 ## Missing Distractor Reasons (First 40 MCQs)
 
@@ -96,14 +96,13 @@ Generated: 2026-12-24 08:21 UTC by `scripts/audit_content.py` (rule engine: `app
 
 ## Missing Chapter Mapping
 
-- MCQ `#65` (B / `B_TOC`)
+- None. Every MCQ has a valid `chapter_id` and `chapter_code`.
 
 ## Potential Duplicate Stems
 
 - `A`: MCQ `#124` duplicates stem of `#28`
 - `A`: MCQ `#180` duplicates stem of `#28`
 - `A`: MCQ `#192` duplicates stem of `#94`
-- `FR`: MCQ `#899` duplicates stem of `#883`
 
 ## Boilerplate Distractor Reasons Flagged for Rewrite
 

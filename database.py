@@ -6609,24 +6609,32 @@ def set_system_flag(actor_id, actor_handle, key, value, ip=None, ua=None):
 
 
 def admin_search_mcqs(set_name=None, search="", limit=40):
-    """Search MCQs for Admin Console inline editor."""
+    """Search MCQs across all 8 papers for Admin Console inline editor."""
+    valid_sets = ("A", "B", "FR", "AFM", "AUDIT", "DT", "IDT", "IBS")
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
         sql = """
             SELECT id, set_name, chapter_code, topic, question, option_a, option_b, option_c, option_d,
-                   correct_option, explanation, section_ref, exam_tip, COALESCE(visibility, 'global') AS visibility
+                   correct_option, explanation, section_ref, exam_tip,
+                   COALESCE(visibility, 'global') AS visibility,
+                   COALESCE(review_status, 'needs_review') AS review_status
             FROM mcqs
             WHERE 1=1
         """
         params = []
-        if set_name and str(set_name).upper() in ("A", "B"):
+        if set_name and str(set_name).strip().upper() in valid_sets:
             sql += " AND set_name = ?"
-            params.append(str(set_name).upper())
+            params.append(str(set_name).strip().upper())
         if search:
-            q = f"%{search.strip().lower()}%"
-            sql += " AND (LOWER(question) LIKE ? OR LOWER(COALESCE(topic,'')) LIKE ? OR LOWER(chapter_code) LIKE ? OR CAST(id AS TEXT) = ?)"
-            params.extend([q, q, q, search.strip()])
+            raw = search.strip()
+            q = f"%{raw.lower()}%"
+            if raw.isdigit():
+                sql += " AND (id = ? OR LOWER(question) LIKE ? OR LOWER(COALESCE(topic,'')) LIKE ? OR LOWER(chapter_code) LIKE ?)"
+                params.extend([int(raw), q, q, q])
+            else:
+                sql += " AND (LOWER(question) LIKE ? OR LOWER(COALESCE(topic,'')) LIKE ? OR LOWER(chapter_code) LIKE ?)"
+                params.extend([q, q, q])
         sql += " ORDER BY id DESC LIMIT ?"
         params.append(max(1, min(100, int(limit or 40))))
         cursor.execute(sql, tuple(params))
@@ -6635,11 +6643,54 @@ def admin_search_mcqs(set_name=None, search="", limit=40):
         conn.close()
 
 
+def admin_get_mcq(mcq_id):
+    """Return full MCQ details, content-audit breakdown, available chapters, and version history."""
+    from app.domain.content_audit import audit_mcq
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM mcqs WHERE id = ?", (int(mcq_id),))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        mcq = dict(row)
+        audit = audit_mcq(mcq)
+        cursor.execute(
+            "SELECT code, name, section_group, subject_id FROM chapters WHERE set_name = ? ORDER BY order_seq ASC, code ASC",
+            (mcq.get("set_name") or "A",),
+        )
+        chapters = [dict(r) for r in cursor.fetchall()]
+        cursor.execute(
+            "SELECT id, edited_by_user_id, reason, created_at FROM mcq_versions WHERE mcq_id = ? ORDER BY id DESC LIMIT 10",
+            (int(mcq_id),),
+        )
+        versions = [dict(r) for r in cursor.fetchall()]
+        cursor.execute(
+            """
+            SELECT qr.id, qr.reason, qr.details, qr.status, qr.created_at, u.handle
+            FROM question_reports qr
+            LEFT JOIN users u ON qr.user_id = u.user_id
+            WHERE qr.mcq_id = ? AND qr.status = 'open'
+            ORDER BY qr.created_at DESC
+            """,
+            (int(mcq_id),),
+        )
+        open_reports = [dict(r) for r in cursor.fetchall()]
+        return {"mcq": mcq, "audit": audit, "chapters": chapters, "versions": versions, "open_reports": open_reports}
+    finally:
+        conn.close()
+
+
 def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
-    """Update editable MCQ fields from Admin Console with answer-key versioning & audit."""
-    allowed = ("set_name", "chapter_code", "topic", "question", "option_a", "option_b", "option_c", "option_d",
-               "correct_option", "explanation", "why_incorrect_a", "why_incorrect_b", "why_incorrect_c", "why_incorrect_d",
-               "section_ref", "source_url_or_ref", "exam_tip", "visibility")
+    """Update editable MCQ fields from Admin Console with chapter/subject sync, answer-key versioning & audit."""
+    allowed = (
+        "set_name", "chapter_code", "topic", "question",
+        "option_a", "option_b", "option_c", "option_d",
+        "correct_option", "explanation",
+        "why_incorrect_a", "why_incorrect_b", "why_incorrect_c", "why_incorrect_d",
+        "section_ref", "source_url_or_ref", "source_tag", "exam_tip",
+        "difficulty", "visibility", "case_scenario",
+    )
     updates = {}
     for k in allowed:
         if k in fields and fields[k] is not None:
@@ -6647,10 +6698,24 @@ def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
             if k in ("set_name", "correct_option"):
                 val = val.upper()
             updates[k] = val
+    if "marks" in fields and fields["marks"] not in (None, ""):
+        try:
+            mv = int(fields["marks"])
+            if mv < 1 or mv > 20:
+                return False, "marks must be between 1 and 20."
+            updates["marks"] = mv
+        except (TypeError, ValueError):
+            return False, "Invalid marks value."
+    if "is_case_study" in fields and fields["is_case_study"] is not None:
+        updates["is_case_study"] = 1 if fields["is_case_study"] in (True, 1, "1", "true") else 0
     if "correct_option" in updates and updates["correct_option"] not in ("A", "B", "C", "D"):
         return False, "correct_option must be A, B, C, or D."
     if "set_name" in updates and updates["set_name"] not in ("A", "B", "FR", "AFM", "AUDIT", "DT", "IDT", "IBS"):
         return False, "Invalid set_name."
+    if "visibility" in updates and updates["visibility"] not in ("global", "pending_review", "hidden"):
+        return False, "visibility must be global, pending_review, or hidden."
+    if "case_scenario" in updates and "is_case_study" not in updates:
+        updates["is_case_study"] = 1 if updates["case_scenario"] else 0
     if not updates:
         return False, "No fields to update."
 
@@ -6665,6 +6730,25 @@ def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
         if not old_row:
             return False, "MCQ not found."
         old_d = dict(old_row)
+
+        # Keep subject_id and chapter_id strictly in sync when paper or chapter_code changes
+        eff_set = updates.get("set_name") or old_d.get("set_name") or "A"
+        eff_ch = updates.get("chapter_code") if "chapter_code" in updates else (old_d.get("chapter_code") or "")
+        if "set_name" in updates or "chapter_code" in updates:
+            sub_code = "SCPM_SPOM" if eff_set == "B" else ("LAW_SPOM" if eff_set == "A" else eff_set)
+            cursor.execute("SELECT id FROM subjects WHERE UPPER(code) = ?", (sub_code,))
+            sr = cursor.fetchone()
+            if sr:
+                updates["subject_id"] = int(dict(sr)["id"])
+            if eff_ch:
+                cursor.execute("SELECT id, section_group FROM chapters WHERE set_name = ? AND code = ?", (eff_set, eff_ch))
+                cr = cursor.fetchone()
+                if cr:
+                    cd = dict(cr)
+                    updates["chapter_id"] = int(cd["id"])
+                    if cd.get("section_group"):
+                        updates["section_group"] = cd["section_group"]
+
         key_changed = "correct_option" in updates and updates["correct_option"] != (old_d.get("correct_option") or "").upper()
         if key_changed:
             if len(reason) < 10:
@@ -6691,9 +6775,51 @@ def admin_update_mcq(actor_id, actor_handle, mcq_id, fields, ip=None, ua=None):
     finally:
         conn.close()
     log_admin_audit(actor_id, actor_handle, "content.mcq_key_change" if key_changed else "content.mcq_edit", "mcq", mcq_id,
-                    before={"correct_option": old_d.get("correct_option"), "visibility": old_d.get("visibility")},
+                    before={"correct_option": old_d.get("correct_option"), "visibility": old_d.get("visibility"), "chapter_code": old_d.get("chapter_code")},
                     after=updates, reason=reason, ip=ip, user_agent=ua)
     return True, "MCQ updated."
+
+
+def admin_delete_mcq(actor_id, actor_handle, mcq_id, reason="", ip=None, ua=None):
+    """Delete an MCQ from Admin Console after snapshotting full record to mcq_versions & auditing."""
+    reason_clean = str(reason or "").strip()
+    if len(reason_clean) < 5:
+        return False, "Deletion reason must be at least 5 characters."
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM mcqs WHERE id = ?", (int(mcq_id),))
+        old_row = cursor.fetchone()
+        if not old_row:
+            return False, "MCQ not found."
+        old_d = dict(old_row)
+        cursor.execute(
+            """
+            INSERT INTO mcq_versions (mcq_id, edited_by_user_id, reason, snapshot_json)
+            VALUES (?, ?, ?, ?)
+            """,
+            (int(mcq_id), actor_id, f"DELETED: {reason_clean}", json.dumps(old_d, default=str)),
+        )
+        cursor.execute("DELETE FROM question_reports WHERE mcq_id = ?", (int(mcq_id),))
+        cursor.execute("DELETE FROM bookmarks WHERE mcq_id = ?", (int(mcq_id),))
+        cursor.execute("DELETE FROM mistakes_book WHERE mcq_id = ?", (int(mcq_id),))
+        cursor.execute("DELETE FROM question_progress WHERE mcq_id = ?", (int(mcq_id),))
+        cursor.execute("DELETE FROM attempt_events WHERE question_id = ?", (int(mcq_id),))
+        cursor.execute("DELETE FROM question_state WHERE question_id = ?", (int(mcq_id),))
+        cursor.execute("DELETE FROM mcqs WHERE id = ?", (int(mcq_id),))
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+    log_admin_audit(
+        actor_id, actor_handle, "content.mcq_delete", "mcq", mcq_id,
+        before={"set_name": old_d.get("set_name"), "chapter_code": old_d.get("chapter_code"), "question": (old_d.get("question") or "")[:160]},
+        after={"deleted": True},
+        reason=reason_clean, ip=ip, user_agent=ua,
+    )
+    return True, f"MCQ #{mcq_id} deleted."
 
 
 def admin_get_user_detail(target_user_id):

@@ -919,6 +919,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 return
             from app.domain.content_audit import audit_mcq, summarize_content_audit
             flt = (query.get('filter', [''])[0] or '').strip().lower()
+            set_flt = (query.get('set', [''])[0] or '').strip().upper()
             with database.db_conn() as conn:
                 cur = conn.cursor()
                 cur.execute("SELECT id, set_name, chapter_code, chapter_id, subject_id, topic, question, option_a, option_b, option_c, option_d, correct_option, explanation, why_incorrect_a, why_incorrect_b, why_incorrect_c, why_incorrect_d, source_tag, source_url_or_ref, section_ref, review_status FROM mcqs ORDER BY id ASC")
@@ -926,6 +927,8 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             summary = summarize_content_audit(all_rows)
             items = []
             for r in all_rows:
+                if set_flt and str(r.get("set_name") or "").upper() != set_flt:
+                    continue
                 a = audit_mcq(r)
                 if flt == "missing_distractors" and not a["missing_distractors"]:
                     continue
@@ -942,18 +945,35 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
                 if flt == "approved" and a["review_status"] != "approved":
                     continue
                 items.append({**a, "question": (r.get("question") or "")[:140]})
-                if len(items) >= 60:
+                if len(items) >= 80:
                     break
             self.send_json({"success": True, "summary": summary, "items": items})
+            return
+
+        if path == "/api/admin/mcq":
+            if not self._require_permission("content.review", sess, profile):
+                return
+            mcq_id, err_m = parse_int_param(query.get('id', [None])[0], 0, 1, 10**12, "id")
+            if err_m:
+                self.send_json({"success": False, "error": err_m}, status_code=400)
+                return
+            detail = database.admin_get_mcq(mcq_id)
+            if not detail:
+                self.send_json({"success": False, "error": "MCQ not found."}, status_code=404)
+                return
+            self.send_json({"success": True, "data": detail})
             return
 
         if path == "/api/admin/mcqs":
             if not self._require_permission("content.review", sess, profile):
                 return
-            _, s_flt, _ = self._resolve_subject_from_query(query, path, allow_none=True)
+            raw_set = (query.get('set', [''])[0] or query.get('set_name', [''])[0] or '').strip().upper()
             q_str = query.get('q', [''])[0]
-            limit = int(query.get('limit', [40])[0] or 40)
-            self.send_json({"success": True, "data": database.admin_search_mcqs(set_name=s_flt or '', search=q_str, limit=limit)})
+            limit, err_l = parse_int_param(query.get('limit', [40])[0], 40, 1, 100, "limit")
+            if err_l:
+                self.send_json({"success": False, "error": err_l}, status_code=400)
+                return
+            self.send_json({"success": True, "data": database.admin_search_mcqs(set_name=raw_set, search=q_str, limit=limit)})
             return
 
         if path == "/api/admin/analytics/funnel":
@@ -2769,6 +2789,29 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
             self.send_json({"success": ok, "message": msg}, status_code=200 if ok else 400)
             return
 
+        elif path == "/api/admin/mcq/delete":
+            if not self._require_permission("content.review", sess, profile, sensitive=True):
+                return
+            if not self._require_step_up(sess):
+                return
+            data = self._read_json_body(body_bytes)
+            if data is None:
+                return
+            mcq_id, err_m = parse_int_param(data.get('id') or data.get('mcq_id'), 0, 1, 10**12, "mcq_id")
+            if err_m:
+                self.send_json({"success": False, "error": err_m}, status_code=400)
+                return
+            ok, msg = database.admin_delete_mcq(
+                user_id, profile.get("handle"), mcq_id,
+                reason=data.get("reason", ""),
+                ip=self.get_client_ip(), ua=self.headers.get("User-Agent", ""),
+            )
+            if ok:
+                _invalidate_global_cache()
+                _CACHE.invalidate_prefix("user:")
+            self.send_json({"success": ok, "message": msg, "error": None if ok else msg}, status_code=200 if ok else 400)
+            return
+
         elif path == "/api/admin/subject/publish":
             if not self._require_permission("content.edit", sess, profile):
                 return
@@ -3223,41 +3266,12 @@ def run_server(port=PORT):
             seed_intelligence.seed_intelligence()
         except Exception as e:
             print(f"[seed_intelligence] warning: {e}")
-        # Idempotently seed & publish CA Final Papers 3 (AUDIT), 4 (DT), 5 (IDT) on fresh deploys (e.g., Render + Neon)
+        # Idempotently seed & publish ALL curated CA Final & SPOM trap banks on fresh deploys / expansions (Render + Neon)
         try:
-            ca_seed_specs = [
-                ("AUDIT", "ca_final_audit_seed.json", "scripts.seed_ca_final_audit", "seed_audit"),
-                ("DT", "ca_final_dt_seed.json", "scripts.seed_ca_final_dt", "seed_dt"),
-                ("IDT", "ca_final_idt_seed.json", "scripts.seed_ca_final_idt", "seed_idt"),
-            ]
-            seeded_any = False
-            for code, json_file, mod_name, fn_name in ca_seed_specs:
-                seed_json = os.path.join(BASE_DIR, "data", json_file)
-                if not os.path.exists(seed_json):
-                    continue
-                with open(seed_json, "r", encoding="utf-8") as sf:
-                    meta = json.load(sf)
-                exp_ch = len(meta.get("chapters") or [])
-                exp_m = len(meta.get("mcqs") or [])
-                with database.db_conn() as conn:
-                    cur = conn.cursor()
-                    cur.execute("SELECT id, is_published FROM subjects WHERE UPPER(code) = ?", (code,))
-                    sr = cur.fetchone()
-                    if not sr:
-                        continue
-                    s_info = dict(sr)
-                    cur.execute("SELECT COUNT(*) AS c FROM chapters WHERE set_name = ?", (code,))
-                    have_ch = int(dict(cur.fetchone())["c"])
-                    cur.execute("SELECT COUNT(*) AS c FROM mcqs WHERE set_name = ?", (code,))
-                    have_m = int(dict(cur.fetchone())["c"])
-                    is_pub = bool(s_info.get("is_published"))
-                if have_ch < exp_ch or have_m < exp_m or not is_pub:
-                    mod = __import__(mod_name, fromlist=[fn_name])
-                    res = getattr(mod, fn_name)(publish=True)
-                    print(f"[ca-final-seed] {code}: {res}")
-                    seeded_any = True
-            if seeded_any:
-                database._invalidate_subject_ctx_cache()
+            from scripts.seed_subject_banks import seed_all
+            seed_res = seed_all(only_pending=True)
+            if seed_res.get("banks") or any(seed_res.get("hygiene", {}).values()):
+                print(f"[subject-banks-seed] {seed_res}")
                 _CACHE.invalidate_prefix("global:")
             with database.db_conn() as conn:
                 cur = conn.cursor()
@@ -3265,12 +3279,12 @@ def run_server(port=PORT):
                 counts_summary = ", ".join(f"{dict(r)['set_name']}={dict(r)['c']}" for r in cur.fetchall())
             print(f"[startup-subjects] mcqs: {counts_summary}")
         except Exception as e:
-            print(f"[ca-final-seed] warning: {e}")
+            print(f"[subject-banks-seed] warning: {e}")
         try:
             ls = database.get_landing_stats()
             p_ls = {"success": True, "data": ls}
             _CACHE.set("global:landing_stats", p_ls, ttl_sec=300, etag='"' + hashlib.md5(json.dumps(p_ls, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"')
-            for s_name in (None, 'A', 'B', 'FR', 'AUDIT', 'DT', 'IDT'):
+            for s_name in (None, 'A', 'B', 'FR', 'AFM', 'AUDIT', 'DT', 'IDT', 'IBS'):
                 ch = database.get_chapters(s_name)
                 p_ch = {"success": True, "data": ch}
                 _CACHE.set(f"global:chapters:{s_name or 'all'}", p_ch, ttl_sec=300, etag='"' + hashlib.md5(json.dumps(p_ch, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"')

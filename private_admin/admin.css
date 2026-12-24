@@ -287,4 +287,58 @@ html, body {
     text-align: left;
     flex-shrink: 0;
   }
+  .adm-row-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+}
+
+/* MCQ Editor, Report Actions & Issue Badges */
+.adm-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+}
+.adm-textarea {
+  min-height: 76px;
+  padding: 9px 12px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--rad-md, 10px);
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.45;
+  resize: vertical;
+  width: 100%;
+}
+.adm-mcq-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+.adm-mcq-opt-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+.adm-key-guard {
+  padding: 12px;
+  border: 1px solid var(--ds-bronze, #8b6a44);
+  border-radius: var(--rad-md, 10px);
+  background: var(--ds-surface-2);
+}
+.adm-issues-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.adm-ver-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--ds-text-muted);
 }

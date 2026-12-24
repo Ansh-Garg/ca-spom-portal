@@ -631,6 +631,7 @@ const app = {
     document.body.classList.toggle('sr-workspace-active', inStudyRoom);
     if (!authenticated) {
       document.body.classList.remove('sr-workspace-active');
+      this._userPickedTab = false;
     }
     if (landing) landing.style.display = authenticated ? 'none' : 'block';
     if (shell) shell.style.display = authenticated ? 'block' : 'none';
@@ -709,8 +710,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261224a', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261224a', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261224b', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261224b', 'pl-features-bundle')
     ]);
   },
 
@@ -1151,7 +1152,9 @@ const app = {
     // Respect user's saved default landing page (Dashboard by default; Study Room optional in Settings)
     const srPrefs = (window.plFeatures?.prefs?.prefs?.study_room_settings) || {};
     const landing = srPrefs.default_landing === 'study-room' ? 'study-room' : 'home';
-    this.showTab(landing);
+    if (!this._userPickedTab) {
+      this.showTab(landing, { auto: true });
+    }
     if (window.plFeatures) {
       await window.plFeatures.initAfterAuth();
     }
@@ -1989,7 +1992,8 @@ const app = {
   },
 
   // Tab View Routing
-  showTab(tabName) {
+  showTab(tabName, opts = {}) {
+    if (!opts || !opts.auto) this._userPickedTab = true;
     if (this.mockExam.active && tabName !== 'mock') {
       if (!confirm("Leave this running mock exam? Your current responses will remain paused until submitted.")) {
         return;

@@ -530,6 +530,10 @@
             <div class="adm-kpi"><div class="adm-kpi-val">${esc(auditSum.missing_distractors_count ?? 0)}</div><div class="adm-kpi-lbl">Missing distractors</div></div>
           </div>
           <div class="adm-filter-bar">
+            <select id="adm-audit-set" class="adm-select" aria-label="Filter audit queue by paper" onchange="if(adm._lastAuditFilter) adm.loadAuditQueue(adm._lastAuditFilter)">
+              <option value="">All papers</option>
+              ${['A', 'B', 'FR', 'AFM', 'AUDIT', 'DT', 'IDT', 'IBS'].map((p) => `<option value="${p}" ${this._lastAuditSet === p ? 'selected' : ''}>${p}</option>`).join('')}
+            </select>
             <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.loadAuditQueue('missing_distractors')">Missing distractors</button>
             <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.loadAuditQueue('short_explanation')">Short explanation</button>
             <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.loadAuditQueue('boilerplate')">Boilerplate</button>
@@ -537,6 +541,18 @@
             <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.loadAuditQueue('approvable')">Ready to approve</button>
           </div>
           <div id="adm-audit-queue"></div>
+        </div>
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <h3 style="margin-top:0">Search, Edit &amp; Delete MCQs</h3>
+          <form class="adm-filter-bar" onsubmit="event.preventDefault(); adm.searchMcqs()">
+            <select id="adm-mcq-set" class="adm-select" aria-label="Filter MCQs by paper">
+              <option value="">All papers</option>
+              ${['A', 'B', 'FR', 'AFM', 'AUDIT', 'DT', 'IDT', 'IBS'].map((p) => `<option value="${p}">${p}</option>`).join('')}
+            </select>
+            <input id="adm-mcq-q" type="search" class="adm-input" style="flex:1;min-width:180px" placeholder="Search by ID, chapter, topic, or stem..." aria-label="Search MCQs">
+            <button type="submit" class="ui-btn ui-btn--primary adm-ctl">Search</button>
+          </form>
+          <div id="adm-mcq-search-results"><p class="adm-muted-sm">Enter a paper, ID, chapter code, or keyword to inspect, edit, or delete any MCQ.</p></div>
         </div>
         <div class="ui-card" style="padding:16px;margin-bottom:14px">
           <h3 style="margin-top:0">Paper Publish Control</h3>
@@ -552,10 +568,12 @@
           <h3 style="margin-top:0">Pending MCQs (${pending.length})</h3>
           ${pending.map((m) => `
             <div class="adm-attn-item">
-              <span><strong>#${m.id}</strong> (${esc(m.set_name)}/${esc(m.chapter_code)}): ${esc(m.question)}</span>
-              <div style="display:flex;gap:6px">
+              <span style="flex:1;min-width:180px"><strong>#${m.id}</strong> (${esc(m.set_name)}/${esc(m.chapter_code)}): ${esc(m.question)}</span>
+              <div class="adm-row-actions">
+                <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.openMcqEditor(${m.id})">Edit</button>
                 <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.modMcq(${m.id}, true)">Approve</button>
-                <button type="button" class="ui-btn ui-btn--danger adm-ctl" onclick="adm.modMcq(${m.id}, false)">Reject</button>
+                <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.modMcq(${m.id}, false)">Reject</button>
+                <button type="button" class="ui-btn ui-btn--danger adm-ctl" onclick="adm.openMcqDelete(${m.id})">Delete</button>
               </div>
             </div>`).join('') || '<p class="adm-muted-sm">No pending MCQs.</p>'}
         </div>
@@ -563,36 +581,279 @@
           <h3 style="margin-top:0">Open Reports (${reports.length})</h3>
           ${reports.map((r) => `
             <div class="adm-attn-item">
-              <span><strong>MCQ #${r.mcq_id}</strong> · ${esc(r.reason)} · @${esc(r.handle || 'user')}</span>
-              <div style="display:flex;gap:6px">
+              <span style="flex:1;min-width:180px">
+                <strong>MCQ #${r.mcq_id}</strong> (${esc(r.set_name || '')}/${esc(r.chapter_code || '')}) · ${esc(r.reason)} · @${esc(r.handle || 'user')}
+                ${r.details ? `<div class="adm-muted-sm" style="margin:2px 0 0">${esc(r.details)}</div>` : ''}
+                ${r.mcq_question ? `<div class="adm-muted-sm" style="margin:2px 0 0">${esc(String(r.mcq_question).slice(0, 140))}</div>` : ''}
+              </span>
+              <div class="adm-row-actions">
+                <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.openMcqEditor(${r.mcq_id})">Edit MCQ</button>
+                <button type="button" class="ui-btn ui-btn--danger adm-ctl" onclick="adm.openMcqDelete(${r.mcq_id})">Delete MCQ</button>
                 <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.resolveRep(${r.id}, 'resolved')">Mark Fixed</button>
                 <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.resolveRep(${r.id}, 'dismissed')">Dismiss</button>
               </div>
             </div>`).join('') || '<p class="adm-muted-sm">No open reports.</p>'}
         </div>`;
+      if (this._lastAuditFilter) {
+        this.loadAuditQueue(this._lastAuditFilter);
+      }
     },
 
     async loadAuditQueue(filter) {
       const box = document.getElementById('adm-audit-queue');
       if (!box) return;
-      const r = await api(`/api/admin/content/audit?filter=${encodeURIComponent(filter || '')}`);
+      this._lastAuditFilter = filter || '';
+      const setSel = document.getElementById('adm-audit-set');
+      this._lastAuditSet = setSel ? setSel.value : (this._lastAuditSet || '');
+      const qs = new URLSearchParams();
+      if (filter) qs.set('filter', filter);
+      if (this._lastAuditSet) qs.set('set', this._lastAuditSet);
+      const r = await api(`/api/admin/content/audit?${qs.toString()}`);
       const items = r.items || [];
       box.innerHTML = items.length ? `
         <div class="adm-table-wrap">
           <table class="adm-table">
             <thead><tr><th>ID</th><th>Paper/Ch</th><th>Score</th><th>Issues</th><th>Action</th></tr></thead>
             <tbody>
-              ${items.slice(0, 30).map((it) => `
+              ${items.slice(0, 40).map((it) => `
                 <tr>
                   <td data-label="ID">#${it.id}</td>
-                  <td data-label="Paper">${esc(it.set_name)}/${esc(it.chapter_code)}</td>
+                  <td data-label="Paper">${esc(it.set_name)}/${esc(it.chapter_code || '—')}</td>
                   <td data-label="Score">${it.quality_score}</td>
                   <td data-label="Issues">${esc((it.issues || []).join(', ') || 'None')}</td>
-                  <td data-label="Action">${it.can_approve ? `<button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.modMcq(${it.id}, true)">Approve</button>` : '<span class="adm-badge adm-badge--danger">Blocked</span>'}</td>
+                  <td data-label="Action">
+                    <div class="adm-row-actions">
+                      <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.openMcqEditor(${it.id})">Edit</button>
+                      ${it.can_approve ? `<button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.modMcq(${it.id}, true)">Approve</button>` : '<span class="adm-badge adm-badge--danger">Blocked</span>'}
+                      <button type="button" class="ui-btn ui-btn--danger adm-ctl" onclick="adm.openMcqDelete(${it.id})">Delete</button>
+                    </div>
+                  </td>
                 </tr>`).join('')}
             </tbody>
           </table>
         </div>` : '<p class="adm-muted-sm">No items match this filter.</p>';
+    },
+
+    async searchMcqs() {
+      const box = document.getElementById('adm-mcq-search-results');
+      if (!box) return;
+      const setVal = (document.getElementById('adm-mcq-set')?.value || '').trim();
+      const qVal = (document.getElementById('adm-mcq-q')?.value || '').trim();
+      const qs = new URLSearchParams({ limit: '40' });
+      if (setVal) qs.set('set', setVal);
+      if (qVal) qs.set('q', qVal);
+      const r = await api(`/api/admin/mcqs?${qs.toString()}`);
+      const rows = r.data || [];
+      box.innerHTML = rows.length ? `
+        <div class="adm-table-wrap">
+          <table class="adm-table">
+            <thead><tr><th>ID</th><th>Paper/Ch</th><th>Question</th><th>Key</th><th>Action</th></tr></thead>
+            <tbody>
+              ${rows.map((m) => `
+                <tr>
+                  <td data-label="ID">#${m.id}</td>
+                  <td data-label="Paper">${esc(m.set_name)}/${esc(m.chapter_code || '—')}</td>
+                  <td data-label="Question">${esc(String(m.question || '').slice(0, 110))}</td>
+                  <td data-label="Key"><span class="adm-badge">${esc(m.correct_option)}</span></td>
+                  <td data-label="Action">
+                    <div class="adm-row-actions">
+                      <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="adm.openMcqEditor(${m.id})">Edit</button>
+                      <button type="button" class="ui-btn ui-btn--danger adm-ctl" onclick="adm.openMcqDelete(${m.id})">Delete</button>
+                    </div>
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>` : '<p class="adm-muted-sm">No MCQs matched your search.</p>';
+    },
+
+    async openMcqEditor(id) {
+      const modal = document.getElementById('adm-detail-modal');
+      const title = document.getElementById('adm-detail-title');
+      const body = document.getElementById('adm-detail-body');
+      if (!modal || !body) return;
+      title.textContent = `Edit MCQ #${id}`;
+      body.innerHTML = '<div class="ui-skeleton" style="height:180px"></div>';
+      modal.hidden = false;
+
+      const r = await api(`/api/admin/mcq?id=${encodeURIComponent(id)}`);
+      if (!r || !r.success || !r.data) {
+        body.innerHTML = `<p class="adm-err">${esc((r && r.error) || 'Could not load MCQ.')}</p>`;
+        return;
+      }
+      const { mcq, audit, chapters = [], versions = [], open_reports = [] } = r.data;
+      this._editingMcq = { id: mcq.id, origKey: String(mcq.correct_option || 'A').toUpperCase() };
+      const issues = (audit && audit.issues) || [];
+      const chOptions = chapters.map((c) => `<option value="${esc(c.code)}" ${c.code === mcq.chapter_code ? 'selected' : ''}>${esc(c.code)} — ${esc(c.name)}</option>`).join('');
+      const hasCurrentCh = chapters.some((c) => c.code === mcq.chapter_code);
+
+      body.innerHTML = `
+        <div class="adm-issues-strip">
+          <span class="adm-badge ${audit?.can_approve ? 'adm-badge--ok' : 'adm-badge--danger'}">Quality: ${esc(audit?.quality_score ?? 0)}/100 · ${audit?.can_approve ? 'Ready' : 'Blocked'}</span>
+          ${issues.map((iss) => `<span class="adm-badge adm-badge--warn">${esc(iss)}</span>`).join('')}
+          ${open_reports.length ? `<span class="adm-badge adm-badge--danger">${open_reports.length} open report(s)</span>` : ''}
+        </div>
+        ${open_reports.length ? `<div class="adm-key-guard" style="margin-bottom:10px"><strong>Reported issues:</strong>${open_reports.map((rp) => `<div class="adm-muted-sm" style="margin:4px 0 0">@${esc(rp.handle || 'user')} · ${esc(rp.reason)}${rp.details ? `: ${esc(rp.details)}` : ''}</div>`).join('')}</div>` : ''}
+        <form id="adm-mcq-edit-form" class="adm-col" onsubmit="event.preventDefault(); adm.saveMcqEdit(${mcq.id}, false)">
+          <div class="adm-mcq-form-grid">
+            <label class="adm-field"><span>Paper</span>
+              <select name="set_name" class="adm-select">
+                ${['A', 'B', 'FR', 'AFM', 'AUDIT', 'DT', 'IDT', 'IBS'].map((p) => `<option value="${p}" ${String(mcq.set_name || '').toUpperCase() === p ? 'selected' : ''}>${p}</option>`).join('')}
+              </select>
+            </label>
+            <label class="adm-field"><span>Chapter</span>
+              <select name="chapter_code" class="adm-select">
+                ${!hasCurrentCh ? `<option value="${esc(mcq.chapter_code || '')}" selected>${esc(mcq.chapter_code || '(unmapped)')}</option>` : ''}
+                ${chOptions}
+              </select>
+            </label>
+            <label class="adm-field"><span>Correct Option</span>
+              <select name="correct_option" id="adm-edit-correct-opt" class="adm-select" onchange="adm.toggleKeyGuard()">
+                ${['A', 'B', 'C', 'D'].map((o) => `<option value="${o}" ${String(mcq.correct_option || '').toUpperCase() === o ? 'selected' : ''}>${o}</option>`).join('')}
+              </select>
+            </label>
+            <label class="adm-field"><span>Marks</span>
+              <input name="marks" type="number" min="1" max="20" class="adm-input" value="${esc(mcq.marks || 2)}">
+            </label>
+            <label class="adm-field"><span>Difficulty</span>
+              <select name="difficulty" class="adm-select">
+                ${['Easy', 'Moderate', 'Hard', 'Challenging'].map((df) => `<option value="${df}" ${String(mcq.difficulty || 'Moderate') === df ? 'selected' : ''}>${df}</option>`).join('')}
+              </select>
+            </label>
+            <label class="adm-field"><span>Visibility</span>
+              <select name="visibility" class="adm-select">
+                ${['global', 'pending_review', 'hidden'].map((v) => `<option value="${v}" ${String(mcq.visibility || 'global') === v ? 'selected' : ''}>${v}</option>`).join('')}
+              </select>
+            </label>
+          </div>
+          <label class="adm-field"><span>Topic</span>
+            <input name="topic" type="text" class="adm-input" value="${esc(mcq.topic || '')}">
+          </label>
+          <label class="adm-field"><span>Case Scenario (optional — leave blank for standalone MCQ)</span>
+            <textarea name="case_scenario" class="adm-textarea" rows="3">${esc(mcq.case_scenario || '')}</textarea>
+          </label>
+          <label class="adm-field"><span>Question Stem</span>
+            <textarea name="question" class="adm-textarea" rows="3" required>${esc(mcq.question || '')}</textarea>
+          </label>
+          <div class="adm-mcq-opt-grid">
+            <label class="adm-field"><span>Option A</span><textarea name="option_a" class="adm-textarea" rows="2" required>${esc(mcq.option_a || '')}</textarea></label>
+            <label class="adm-field"><span>Option B</span><textarea name="option_b" class="adm-textarea" rows="2" required>${esc(mcq.option_b || '')}</textarea></label>
+            <label class="adm-field"><span>Option C</span><textarea name="option_c" class="adm-textarea" rows="2" required>${esc(mcq.option_c || '')}</textarea></label>
+            <label class="adm-field"><span>Option D</span><textarea name="option_d" class="adm-textarea" rows="2" required>${esc(mcq.option_d || '')}</textarea></label>
+          </div>
+          <label class="adm-field"><span>Explanation (min 40 chars to approve)</span>
+            <textarea name="explanation" class="adm-textarea" rows="3">${esc(mcq.explanation || '')}</textarea>
+          </label>
+          <div class="adm-mcq-opt-grid">
+            <label class="adm-field"><span>Why Incorrect A (leave blank if A is correct)</span><textarea name="why_incorrect_a" class="adm-textarea" rows="2">${esc(mcq.why_incorrect_a || '')}</textarea></label>
+            <label class="adm-field"><span>Why Incorrect B (leave blank if B is correct)</span><textarea name="why_incorrect_b" class="adm-textarea" rows="2">${esc(mcq.why_incorrect_b || '')}</textarea></label>
+            <label class="adm-field"><span>Why Incorrect C (leave blank if C is correct)</span><textarea name="why_incorrect_c" class="adm-textarea" rows="2">${esc(mcq.why_incorrect_c || '')}</textarea></label>
+            <label class="adm-field"><span>Why Incorrect D (leave blank if D is correct)</span><textarea name="why_incorrect_d" class="adm-textarea" rows="2">${esc(mcq.why_incorrect_d || '')}</textarea></label>
+          </div>
+          <div class="adm-mcq-form-grid">
+            <label class="adm-field"><span>Section / Standard Ref</span><input name="section_ref" type="text" class="adm-input" value="${esc(mcq.section_ref || '')}"></label>
+            <label class="adm-field"><span>Source Ref / URL</span><input name="source_url_or_ref" type="text" class="adm-input" value="${esc(mcq.source_url_or_ref || '')}"></label>
+          </div>
+          <label class="adm-field"><span>Exam Tip</span><textarea name="exam_tip" class="adm-textarea" rows="2">${esc(mcq.exam_tip || '')}</textarea></label>
+          <div id="adm-key-guard-box" class="adm-key-guard" hidden>
+            <strong>Answer-key change requires justification (step-up auth applies):</strong>
+            <div class="adm-mcq-form-grid" style="margin-top:8px">
+              <label class="adm-field"><span>Reason (min 10 chars)</span><input name="reason" id="adm-edit-reason" type="text" class="adm-input" placeholder="Why is the answer key changing?"></label>
+              <label class="adm-field"><span>Source Reference</span><input name="source_ref" id="adm-edit-src" type="text" class="adm-input" value="${esc(mcq.section_ref || mcq.source_url_or_ref || '')}" placeholder="e.g. ICAI SM Ch 5 / Sec 143(12)"></label>
+            </div>
+          </div>
+          <div id="adm-mcq-edit-err" class="adm-err" style="display:none"></div>
+          <div class="adm-modal-actions" style="justify-content:space-between;flex-wrap:wrap">
+            <button type="button" class="ui-btn ui-btn--danger adm-ctl" onclick="adm.openMcqDelete(${mcq.id})">Delete MCQ</button>
+            <div class="adm-row-actions">
+              <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="document.getElementById('adm-detail-modal').hidden=true">Cancel</button>
+              <button type="submit" class="ui-btn ui-btn--secondary adm-ctl">Save Changes</button>
+              <button type="button" class="ui-btn ui-btn--primary adm-ctl" onclick="adm.saveMcqEdit(${mcq.id}, true)">Save &amp; Approve</button>
+            </div>
+          </div>
+        </form>
+        ${versions.length ? `<div style="margin-top:14px;border-top:1px solid var(--ds-border);padding-top:10px"><strong>Version History (${versions.length})</strong><ul class="adm-ver-list">${versions.map((v) => `<li>${esc(fmtDate(v.created_at))} — ${esc(v.reason || 'edit')} (${esc(v.edited_by_user_id || '')})</li>`).join('')}</ul></div>` : ''}`;
+    },
+
+    toggleKeyGuard() {
+      const box = document.getElementById('adm-key-guard-box');
+      const sel = document.getElementById('adm-edit-correct-opt');
+      if (!box || !sel || !this._editingMcq) return;
+      box.hidden = sel.value.toUpperCase() === this._editingMcq.origKey;
+    },
+
+    async saveMcqEdit(id, approveAfter = false) {
+      const form = document.getElementById('adm-mcq-edit-form');
+      const errEl = document.getElementById('adm-mcq-edit-err');
+      if (!form) return;
+      if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+      const fd = new FormData(form);
+      const payload = { id };
+      for (const [k, v] of fd.entries()) payload[k] = String(v);
+      const r = await api('/api/admin/mcq/update', { method: 'POST', body: payload });
+      if (!r || !r.success) {
+        if (errEl) { errEl.textContent = (r && (r.message || r.error)) || 'Could not update MCQ.'; errEl.style.display = 'block'; }
+        return;
+      }
+      if (approveAfter) {
+        const ar = await api('/api/admin/mcq/approve', { method: 'POST', body: { mcq_id: id, approve: true } });
+        if (!ar || !ar.success) {
+          const hint = (ar && ar.issues && ar.issues.length) ? ` (${ar.issues.join(', ')})` : '';
+          this.toast(`Saved, but not approved: ${(ar && ar.error) || 'Failed'}${hint}`, 'error');
+          this.openMcqEditor(id);
+          return;
+        }
+        this.toast(`MCQ #${id} saved and approved.`, 'success');
+      } else {
+        this.toast(`MCQ #${id} updated.`, 'success');
+      }
+      document.getElementById('adm-detail-modal').hidden = true;
+      await this.renderContent(document.getElementById('adm-content'));
+      if (document.getElementById('adm-mcq-q')?.value || document.getElementById('adm-mcq-set')?.value) {
+        this.searchMcqs();
+      }
+    },
+
+    openMcqDelete(id) {
+      const modal = document.getElementById('adm-detail-modal');
+      const title = document.getElementById('adm-detail-title');
+      const body = document.getElementById('adm-detail-body');
+      if (!modal || !body) return;
+      title.textContent = `Delete MCQ #${id}`;
+      body.innerHTML = `
+        <form class="adm-col" onsubmit="event.preventDefault(); adm.confirmMcqDelete(${id})">
+          <p class="adm-muted-sm">This permanently removes MCQ #${id} and its associated open reports, bookmarks, and learner states. A full JSON snapshot is archived in <code>mcq_versions</code> before deletion. Step-up verification applies.</p>
+          <label class="adm-field"><span>Deletion Reason (min 5 chars)</span>
+            <input id="adm-del-reason" type="text" class="adm-input" minlength="5" required placeholder="e.g. Duplicate question / outdated law">
+          </label>
+          <label class="adm-field"><span>Type <strong>DELETE</strong> to confirm</span>
+            <input id="adm-del-confirm" type="text" class="adm-input" required placeholder="DELETE">
+          </label>
+          <div id="adm-del-err" class="adm-err" style="display:none"></div>
+          <div class="adm-modal-actions">
+            <button type="button" class="ui-btn ui-btn--secondary adm-ctl" onclick="document.getElementById('adm-detail-modal').hidden=true">Cancel</button>
+            <button type="submit" class="ui-btn ui-btn--danger adm-ctl">Delete Permanently</button>
+          </div>
+        </form>`;
+      modal.hidden = false;
+    },
+
+    async confirmMcqDelete(id) {
+      const reason = (document.getElementById('adm-del-reason')?.value || '').trim();
+      const conf = (document.getElementById('adm-del-confirm')?.value || '').trim();
+      const errEl = document.getElementById('adm-del-err');
+      if (conf !== 'DELETE') {
+        if (errEl) { errEl.textContent = 'Please type DELETE exactly to confirm.'; errEl.style.display = 'block'; }
+        return;
+      }
+      const r = await api('/api/admin/mcq/delete', { method: 'POST', body: { mcq_id: id, reason } });
+      if (!r || !r.success) {
+        if (errEl) { errEl.textContent = (r && (r.error || r.message)) || 'Could not delete MCQ.'; errEl.style.display = 'block'; }
+        return;
+      }
+      document.getElementById('adm-detail-modal').hidden = true;
+      this.toast(`MCQ #${id} deleted (snapshot saved in mcq_versions).`, 'success');
+      await this.renderContent(document.getElementById('adm-content'));
     },
 
     async modMcq(id, approve) {
