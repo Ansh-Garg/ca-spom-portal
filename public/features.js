@@ -221,7 +221,7 @@
         if (hv.mode === 'countdown') {
           heatmapCardHtml = `
             <div class="ui-card" id="pl-heatmap-card" data-heatmap-mode="countdown">
-              <div style="font-size:12px;color:var(--ds-text-muted)">Exam Countdown · Set ${set}</div>
+              <div style="font-size:12px;color:var(--ds-text-muted)">Exam Countdown · ${subjName}</div>
               <div style="font-size:24px;font-weight:800;margin:6px 0">${fmtIN(sp.days_left)} days left</div>
               <p style="font-size:13px;color:var(--ds-text-muted);margin:0 0 10px">Final stretch — focus on full mocks and due reviews.</p>
               <button type="button" class="ui-btn ui-btn--primary" onclick="plFeatures.openMockPreTest('${set}', 'full_mock_50')">Start Mock</button>

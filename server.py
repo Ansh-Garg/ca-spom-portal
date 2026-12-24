@@ -1107,7 +1107,7 @@ class SPOMRequestHandler(SimpleHTTPRequestHandler):
 
         # 5. Authentic 100 Marks Mock Generation (Section Weightage + Shuffling)
         elif path == "/api/mock-test":
-            sid, set_name, _ = self._resolve_subject_from_query(query, path)
+            sid, set_name, subj = self._resolve_subject_from_query(query, path)
             mode = query.get('mode', ['full_mock_50'])[0] # 'full_mock_50', 'full_mock_70', 'quick_blitz', 'custom_chapters', 'cohort'
             shuffle_options = query.get('shuffle_options', ['true'])[0].lower() == 'true'
             chapters_arg = query.get('chapters', [None])[0] or query.get('chapter', [None])[0]
@@ -3223,11 +3223,54 @@ def run_server(port=PORT):
             seed_intelligence.seed_intelligence()
         except Exception as e:
             print(f"[seed_intelligence] warning: {e}")
+        # Idempotently seed & publish CA Final Papers 3 (AUDIT), 4 (DT), 5 (IDT) on fresh deploys (e.g., Render + Neon)
+        try:
+            ca_seed_specs = [
+                ("AUDIT", "ca_final_audit_seed.json", "scripts.seed_ca_final_audit", "seed_audit"),
+                ("DT", "ca_final_dt_seed.json", "scripts.seed_ca_final_dt", "seed_dt"),
+                ("IDT", "ca_final_idt_seed.json", "scripts.seed_ca_final_idt", "seed_idt"),
+            ]
+            seeded_any = False
+            for code, json_file, mod_name, fn_name in ca_seed_specs:
+                seed_json = os.path.join(BASE_DIR, "data", json_file)
+                if not os.path.exists(seed_json):
+                    continue
+                with open(seed_json, "r", encoding="utf-8") as sf:
+                    meta = json.load(sf)
+                exp_ch = len(meta.get("chapters") or [])
+                exp_m = len(meta.get("mcqs") or [])
+                with database.db_conn() as conn:
+                    cur = conn.cursor()
+                    cur.execute("SELECT id, is_published FROM subjects WHERE UPPER(code) = ?", (code,))
+                    sr = cur.fetchone()
+                    if not sr:
+                        continue
+                    s_info = dict(sr)
+                    cur.execute("SELECT COUNT(*) AS c FROM chapters WHERE set_name = ?", (code,))
+                    have_ch = int(dict(cur.fetchone())["c"])
+                    cur.execute("SELECT COUNT(*) AS c FROM mcqs WHERE set_name = ?", (code,))
+                    have_m = int(dict(cur.fetchone())["c"])
+                    is_pub = bool(s_info.get("is_published"))
+                if have_ch < exp_ch or have_m < exp_m or not is_pub:
+                    mod = __import__(mod_name, fromlist=[fn_name])
+                    res = getattr(mod, fn_name)(publish=True)
+                    print(f"[ca-final-seed] {code}: {res}")
+                    seeded_any = True
+            if seeded_any:
+                database._invalidate_subject_ctx_cache()
+                _CACHE.invalidate_prefix("global:")
+            with database.db_conn() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT set_name, COUNT(*) AS c FROM mcqs GROUP BY set_name ORDER BY set_name")
+                counts_summary = ", ".join(f"{dict(r)['set_name']}={dict(r)['c']}" for r in cur.fetchall())
+            print(f"[startup-subjects] mcqs: {counts_summary}")
+        except Exception as e:
+            print(f"[ca-final-seed] warning: {e}")
         try:
             ls = database.get_landing_stats()
             p_ls = {"success": True, "data": ls}
             _CACHE.set("global:landing_stats", p_ls, ttl_sec=300, etag='"' + hashlib.md5(json.dumps(p_ls, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"')
-            for s_name in (None, 'A', 'B'):
+            for s_name in (None, 'A', 'B', 'FR', 'AUDIT', 'DT', 'IDT'):
                 ch = database.get_chapters(s_name)
                 p_ch = {"success": True, "data": ch}
                 _CACHE.set(f"global:chapters:{s_name or 'all'}", p_ch, ttl_sec=300, etag='"' + hashlib.md5(json.dumps(p_ch, sort_keys=True, default=str).encode()).hexdigest()[:16] + '"')

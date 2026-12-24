@@ -39,7 +39,10 @@ window.plSubjectCtx = (() => {
   function getLegacySet() {
     const s = getSubject();
     if (s.legacy_set) return s.legacy_set;
-    return String(s.code).toUpperCase() === 'SCPM_SPOM' ? 'B' : 'A';
+    const c = String(s.code || '').trim().toUpperCase();
+    if (c === 'LAW_SPOM') return 'A';
+    if (c === 'SCPM_SPOM') return 'B';
+    return c || 'A';
   }
 
   function subscribe(fn) {
@@ -706,8 +709,8 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261223i', 'pl-react-bundle'),
-      this._loadScriptOnce('dist/features.js?v=20261223i', 'pl-features-bundle')
+      this._loadScriptOnce('dist/src/react-app.js?v=20261224a', 'pl-react-bundle'),
+      this._loadScriptOnce('dist/features.js?v=20261224a', 'pl-features-bundle')
     ]);
   },
 
@@ -1926,14 +1929,14 @@ const app = {
     if (weightageBadge) {
       weightageBadge.textContent = this.currentSet === 'A'
         ? "Part I: 70M | Part II: 30M"
-        : "Part I: 50M | Part II: 50M";
+        : (this.currentSet === 'B' ? "Part I: 50M | Part II: 50M" : "100 Marks · ICAI New Scheme");
     }
 
     const splitBadge = document.getElementById('section-split-badge');
     if (splitBadge) {
       splitBadge.textContent = this.currentSet === 'A'
         ? "Part I: 70 Marks | Part II: 30 Marks"
-        : "Part I: 50 Marks | Part II: 50 Marks";
+        : (this.currentSet === 'B' ? "Part I: 50 Marks | Part II: 50 Marks" : "CA Final Syllabus · Concept Traps & Scenarios");
     }
 
     if (showToastMessage) {
@@ -1941,9 +1944,27 @@ const app = {
     }
 
     this.selectedChapters = [];
+    this.chapters = [];
+    if (this.coverageState) {
+      const nextSid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : (subj?.id || 1);
+      this.coverageState.data = this.getCache(`coverage_sid_${nextSid}`) || null;
+      if (this.coverageState.data) {
+        this.renderCoverageHub();
+      } else {
+        const setBadge = document.getElementById('coverage-set-badge');
+        if (setBadge && subj?.name) setBadge.textContent = subj.name;
+        const totalBankEl = document.getElementById('coverage-total-bank');
+        if (totalBankEl) totalBankEl.textContent = 'Loading MCQs...';
+      }
+    }
+    this._homeDirty = true;
+    this._lastHomeSync = 0;
+
     if (!skipDashboardFetches) {
       await this.fetchChapters(this.currentSet);
       if (window.plFeatures) await window.plFeatures.loadDashboardSummary();
+      this.fetchIntelligenceDashboard();
+      this.fetchReadiness();
       this.renderHomeChapters();
       this.renderChapterSelectionGrid();
       this.updateChapterDropdowns();
@@ -1957,11 +1978,11 @@ const app = {
     } else if (this.activeTab === 'studio') {
       this.loadQBQuestions();
     } else if (this.activeTab === 'practice') {
-      this.renderCoverageHub();
+      await this.fetchQuestionBankCoverage();
     } else if (this.activeTab === 'progress') {
-      this.loadProgressTab();
+      this.loadProgressTab(true);
     } else if (this.activeTab === 'plan') {
-      this.loadPlanTab();
+      this.loadPlanTab(true);
     } else if (this.activeTab === 'mocks') {
       this.loadMocksTab();
     }
@@ -2213,16 +2234,21 @@ const app = {
   },
 
   async fetchChapters(setName) {
-    const cached = this.getCache(`chapters_${setName}`);
+    const reqSid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : (setName === 'B' ? 2 : 1);
+    const cacheKey = `chapters_sid_${reqSid}`;
+    const cached = this.getCache(cacheKey);
     if (cached) {
       this.chapters = cached;
     }
     try {
-      const res = await this.apiFetch(`/api/chapters?${this.subjectQueryParam()}`);
+      const res = await this.apiFetch(`/api/chapters?subject_id=${encodeURIComponent(reqSid)}`);
       const data = await res.json();
       if (data.success) {
-        this.chapters = data.data;
-        this.setCache(`chapters_${setName}`, data.data);
+        this.setCache(cacheKey, data.data);
+        const curSid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : reqSid;
+        if (Number(curSid) === Number(reqSid)) {
+          this.chapters = data.data;
+        }
       }
     } catch (err) {
       console.error("Error fetching chapters:", err);
@@ -3188,18 +3214,23 @@ const app = {
   },
 
   async fetchQuestionBankCoverage() {
-    const cached = this.getCache(`coverage_${this.currentSet}`);
+    const reqSid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : (this.currentSet === 'B' ? 2 : 1);
+    const cacheKey = `coverage_sid_${reqSid}`;
+    const cached = this.getCache(cacheKey);
     if (cached) {
       this.coverageState.data = cached;
       this.renderCoverageHub();
     }
     try {
-      const res = await this.apiFetch(`/api/question-bank-coverage?${this.subjectQueryParam()}`);
+      const res = await this.apiFetch(`/api/question-bank-coverage?subject_id=${encodeURIComponent(reqSid)}`);
       const data = await res.json();
       if (data.success && data.data) {
-        this.coverageState.data = data.data;
-        this.setCache(`coverage_${this.currentSet}`, data.data);
-        this.renderCoverageHub();
+        this.setCache(cacheKey, data.data);
+        const curSid = window.plSubjectCtx ? window.plSubjectCtx.getSubjectId() : reqSid;
+        if (Number(curSid) === Number(reqSid)) {
+          this.coverageState.data = data.data;
+          this.renderCoverageHub();
+        }
       }
     } catch (err) {
       console.error("Error fetching question bank coverage:", err);
@@ -4227,7 +4258,9 @@ const app = {
   },
 
   async startMockTest(setName, mode = 'full_mock_50', chapters = null, count = 50, cohort = null) {
-    const loadingToast = this.showToast(`Assembling exam for Set ${setName}...`, 'info', { persist: true });
+    const activeSubj = window.plSubjectCtx?.getSubject?.();
+    const loadingLabel = activeSubj?.name || (['A', 'B'].includes(String(setName).toUpperCase()) ? `Set ${setName}` : setName);
+    const loadingToast = this.showToast(`Assembling exam for ${loadingLabel}...`, 'info', { persist: true });
     try {
       this.currentMockMode = mode;
 

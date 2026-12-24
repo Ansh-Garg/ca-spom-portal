@@ -156,7 +156,7 @@ function InlinePaperBar() {
                     const isAct = Number(s.id) === Number(activeId);
                     return (
                       <div key={s.id} className="pl-pop-row">
-                        <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
+                        <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}{s.is_published && Number(s.mcq_count || 0) > 0 ? <small style={{ color: 'var(--ds-text-muted)', marginLeft: 6 }}>({s.mcq_count} Qs)</small> : null}</span>
                         {s.is_published ? (
                           <button type="button" className={`btn btn-sm ${isAct ? 'btn-primary' : 'btn-secondary'}`} onClick={() => { window.app?.switchSubject?.(s.id); setPopoverOpen(false); }}>
                             {isAct ? 'Active' : 'Open'}
@@ -178,7 +178,7 @@ function InlinePaperBar() {
                     const isAct = Number(s.id) === Number(activeId);
                     return (
                       <div key={s.id} className="pl-pop-row">
-                        <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}</span>
+                        <span><strong>P{s.paper_number} {s.code}</strong> · {s.name}{s.is_published && Number(s.mcq_count || 0) > 0 ? <small style={{ color: 'var(--ds-text-muted)', marginLeft: 6 }}>({s.mcq_count} Qs)</small> : null}</span>
                         {s.is_published ? (
                           <button type="button" className={`btn btn-sm ${isAct ? 'btn-primary' : 'btn-secondary'}`} onClick={() => { window.app?.switchSubject?.(s.id); setPopoverOpen(false); }}>
                             {isAct ? 'Active' : 'Open'}
