@@ -213,4 +213,11 @@ check('MCQ 5-state palette model, summary, ARIA label & button renderer', () => 
   assert.ok(html.includes('aria-current="step"') && html.includes('current-active') && html.includes('answered-marked'));
 });
 
+check('academic formatter converts *italic* and **bold** safely after escaping', () => {
+  const out = formatMCQInline('Central Govt *mandatorily* orders under **Sec 210(2)** <script>x</script>');
+  assert.ok(out.includes('<em>mandatorily</em>'));
+  assert.ok(out.includes('<strong>Sec 210(2)</strong>'));
+  assert.ok(out.includes('&lt;script&gt;x&lt;/script&gt;') && !out.includes('<script>'));
+});
+
 console.log(`\nSMOKE CHECK COMPLETE: ${passed} PASS, 0 FAIL`);

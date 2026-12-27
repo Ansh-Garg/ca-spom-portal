@@ -122,9 +122,10 @@ def run_ui_tests():
             assert opt0_box and opt0_box["y"] < 400, f"First option too low on phone: {opt0_box}"
             ch_txt = page.locator("#practice-q-chapter").inner_text()
             assert "A_" not in ch_txt and "B_" not in ch_txt, f"Internal chapter code leaked: {ch_txt}"
-            back_box = page.locator(".practice-back-btn").bounding_box()
-            assert back_box and back_box["height"] <= 48, f"Back button wrapped on phone: {back_box}"
-            print("[PASS] Phone drill layout: first option < 400px, chapter name only, no-wrap Back")
+            assert page.locator(".practice-back-btn").count() == 0, "Redundant Back to Practice button should be removed"
+            exit_box = page.locator('#pl-locked-set-banner button[aria-label="Exit test"]').bounding_box()
+            assert exit_box and exit_box["height"] <= 48, f"Exit button wrapped on phone: {exit_box}"
+            print("[PASS] Phone drill layout: first option < 400px, chapter name only, single no-wrap Exit")
             page.evaluate("app.switchSet('B')")
             assert page.evaluate("app.currentSet") == "A", "Set should be locked during active practice!"
             print("[PASS] Set switching blocked during active drill")

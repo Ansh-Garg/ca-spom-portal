@@ -186,6 +186,7 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
   .practice-palette-toggle {
     flex-shrink: 0;
     white-space: nowrap;
+    min-height: 44px;
     padding: 4px 10px;
   }
   #practice-quiz-view #practice-card {

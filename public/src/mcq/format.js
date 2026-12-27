@@ -40,6 +40,9 @@ function convertSymbols(escaped) {
     r = r.replace(/\\\\([a-zA-Z]+)/g, '$1').replace(/\\([a-zA-Z]+)/g, '$1');
     return r;
   });
+  // Safe inline markdown emphasis after HTML escaping (never runs on unescaped input)
+  s = s.replace(/\*\*([^*\n]{1,120})\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(?<![\w*])\*([^*\n\s][^*\n]{0,80}?)(?<!\s)\*(?![\w*])/g, '<em>$1</em>');
   return s.replace(/-&gt;/g, '→').replace(/&lt;-/g, '←');
 }
 

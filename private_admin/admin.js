@@ -509,18 +509,48 @@
     },
 
     async renderContent(host) {
-      const [ov, subRes, audRes] = await Promise.all([
+      const [ov, subRes, audRes, acadRes] = await Promise.all([
         api('/api/admin/overview'),
         api('/api/v1/subjects'),
         api('/api/admin/content/audit'),
+        api('/api/admin/content/academic-report'),
       ]);
       const a = ov.data || {};
       const subjects = subRes.data || [];
       const auditSum = audRes.summary || {};
+      const acad = acadRes.data || {};
       const bySt = auditSum.by_status || {};
       const pending = a.pending_mcqs || [];
       const reports = a.open_reports || [];
+      const critChs = (acad.chapters || []).filter((c) => c.coverage_status === 'empty' || c.coverage_status === 'critical_gap');
+      const paperEntries = Object.entries(acad.papers || {});
+      const topTraps = Object.entries(acad.trap_categories || {}).slice(0, 8);
       host.innerHTML = `
+        <div class="ui-card" style="padding:16px;margin-bottom:14px">
+          <div class="adm-modal-head"><h3 style="margin:0">Academic Quality &amp; Coverage Matrix</h3><span class="adm-badge">Rubric: ${esc(acad.avg_score_100 ?? 0)}/100 · ${esc(critChs.length)} gap ch</span></div>
+          <div class="adm-grid">
+            <div class="adm-kpi"><div class="adm-kpi-val">${esc(acad.tiers?.excellent ?? 0)}</div><div class="adm-kpi-lbl">Excellent (90–100)</div></div>
+            <div class="adm-kpi"><div class="adm-kpi-val">${esc(acad.amendment_sensitive_count ?? 0)}</div><div class="adm-kpi-lbl">Amendment-Sensitive</div></div>
+            <div class="adm-kpi"><div class="adm-kpi-val">${esc(acad.duplicate_pairs_count ?? 0)}</div><div class="adm-kpi-lbl">Duplicate Pairs</div></div>
+            <div class="adm-kpi"><div class="adm-kpi-val">${esc(acad.critical_failure_count ?? 0)}</div><div class="adm-kpi-lbl">Critical Failures</div></div>
+          </div>
+          <div class="adm-grid-2" style="margin-top:10px">
+            <div>
+              <strong style="font-size:12.5px">Paper Coverage &amp; Key Balance</strong>
+              ${paperEntries.map(([sn, p]) => `<div class="adm-attn-item" style="padding:6px 0"><span style="flex:1"><strong>${esc(sn)}</strong> · ${p.total} Qs · ${p.avg_score_100}/100 · ${p.chapters_critical_gap} gap ch</span><span class="adm-badge ${p.key_skew_warning ? 'adm-badge--warn' : ''}">${p.key_skew_warning ? `Skew ${p.max_key_share_pct}%` : 'Balanced'}</span></div>`).join('')}
+            </div>
+            <div>
+              <strong style="font-size:12.5px">Top Trap Categories &amp; Cognitive Depth</strong>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+                ${topTraps.map(([k, v]) => `<span class="adm-badge">${esc(k.replace(/_/g, ' '))}: ${v}</span>`).join('')}
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+                ${Object.entries(acad.cognitive_levels || {}).map(([lv, v]) => `<span class="adm-badge">L${esc(lv)}: ${v}</span>`).join('')}
+              </div>
+              <p class="adm-muted-sm" style="margin-top:8px">Heuristic metadata aids triage; unreviewed items stay in review until approved. Full matrix: <code>docs/ACADEMIC_AUDIT_REPORT.md</code>.</p>
+            </div>
+          </div>
+        </div>
         <div class="ui-card" style="padding:16px;margin-bottom:14px">
           <div class="adm-modal-head"><h3 style="margin:0">Academic Content Audit</h3><span class="adm-badge">Mean quality: ${esc(auditSum.avg_quality_score ?? 0)}/100</span></div>
           <div class="adm-grid">

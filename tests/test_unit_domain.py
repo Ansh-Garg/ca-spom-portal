@@ -553,6 +553,96 @@ class TestDomainUnit(unittest.TestCase):
         self.assertEqual(summary["by_status"]["approved"], 1)
         self.assertEqual(summary["by_status"]["needs_review"], 1)
 
+    def test_academic_quality_engine(self):
+        from app.domain.academic_quality import (
+            COGNITIVE_LEVELS,
+            QUESTION_TYPES,
+            TRAP_TAXONOMY,
+            build_coverage_matrix,
+            classify_mcq_metadata,
+            detect_duplicates,
+            rank_last_mile_mcqs,
+            score_mcq_academic,
+        )
+
+        self.assertEqual(len(QUESTION_TYPES), 12)
+        self.assertEqual(len(COGNITIVE_LEVELS), 5)
+        self.assertEqual(len(TRAP_TAXONOMY), 30)
+
+        strong = {
+            "id": 101,
+            "set_name": "IDT",
+            "chapter_code": "IDT_CH01",
+            "chapter_id": 50,
+            "topic": "Supply & ITC Matrix",
+            "question": "Compare (1) Zero-rated export, (2) Exempt supply under N/N 12/2017, and (3) Non-taxable diesel except where exempted by Finance Act 2025 amendment. What is the ITC and Aggregate Turnover consequence?",
+            "option_a": "Zero-rated allows full ITC; exempt and non-taxable block ITC but remain in Aggregate Turnover.",
+            "option_b": "All three block ITC and are excluded from Aggregate Turnover under Section 2(6).",
+            "option_c": "Only exempt supplies block ITC; non-taxable supplies allow unrestricted credit under Section 16.",
+            "option_d": "Zero-rated is excluded from Aggregate Turnover despite earning full refund of input tax.",
+            "correct_option": "A",
+            "explanation": "Section 2(47) includes exempt, nil-rated and non-taxable supplies within exempt supply, blocking attributable ITC under Section 17(2). Section 2(6) includes all four in Aggregate Turnover.",
+            "why_incorrect_b": "Zero-rated supplies allow full ITC and all outward supplies enter Aggregate Turnover.",
+            "why_incorrect_c": "Non-taxable supplies are expressly part of exempt supply under Section 2(47).",
+            "why_incorrect_d": "Zero-rated exports are included in Aggregate Turnover under Section 2(6).",
+            "section_ref": "Sec 2(6), 2(47), 17(2) CGST Act",
+            "exam_tip": "Exam Trap: Non-taxable supplies block ITC yet still push Aggregate Turnover over the threshold.",
+            "source_tag": "Conceptual Framework",
+            "difficulty": "Hard",
+            "attempt": "May 2027",
+            "review_status": "needs_review",
+        }
+        meta = classify_mcq_metadata(strong)
+        self.assertEqual(meta["amendment_sensitive"], 1)
+        self.assertIn(meta["trap_category"], TRAP_TAXONOMY)
+        self.assertIn(meta["question_type"], QUESTION_TYPES)
+        self.assertGreaterEqual(meta["cognitive_level"], 3)
+
+        sc = score_mcq_academic(strong)
+        self.assertTrue(sc["can_approve"])
+        self.assertGreaterEqual(sc["score_100"], 90)
+        self.assertEqual(sc["tier"], "excellent")
+        self.assertEqual(sc["remediation_action"], "retain")
+
+        # Critical failure overrides high score
+        bad_key = {**strong, "id": 102, "correct_option": "Z"}
+        sc_bad = score_mcq_academic(bad_key)
+        self.assertFalse(sc_bad["can_approve"])
+        self.assertIn("invalid_answer_key", sc_bad["critical_failures"])
+        self.assertEqual(sc_bad["remediation_action"], "replace")
+
+        # Duplicate detection
+        dup = {**strong, "id": 103}
+        pairs = detect_duplicates([strong, dup])
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0]["kind"], "prefix_exact")
+
+        # Coverage matrix flags critical gap & empty chapter honestly
+        matrix = build_coverage_matrix(
+            [
+                {"set_name": "IDT", "code": "IDT_CH01", "name": "Supply"},
+                {"set_name": "IDT", "code": "IDT_CH02", "name": "Charge"},
+            ],
+            [strong],
+        )
+        statuses = {c["chapter_code"]: c["coverage_status"] for c in matrix["chapters"]}
+        self.assertEqual(statuses["IDT_CH01"], "critical_gap")
+        self.assertEqual(statuses["IDT_CH02"], "empty")
+
+        # Last-mile ranking puts mistakes/guesses above mastered items
+        mastered_q = {**strong, "id": 201, "amendment_sensitive": 0, "question": "Routine provision recall?", "source_tag": "ICAI BoS Module"}
+        weak_q = {**strong, "id": 202}
+        ranked = rank_last_mile_mcqs(
+            [mastered_q, weak_q],
+            learner_state_by_id={
+                201: {"attempts": 4, "correct": 4, "mastery": "Mastered", "last_confidence": "sure"},
+                202: {"attempts": 2, "correct": 0, "mastery": "Weak", "last_confidence": "guess"},
+            },
+            mistake_ids={202},
+            count=2,
+        )
+        self.assertEqual(ranked[0]["id"], 202)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

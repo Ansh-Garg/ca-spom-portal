@@ -674,24 +674,28 @@ def get_cohort_mcqs(set_name='A', cohort='never_attempted', chapter_codes=None, 
     return rows
 
 
-def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=10, cohort=None, user_id='default', scope='subject'):
+def get_practice_questions(
+    set_name='A',
+    mode='mixed',
+    chapter_code=None,
+    count=10,
+    cohort=None,
+    user_id='default',
+    scope='subject',
+    trap_category=None,
+    question_type=None,
+    cognitive_level=None,
+    amendment_only=False,
+):
     """
-    Supports 10 Exam Practice Modes + Cohort Coverage Modes for specific user:
-    - cohort in ('never_attempted', 'wrong_many_times', 'correct_many_times', 'attempted')
-    1. important: Questions from top high-priority topics
-    2. icai: Official ICAI BoS Module, TYK, and Case Booklet
-    3. student_recall: Offline SPOM Exam Recalls
-    4. faculty_picked: Faculty recommended
-    5. chapter: Single chapter selection
-    6. mixed: Multi-chapter random
-    7. weak_area: Questions from chapters where user has mistakes
-    8. rapid_blitz: Fast-paced review
-    9. case_scenarios: Case study questions
-    10. adaptive: Blended review based on difficulty & mistake history
+    Supports Practice Modes, Last-Mile Revision, Academic Filters & Cohort Coverage:
+    - mode='last_mile': single-source-of-truth prioritiser (mistakes + guesses + traps + amendments)
+    - Optional filters: trap_category, question_type, cognitive_level (1-5), amendment_only
     """
     user_id = (user_id or 'default').strip()
+    has_acad_filter = bool(trap_category or question_type or cognitive_level or amendment_only)
     active_cohort = cohort or (mode if mode in ('never_attempted', 'wrong_many_times', 'correct_many_times', 'attempted') else None)
-    if active_cohort:
+    if active_cohort and not has_acad_filter:
         return get_cohort_mcqs(set_name=set_name, cohort=active_cohort, chapter_codes=chapter_code, limit=count, random_order=True, user_id=user_id)
 
     conn = get_db_connection()
@@ -710,6 +714,42 @@ def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=
         WHERE m.set_name = ?
     """
     params = [user_id, user_id, set_name]
+
+    if trap_category:
+        base_query += " AND m.trap_category = ?"
+        params.append(str(trap_category).strip())
+    if question_type:
+        base_query += " AND m.question_type = ?"
+        params.append(str(question_type).strip())
+    if cognitive_level:
+        base_query += " AND COALESCE(m.cognitive_level, 0) = ?"
+        params.append(int(cognitive_level))
+    if amendment_only:
+        base_query += " AND COALESCE(m.amendment_sensitive, 0) = 1"
+
+    if mode == 'last_mile':
+        from app.domain.academic_quality import rank_last_mile_mcqs
+        if chapter_code and chapter_code != 'all':
+            codes = [c.strip() for c in str(chapter_code).split(',') if c.strip() and c.strip().lower() != 'all']
+            if codes:
+                base_query += f" AND m.chapter_code IN ({','.join(['?'] * len(codes))})"
+                params.extend(codes)
+        cursor.execute(base_query, params)
+        pool = [dict(r) for r in cursor.fetchall()]
+        cursor.execute(
+            "SELECT question_id, attempts, correct_streak, last_result, confidence_trend, mastery, retrievability FROM question_state WHERE user_id = ?",
+            (user_id,),
+        )
+        state_map = {int(dict(r)['question_id']): dict(r) for r in cursor.fetchall()}
+        cursor.execute(
+            "SELECT mcq_id FROM mistakes_book WHERE user_id = ? AND COALESCE(revision_status, '') != 'Mastered'",
+            (user_id,),
+        )
+        mistake_ids = {int(r[0]) for r in cursor.fetchall()}
+        rows = rank_last_mile_mcqs(pool, learner_state_by_id=state_map, mistake_ids=mistake_ids, count=count)
+        rows = expand_case_study_groups(cursor, rows, set_name, target_count=count, user_id=user_id)
+        conn.close()
+        return rows
 
     if mode == 'important':
         # Match questions tagged with high priority topics or hard difficulty
@@ -822,8 +862,8 @@ def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=
     rows = [dict(r) for r in cursor.fetchall()]
 
     # Fallback if specific filter yielded fewer questions than requested
-    # (Skip fallback for conceptual mode so non-conceptual items never dilute the deck)
-    if len(rows) < count and mode not in ('conceptual', 'conceptual_due'):
+    # (Skip fallback for conceptual mode or explicit academic filters so non-matching items never dilute the deck)
+    if len(rows) < count and mode not in ('conceptual', 'conceptual_due', 'last_mile') and not has_acad_filter:
         fallback_query = """
             SELECT m.*,
                    CASE WHEN b.id IS NOT NULL THEN 1 ELSE 0 END as is_bookmarked,
@@ -2218,6 +2258,11 @@ def create_server_mock_session(user_id, set_name, mode, questions, shuffle_optio
             "option_d": client_opts[3]["text"],
             "review_status": q.get('review_status', 'Reviewed'),
             "amendment_note": q.get('amendment_note'),
+            "question_type": q.get('question_type') or '',
+            "cognitive_level": int(q.get('cognitive_level') or 0),
+            "trap_category": q.get('trap_category') or '',
+            "amendment_sensitive": int(q.get('amendment_sensitive') or 0),
+            "attempt": q.get('attempt') or '',
         })
 
     conn = get_db_connection()
@@ -2438,6 +2483,11 @@ def create_server_drill_session(user_id, set_name, mode, questions, shuffle_opti
             "source_badge": q.get('source_badge', ''),
             "review_status": q.get('review_status', 'Reviewed'),
             "amendment_note": q.get('amendment_note'),
+            "question_type": q.get('question_type') or '',
+            "cognitive_level": int(q.get('cognitive_level') or 0),
+            "trap_category": q.get('trap_category') or '',
+            "amendment_sensitive": int(q.get('amendment_sensitive') or 0),
+            "attempt": q.get('attempt') or '',
         })
 
     conn = get_db_connection()

@@ -426,6 +426,23 @@ def run_migrations():
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcq_versions_mcq ON mcq_versions(mcq_id)")
             cursor.execute("INSERT INTO schema_version (version, name) VALUES (10, '010_security_hardening')")
             conn.commit()
+
+        if 11 not in applied:
+            for col_def in (
+                "question_type TEXT DEFAULT ''",
+                "cognitive_level INTEGER DEFAULT 0",
+                "trap_category TEXT DEFAULT ''",
+                "tested_concept TEXT DEFAULT ''",
+                "amendment_sensitive INTEGER DEFAULT 0",
+                "quality_score_100 INTEGER DEFAULT 0",
+            ):
+                _safe_add_column(cursor, "mcqs", col_def)
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcqs_trap_cat ON mcqs(trap_category)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcqs_qtype ON mcqs(question_type)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcqs_cog_lvl ON mcqs(cognitive_level)")
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_mcqs_amend_sens ON mcqs(amendment_sensitive)")
+            cursor.execute("INSERT INTO schema_version (version, name) VALUES (11, '011_academic_metadata')")
+            conn.commit()
     except Exception:
         conn.rollback()
         raise

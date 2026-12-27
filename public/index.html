@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261227b">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261227b">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261227b">
+  <link rel="stylesheet" href="dist/styles.css?v=20261227d">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261227d">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261227d">
 </head>
 <body>
 
@@ -670,6 +670,30 @@
             Targeted Practice Drills (10 Exam Modes)
           </h4>
 
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px">
+            <select id="acad-trap-filter" class="select" aria-label="Filter by exam trap" style="min-height:44px;flex:1;min-width:170px">
+              <option value="">All Trap Types</option>
+              <option value="old_vs_amended">Old vs Amended</option>
+              <option value="general_vs_exception">General vs Exception</option>
+              <option value="shall_vs_may">Shall vs May</option>
+              <option value="min_vs_max_threshold">Min vs Max Threshold</option>
+              <option value="eligible_vs_blocked_itc">Eligible vs Blocked ITC</option>
+              <option value="individual_vs_consolidated">Individual vs Consolidated</option>
+              <option value="before_vs_after">Before vs After</option>
+              <option value="formula_vs_application">Formula vs Application</option>
+            </select>
+            <select id="acad-type-filter" class="select" aria-label="Filter by question type" style="min-height:44px;flex:1;min-width:160px">
+              <option value="">All Question Types</option>
+              <option value="case_based">Case-Based</option>
+              <option value="integrated">Integrated</option>
+              <option value="amendment_based">Amendment-Based</option>
+              <option value="numerical_application">Numerical</option>
+              <option value="distinction_based">Distinction</option>
+              <option value="exception_based">Exception</option>
+              <option value="conceptual_application">Conceptual</option>
+            </select>
+            <button type="button" class="btn btn-primary" style="min-height:44px" onclick="app.startPracticeSession('last_mile', 15, null, null, {trap:document.getElementById('acad-trap-filter').value, qtype:document.getElementById('acad-type-filter').value})">Last-Mile Drill (15Q)</button>
+          </div>
           <div class="grid-3 u-mb-8">
             <div class="practice-mode-card" onclick="app.startPracticeSession('important')">
               <div>
@@ -787,13 +811,13 @@
       <!-- Active Practice Quiz View -->
       <div id="practice-quiz-view" style="display: none;">
         <div class="practice-topbar">
-          <button type="button" class="btn btn-secondary btn-sm practice-back-btn" onclick="app.exitPracticeSession()">
-            &larr; Back to Practice
-          </button>
           <span class="badge primary practice-chapter-chip" id="practice-q-chapter">Chapter</span>
-          <button type="button" class="btn btn-secondary btn-sm practice-palette-toggle" id="btn-practice-palette-toggle" aria-expanded="false" aria-controls="practice-palette-drawer" onclick="app.togglePracticePalette()">
-            Palette <span id="practice-palette-summary">0/10</span>
-          </button>
+          <div class="practice-topbar-right">
+            <span class="badge badge-neutral" id="practice-q-marks">2 marks</span>
+            <button type="button" class="btn btn-secondary btn-sm practice-palette-toggle" id="btn-practice-palette-toggle" aria-expanded="false" aria-controls="practice-palette-drawer" onclick="app.togglePracticePalette()">
+              Palette <span id="practice-palette-summary">0/10</span>
+            </button>
+          </div>
         </div>
 
         <div class="practice-palette-wrap" id="practice-palette-wrap">
@@ -810,10 +834,7 @@
         <div class="card" id="practice-card">
           <div class="question-meta-bar">
             <strong id="practice-q-counter" class="u-m-0">Question 1 of 10</strong>
-            <div class="u-flex-center">
-              <span class="badge badge-neutral" id="practice-q-marks">2 marks</span>
-              <button type="button" class="bookmark-star-btn" id="practice-star-btn" onclick="app.togglePracticeBookmark()" title="Star question" aria-label="Star question">★</button>
-            </div>
+            <button type="button" class="bookmark-star-btn" id="practice-star-btn" onclick="app.togglePracticeBookmark()" title="Star question" aria-label="Star question">★</button>
           </div>
 
           <!-- Practice Case Scenario Banner -->
@@ -1868,7 +1889,7 @@
     </div>
   </div>
 
-  <script src="dist/app.js?v=20261227b" defer></script>
+  <script src="dist/app.js?v=20261227d" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

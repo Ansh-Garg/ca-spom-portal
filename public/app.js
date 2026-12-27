@@ -720,14 +720,14 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261227b', 'pl-react-bundle', true),
-      this._loadScriptOnce('dist/features.js?v=20261227b', 'pl-features-bundle', false)
+      this._loadScriptOnce('dist/src/react-app.js?v=20261227d', 'pl-react-bundle', true),
+      this._loadScriptOnce('dist/features.js?v=20261227d', 'pl-features-bundle', false)
     ]);
   },
 
   async _ensureStudyRoomLoaded() {
     if (window.plStudyRoom && window.plStudyRoom.render) return;
-    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261227b', 'pl-study-room-bundle', true);
+    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261227d', 'pl-study-room-bundle', true);
     // Allow ESM module graph to finish evaluating before resolving
     for (let i = 0; i < 40 && !(window.plStudyRoom && window.plStudyRoom.render); i++) {
       await new Promise((r) => setTimeout(r, 25));
@@ -1773,14 +1773,32 @@ const app = {
     return Boolean((this.activeTab === 'mock' && this.mockExam && this.mockExam.active) || practiceOpen);
   },
 
-  _lockedPaperName(lockedSet) {
+  _lockedPaperName(lockedSet, currQ = null) {
+    const raw = String((currQ && currQ.set_name) || lockedSet || '').trim().toUpperCase();
+    const map = {
+      A: 'Corporate & Economic Laws (SPOM Set A)',
+      LAW_SPOM: 'Corporate & Economic Laws (SPOM Set A)',
+      B: 'Strategic Cost & Performance Mgmt (SPOM Set B)',
+      SCPM_SPOM: 'Strategic Cost & Performance Mgmt (SPOM Set B)',
+      FR: 'Financial Reporting',
+      AFM: 'Advanced Financial Management',
+      AUDIT: 'Advanced Auditing & Ethics',
+      DT: 'Direct Tax Laws & Intl Tax',
+      IDT: 'Indirect Tax Laws',
+      IBS: 'Integrated Business Solutions',
+    };
     if (window.plSubjectCtx) {
-      const s = window.plSubjectCtx.getSubjects().find(x => (x.legacy_set || '').toUpperCase() === String(lockedSet || '').toUpperCase() || Number(x.id) === Number(lockedSet));
+      const s = window.plSubjectCtx.getSubjects().find(x => {
+        const xc = String(x.code || '').toUpperCase();
+        return xc === raw
+          || (raw === 'A' && xc === 'LAW_SPOM')
+          || (raw === 'B' && xc === 'SCPM_SPOM')
+          || (x.legacy_set && String(x.legacy_set).toUpperCase() === raw)
+          || (Number.isFinite(Number(lockedSet)) && Number(x.id) === Number(lockedSet));
+      });
       if (s && s.name) return s.name;
     }
-    return String(lockedSet || 'A').toUpperCase() === 'B'
-      ? 'Strategic Cost & Performance Mgmt'
-      : 'Corporate & Economic Laws';
+    return map[raw] || (currQ && currQ.set_name) || lockedSet || 'Practice';
   },
 
   toggleActiveExamStar() {
@@ -1829,8 +1847,8 @@ const app = {
       const isBm = Boolean(currQ && this.bookmarkedList?.some(b => b.id === currQ.id));
       const timerTxt = isMock ? (document.getElementById('mock-timer-display')?.textContent || '') : '';
       const paperTitle = (!isMock && this.practiceState?.scope === 'all')
-        ? (this.practiceState.mode === 'conceptual' || this.practiceState.mode === 'conceptual_due' ? 'All 8 Papers · Conceptual' : 'All Papers Drill')
-        : this._lockedPaperName(lockedSet);
+        ? `All 8 Papers · ${this._lockedPaperName(lockedSet, currQ)}`
+        : this._lockedPaperName(lockedSet, currQ);
 
       lockEl.style.display = 'flex';
       lockEl.innerHTML = `
@@ -3573,6 +3591,9 @@ const app = {
       if (scope && scope !== 'subject') url += `&scope=${encodeURIComponent(scope)}`;
       if (chapterCode && chapterCode !== 'all') url += `&chapters=${encodeURIComponent(chapterCode)}`;
       if (cohort) url += `&cohort=${encodeURIComponent(cohort)}`;
+      if (options.trap) url += `&trap_category=${encodeURIComponent(options.trap)}`;
+      if (options.qtype) url += `&question_type=${encodeURIComponent(options.qtype)}`;
+      if (options.amendmentOnly) url += `&amendment_only=1`;
 
       const res = await this.apiFetch(url);
       const data = await res.json();
@@ -3720,6 +3741,7 @@ const app = {
     const metaCtrl = document.getElementById('practice-meta-controls');
     if (metaCtrl) metaCtrl.style.display = 'none';
     this.renderPracticePalette();
+    if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
     if (q._checkedState) {
       this.practiceState.isAnswerChecked = true;
       this.practiceState.selectedOption = q._checkedState.selectedOption;

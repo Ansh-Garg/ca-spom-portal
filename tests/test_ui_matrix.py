@@ -146,9 +146,12 @@ def main():
         page.wait_for_timeout(120)
         assert "Loading practice questions..." not in page.inner_text("body"), "Stuck 'Loading practice questions...' toast!"
 
-        # Verify Practice Question Formatting (structured blocks, never raw wall of text on multi-clause/long stems)
+        # Verify Practice Question Formatting (structured blocks, high vertical placement, no duplicate Back button)
         q_html = page.evaluate("document.getElementById('practice-q-text').innerHTML")
         assert ("mcq-para" in q_html or "mcq-clauses" in q_html or "mcq-req" in q_html), f"Expected structured blocks in question HTML: {q_html[:200]}"
+        assert page.locator(".practice-back-btn").count() == 0, "Redundant Back to Practice button still present"
+        q_box = page.locator("#practice-q-text").bounding_box()
+        assert q_box and q_box["y"] <= 210, f"Practice question starts too far down at 1440x900: y={q_box['y'] if q_box else None}"
         lock_name = page.locator(".exam-lock-paper-name").inner_text()
         assert "All 8 Papers" in lock_name, f"Expected honest cross-paper lock label, got: {lock_name}"
         page.screenshot(path=os.path.join(SHOT_DIR, "matrix_practice_1440.png"))
@@ -195,7 +198,17 @@ def main():
                 page.screenshot(path=os.path.join(SHOT_DIR, "matrix_practice_360.png"))
         print("[PASS] Practice MCQ zero overflow & mobile header clearance across all 12 viewports")
 
-        # Exit practice cleanly
+        # Exit practice cleanly, then verify non-SPOM paper (IDT) displays correct name in lock bar
+        page.evaluate("app.exitPracticeSession();")
+        page.wait_for_timeout(120)
+        page.evaluate("""async () => {
+            const idt = (window.plSubjectCtx?.getSubjects?.() || []).find(s => String(s.code).toUpperCase() === 'IDT');
+            if (idt) await app.startPracticeSession('mixed', 5, null, null, {subjectId: idt.id, openPracticeTab: true});
+        }""")
+        page.wait_for_selector("#practice-options-container .option-item", state="visible", timeout=15000)
+        idt_lock = page.locator(".exam-lock-paper-name").inner_text()
+        assert "Indirect Tax" in idt_lock, f"Wrong paper name on IDT drill lock bar: {idt_lock}"
+        print(f"[PASS] IDT drill lock bar displays accurate paper name: {idt_lock}")
         page.evaluate("app.exitPracticeSession(); app.showTab('mocks');")
         page.wait_for_timeout(200)
 

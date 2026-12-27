@@ -524,6 +524,22 @@ class GetRoutesMixin:
             self.send_json({"success": True, "data": recs})
             return
 
+        if path == "/api/admin/content/academic-report":
+            if not self._require_permission("content.review", sess, profile):
+                return
+            from app.domain.academic_quality import build_coverage_matrix, detect_duplicates
+            with database.db_conn() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT * FROM chapters ORDER BY set_name, code")
+                ch_rows = [dict(r) for r in cur.fetchall()]
+                cur.execute("SELECT * FROM mcqs WHERE COALESCE(visibility, 'global') = 'global' ORDER BY id ASC")
+                mcq_rows = [dict(r) for r in cur.fetchall()]
+            dups = detect_duplicates(mcq_rows, jaccard_threshold=0.72)
+            matrix = build_coverage_matrix(ch_rows, mcq_rows, duplicate_pairs=dups)
+            matrix.pop("scored", None)
+            self.send_json({"success": True, "data": matrix})
+            return
+
         if path == "/api/admin/content/audit":
             if not self._require_permission("content.review", sess, profile):
                 return
@@ -1117,7 +1133,7 @@ class GetRoutesMixin:
             self.send_json({"success": True, "data": database.get_conceptual_summary(user_id=user_id)})
             return
 
-        # 13. Intelligent Practice Engine (10 Modes + Conceptual Framework + Immediate Feedback)
+        # 13. Intelligent Practice Engine (10 Modes + Conceptual + Last-Mile Revision + Academic Filters)
         elif path == "/api/practice/questions":
             sid, set_name, _ = self._resolve_subject_from_query(query, path)
             mode = query.get('mode', ['mixed'])[0]
@@ -1125,9 +1141,18 @@ class GetRoutesMixin:
             chapter_code = query.get('chapter', [None])[0] or query.get('chapters', [None])[0]
             count = int(query.get('count', [10])[0])
             cohort = query.get('cohort', [None])[0]
+            trap_category = (query.get('trap_category', [''])[0] or '').strip() or None
+            question_type = (query.get('question_type', [''])[0] or '').strip() or None
+            cog_raw = (query.get('cognitive_level', [''])[0] or '').strip()
+            cognitive_level = int(cog_raw) if cog_raw.isdigit() else None
+            amendment_only = (query.get('amendment_only', ['0'])[0] or '').strip().lower() in ('1', 'true', 'yes')
             shuffle_options = query.get('shuffle_options', ['true'])[0].lower() == 'true'
 
-            questions = database.get_practice_questions(set_name, mode, chapter_code, count, cohort=cohort, user_id=user_id, scope=scope)
+            questions = database.get_practice_questions(
+                set_name, mode, chapter_code, count, cohort=cohort, user_id=user_id, scope=scope,
+                trap_category=trap_category, question_type=question_type,
+                cognitive_level=cognitive_level, amendment_only=amendment_only,
+            )
             drill_label = 'ALL' if (scope == 'all' and mode in ('conceptual', 'conceptual_due')) else set_name
             drill_sid, final_qs = database.create_server_drill_session(
                 user_id=user_id,
