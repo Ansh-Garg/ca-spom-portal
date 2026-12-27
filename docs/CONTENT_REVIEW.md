@@ -1,6 +1,6 @@
 # Academic Content Review Report (`docs/CONTENT_REVIEW.md`)
 
-Generated: 2026-12-24 08:50 UTC by `scripts/audit_content.py` (rule engine: `app/domain/content_audit.py`).
+Generated: 2026-12-27 09:19 UTC by `scripts/audit_content.py` (rule engine: `app/domain/content_audit.py`).
 
 > Policy: Unreviewed or incomplete questions cannot be approved through `/api/admin/mcq/approve`. No distractor explanations are auto-fabricated.
 
@@ -8,11 +8,11 @@ Generated: 2026-12-24 08:50 UTC by `scripts/audit_content.py` (rule engine: `app
 
 | Metric | Count |
 | --- | ---: |
-| Total MCQs audited | 748 |
+| Total MCQs audited | 765 |
 | Backfilled `chapter_id` this run | 0 |
 | Currently `approved` | 134 |
-| Normalized `needs_review` (incl. legacy `Reviewed`) | 614 |
-| Passing all approval gates (`can_approve`) | 553 |
+| Normalized `needs_review` (incl. legacy `Reviewed`) | 631 |
+| Passing all approval gates (`can_approve`) | 570 |
 | Invalid / empty answer keys | 0 |
 | Missing wrong-distractor reasons (MCQs) | 194 |
 | Boilerplate distractor reasons (MCQs) | 1 |
@@ -20,7 +20,7 @@ Generated: 2026-12-24 08:50 UTC by `scripts/audit_content.py` (rule engine: `app
 | Missing source or section reference | 0 |
 | Missing `chapter_id` / `chapter_code` mapping | 0 |
 | Potential duplicate stems | 3 |
-| Mean quality score (0–100) | 91.9 |
+| Mean quality score (0–100) | 92.1 |
 
 ## Missing Distractor Reasons (First 40 MCQs)
 

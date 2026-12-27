@@ -67,6 +67,25 @@ def repair_legacy_hygiene(cur: Any) -> dict[str, int]:
         )
         repaired_ch += max(0, int(cur.rowcount or 0))
 
+    # 1b. Retire superseded outdated-law IDT stems (only if zero attempt_events / question_state)
+    superseded_idt_stems = (
+        ("IDT", "A manufacturer grants a 5% post-supply year-end turnover discount to a distributor under a clause that was NOT stipulated in any agreement existing at or before the time of supply. The manufacturer issues a GST credit note. Can this discount be deducted from the taxable Value of Supply under Section 15(3)(b)?"),
+        ("IDT", "A retail chain sells a multi-purpose gift voucher redeemable across clothing (12%), electronics (18%), and groceries (5%). Under Section 12(4) / 13(4), when is the Time of Supply?"),
+    )
+    for s_set, old_q in superseded_idt_stems:
+        cur.execute("SELECT id FROM mcqs WHERE set_name = ? AND question = ?", (s_set, old_q))
+        for sr_row in cur.fetchall():
+            old_id = int(dict(sr_row)["id"])
+            cur.execute("SELECT COUNT(*) AS c FROM attempt_events WHERE question_id = ?", (old_id,))
+            ref_ae = int(dict(cur.fetchone())["c"])
+            cur.execute("SELECT COUNT(*) AS c FROM question_state WHERE question_id = ?", (old_id,))
+            ref_qs = int(dict(cur.fetchone())["c"])
+            if ref_ae == 0 and ref_qs == 0:
+                cur.execute("DELETE FROM mcqs WHERE id = ?", (old_id,))
+                deduped += max(0, int(cur.rowcount or 0))
+            else:
+                cur.execute("UPDATE mcqs SET visibility = 'hidden', review_status = 'rejected' WHERE id = ?", (old_id,))
+
     # 2. Remove exact word-for-word duplicate rows only if the older duplicate has zero attempt_events / question_state
     cur.execute(
         """
