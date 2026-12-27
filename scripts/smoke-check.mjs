@@ -15,6 +15,14 @@ import { computeVariance, ENERGY_MODES } from '../public/src/features/tasks-even
 import { buildSparklinePoints, estimateDailyPace } from '../public/src/features/analytics-pace.js';
 import { fuzzyMatchScore, rankCommands } from '../public/src/ui/command-palette.js';
 import { nextRovingIndex } from '../public/src/ui/rail-drawers.js';
+import {
+  formatAcademicContent,
+  formatMCQInline,
+  stripLeadingLabel,
+  getPaletteAriaLabel,
+  summarizePalette,
+  renderPaletteButtonHtml,
+} from '../public/src/mcq/format.js';
 
 let passed = 0;
 function check(name, fn) {
@@ -149,6 +157,60 @@ check('tasks variance, analytics sparkline, fuzzy command palette & roving tabin
   const ranked = rankCommands([{ id: 'a', label: 'Export JSON' }, { id: 'b', label: 'Export CSV' }], 'export', ['b']);
   assert.equal(ranked[0].id, 'b');
   assert.equal(nextRovingIndex(2, 3, 'ArrowDown'), 0);
+});
+
+check('academic MCQ formatter: paragraphs, clauses, requirement split, tables, math, XSS & trap prefix', () => {
+  // 1. XSS safety
+  const xss = formatAcademicContent('<script>alert(1)</script> & "test" \'x\'');
+  assert.ok(!xss.includes('<script>') && xss.includes('&lt;script&gt;') && xss.includes('&#39;'));
+
+  // 2. Multi-paragraph + requirement split on long single-paragraph question
+  const longQ = 'Aarav Global Ltd. is an unlisted public company having paid-up capital of ₹80 crore and turnover of ₹320 crore. The lone woman director resigned on 15 January 2026. The immediate next Board meeting was held on 10 February 2026. By what latest date must the company fill the intermittent vacancy under Section 149(1)?';
+  const fq = formatAcademicContent(longQ, { mode: 'question' });
+  assert.ok(fq.includes('<p class="mcq-para">') && fq.includes('<p class="mcq-req">By what latest date'), fq);
+
+  // 3. Inline numbered & roman clauses
+  const cl = formatAcademicContent('Evaluate items: (1) ₹2L penal charges (2) ₹15k cheque fine (3) ₹40k forfeiture. Which are taxable?', { mode: 'question' });
+  assert.ok(cl.includes('<ul class="mcq-clauses">') && cl.includes('(1)') && cl.includes('(2)') && cl.includes('(3)'), cl);
+  const rom = formatAcademicContent('Consider: (i) Factory lease (ii) Equity shares (iii) Bank bond.', { mode: 'block' });
+  assert.ok(rom.includes('<ul class="mcq-clauses">') && rom.includes('(i)') && rom.includes('(ii)'), rom);
+
+  // 4. Statement I / II & Assertion/Reason
+  const st = formatAcademicContent('Statement I: GST is destination-based. Statement II: Exports are zero-rated.');
+  assert.ok(st.includes('Statement I:') && st.includes('Statement II:') && st.includes('mcq-clauses'), st);
+
+  // 5. Pipe table rendering
+  const tbl = formatAcademicContent('Data:\n| Year | Amount |\n| --- | --- |\n| 2026 | ₹100 |\n| 2027 | ₹120 |');
+  assert.ok(tbl.includes('<table class="mcq-table">') && tbl.includes('<th>Year</th>') && tbl.includes('₹120'), tbl);
+
+  // 6. Bullet / numbered markdown lists
+  const ul = formatAcademicContent('Facts:\n- First point\n- Second point');
+  assert.ok(ul.includes('<ul class="mcq-clauses">') && ul.includes('<li>First point</li>'), ul);
+  const ol = formatAcademicContent('1. Step one\n2. Step two');
+  assert.ok(ol.includes('<ol class="mcq-clauses">') && ol.includes('<li>Step two</li>'), ol);
+
+  // 7. LaTeX math + inline option mode
+  const math = formatMCQInline('Profit $= \\frac{a}{b} \\times 100\\%$ -> $\\ge 50\\%$');
+  assert.ok(math.includes('×') && math.includes('≥') && math.includes('→') && !math.includes('<p'), math);
+
+  // 8. Double trap prefix strip
+  assert.equal(stripLeadingLabel('Exam Trap (May 2027): Check end-use.', [/^Exam Trap(?:\s*\([^)]+\))?\s*:\s*/i]), 'Check end-use.');
+  assert.equal(stripLeadingLabel('Trap Alert: Remember Sec 50.', [/^Trap Alert\s*:\s*/i]), 'Remember Sec 50.');
+});
+
+check('MCQ 5-state palette model, summary, ARIA label & button renderer', () => {
+  const s = summarizePalette(['answered', 'not-answered', 'marked-review', 'answered-marked', 'not-visited', 'unknown']);
+  assert.equal(s.answered, 1);
+  assert.equal(s.notAnswered, 1);
+  assert.equal(s.markedReview, 1);
+  assert.equal(s.answeredMarked, 1);
+  assert.equal(s.notVisited, 2);
+  assert.equal(s.answeredTotal, 2);
+  assert.equal(s.total, 6);
+  const lbl = getPaletteAriaLabel(4, 'answered-marked', true);
+  assert.ok(lbl.includes('Question 4') && lbl.includes('Answered and marked for review') && lbl.includes('current question'));
+  const html = renderPaletteButtonHtml(3, 'answered-marked', true, 'app.navigateToQuestion(3)');
+  assert.ok(html.includes('aria-current="step"') && html.includes('current-active') && html.includes('answered-marked'));
 });
 
 console.log(`\nSMOKE CHECK COMPLETE: ${passed} PASS, 0 FAIL`);

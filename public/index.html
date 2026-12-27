@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261227a">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261227a">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261227a">
+  <link rel="stylesheet" href="dist/styles.css?v=20261227b">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261227b">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261227b">
 </head>
 <body>
 
@@ -791,6 +791,20 @@
             &larr; Back to Practice
           </button>
           <span class="badge primary practice-chapter-chip" id="practice-q-chapter">Chapter</span>
+          <button type="button" class="btn btn-secondary btn-sm practice-palette-toggle" id="btn-practice-palette-toggle" aria-expanded="false" aria-controls="practice-palette-drawer" onclick="app.togglePracticePalette()">
+            Palette <span id="practice-palette-summary">0/10</span>
+          </button>
+        </div>
+
+        <div class="practice-palette-wrap" id="practice-palette-wrap">
+          <div class="practice-palette-drawer" id="practice-palette-drawer" role="region" aria-label="Practice question palette" hidden>
+            <div class="palette-legend">
+              <div class="legend-item"><div class="legend-dot is-correct"></div><span>Correct</span></div>
+              <div class="legend-item"><div class="legend-dot is-incorrect"></div><span>Incorrect</span></div>
+              <div class="legend-item"><div class="legend-dot is-unseen"></div><span>Unseen</span></div>
+            </div>
+            <div class="practice-palette-grid" id="practice-palette-grid" role="group" aria-label="Jump to practice question"></div>
+          </div>
         </div>
 
         <div class="card" id="practice-card">
@@ -804,25 +818,25 @@
 
           <!-- Practice Case Scenario Banner -->
           <div id="practice-case-box" class="case-scenario-box" style="display: none; margin-top: 1.25rem; margin-bottom: 1.25rem;">
-            <div class="case-scenario-header" onclick="app.toggleCaseScenario('practice-case-box')">
+            <div class="case-scenario-header" role="button" tabindex="0" aria-expanded="true" aria-controls="practice-case-text" onclick="app.toggleCaseScenario('practice-case-box')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.toggleCaseScenario('practice-case-box');}">
               <div class="u-flex-wrap">
                 <span class="case-badge-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
                 <h5 class="u-m-0">Case Scenario Context</h5>
                 <span class="badge primary u-m-0">Comprehensive Scenario</span>
               </div>
-              <button type="button" class="case-toggle-btn" aria-label="Toggle Case Scenario">
+              <span class="case-toggle-btn" aria-hidden="true">
                 <span class="case-toggle-text">Tap to Toggle</span>
                 <span class="case-toggle-arrow">▾</span>
-              </button>
+              </span>
             </div>
-            <p id="practice-case-text" class="u-m-0"></p>
+            <div id="practice-case-text" class="u-m-0 mcq-case-body"></div>
           </div>
 
           <div class="question-text" id="practice-q-text">
             Loading question...
           </div>
 
-          <div class="options-container" id="practice-options-container">
+          <div class="options-container" id="practice-options-container" role="radiogroup" aria-label="Answer options">
             <!-- Populated dynamically -->
           </div>
 
@@ -847,7 +861,7 @@
               <button type="button" id="btn-practice-why" class="ui-btn ui-btn--secondary u-m-0" onclick="const w=document.getElementById('practice-feedback-why'); if(w) w.style.display='block'; this.style.display='none';">Why?</button>
             </div>
             <div id="practice-feedback-why" class="practice-feedback-why">
-              <p id="practice-explanation-text" class="u-mb-3"></p>
+              <div id="practice-explanation-text" class="u-mb-3 mcq-prose"></div>
               <div id="practice-options-breakdown" class="u-mb-4">
                 <!-- Populated by JS -->
               </div>
@@ -890,7 +904,7 @@
               </div>
             </div>
             <div class="exam-header-right">
-              <button type="button" class="mobile-palette-toggle-btn" id="btn-mobile-palette-toggle" onclick="app.toggleMobilePalette()" aria-label="Open Question Palette">
+              <button type="button" class="mobile-palette-toggle-btn" id="btn-mobile-palette-toggle" onclick="app.toggleMobilePalette()" aria-label="Open Question Palette" aria-expanded="false" aria-controls="exam-palette-sidebar">
                 <span class="palette-btn-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span>
                 <span class="palette-btn-text">Palette</span>
                 <span class="palette-count-pill" id="mobile-palette-badge">0/50</span>
@@ -918,18 +932,18 @@
           <!-- Question Body -->
           <div class="exam-body">
             <div id="exam-case-box" class="case-scenario-box" style="display: none; margin-bottom: 1.25rem;">
-              <div class="case-scenario-header" onclick="app.toggleCaseScenario('exam-case-box')">
+              <div class="case-scenario-header" role="button" tabindex="0" aria-expanded="true" aria-controls="exam-case-text" onclick="app.toggleCaseScenario('exam-case-box')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();app.toggleCaseScenario('exam-case-box');}">
                 <div class="u-flex-wrap">
                   <span class="case-badge-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg></span>
                   <h5 class="u-m-0">Case Scenario Context</h5>
                   <span class="badge primary u-m-0">Comprehensive Scenario</span>
                 </div>
-                <button type="button" class="case-toggle-btn" aria-label="Toggle Case Scenario">
+                <span class="case-toggle-btn" aria-hidden="true">
                   <span class="case-toggle-text">Tap to Toggle</span>
                   <span class="case-toggle-arrow">▾</span>
-                </button>
+                </span>
               </div>
-              <p id="exam-case-text" class="u-m-0"></p>
+              <div id="exam-case-text" class="u-m-0 mcq-case-body"></div>
             </div>
 
             <div class="question-meta-bar">
@@ -951,7 +965,7 @@
               Loading question...
             </div>
 
-            <div class="options-container" id="curr-options-container">
+            <div class="options-container" id="curr-options-container" role="radiogroup" aria-label="Answer options">
               <!-- Dynamically populated -->
             </div>
           </div>
@@ -981,7 +995,7 @@
         <div class="palette-backdrop" id="palette-drawer-backdrop" onclick="app.toggleMobilePalette(true)"></div>
 
         <!-- Right Question Palette (Sidebar on desktop, slide-up sheet on mobile) -->
-        <aside class="exam-sidebar" id="exam-palette-sidebar">
+        <aside class="exam-sidebar" id="exam-palette-sidebar" role="region" aria-label="Question palette">
           <div class="sidebar-mobile-handle" onclick="app.toggleMobilePalette(true)">
             <span class="handle-bar"></span>
           </div>
@@ -990,29 +1004,33 @@
               <span>Question Palette</span>
               <span class="badge" id="palette-count-summary">0/50</span>
             </div>
-            <button type="button" class="sidebar-close-btn" onclick="app.toggleMobilePalette(true)" aria-label="Close Palette">&times;</button>
+            <button type="button" class="sidebar-close-btn" id="btn-palette-close" onclick="app.toggleMobilePalette(true)" aria-label="Close Palette">&times;</button>
           </div>
 
-          <div class="palette-legend">
-            <div class="legend-item">
-              <div class="legend-dot u-m-0"></div>
-              <span>Answered</span>
+          <div class="palette-legend" aria-label="Question status legend">
+            <div class="legend-item is-answered">
+              <div class="legend-dot is-answered u-m-0" aria-hidden="true"></div>
+              <span id="legend-answered">Answered (0)</span>
             </div>
-            <div class="legend-item">
-              <div class="legend-dot u-m-0"></div>
-              <span>Not Answered</span>
+            <div class="legend-item is-not-answered">
+              <div class="legend-dot is-not-answered u-m-0" aria-hidden="true"></div>
+              <span id="legend-not-answered">Not Answered (0)</span>
             </div>
-            <div class="legend-item">
-              <div class="legend-dot u-m-0"></div>
-              <span>Marked Review</span>
+            <div class="legend-item is-marked">
+              <div class="legend-dot is-marked u-m-0" aria-hidden="true"></div>
+              <span id="legend-marked">Marked (0)</span>
             </div>
-            <div class="legend-item">
-              <div class="legend-dot u-m-0"></div>
-              <span>Not Visited</span>
+            <div class="legend-item is-not-visited">
+              <div class="legend-dot is-not-visited u-m-0" aria-hidden="true"></div>
+              <span id="legend-not-visited">Not Visited (0)</span>
+            </div>
+            <div class="legend-item is-answered-marked">
+              <div class="legend-dot is-answered-marked u-m-0" aria-hidden="true"></div>
+              <span id="legend-answered-marked">Answered &amp; Marked (0)</span>
             </div>
           </div>
 
-          <div class="palette-grid" id="palette-grid-buttons">
+          <div class="palette-grid" id="palette-grid-buttons" role="group" aria-label="Navigate to question">
             <!-- Buttons populated dynamically -->
           </div>
 
@@ -1850,7 +1868,7 @@
     </div>
   </div>
 
-  <script src="dist/app.js?v=20261227a" defer></script>
+  <script src="dist/app.js?v=20261227b" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

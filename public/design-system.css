@@ -227,6 +227,17 @@
   --ds-bronze-bg: #f6efe6;
   --ds-focus-ring: 0 0 0 3px rgba(180, 83, 9, 0.25);
 
+  /* Canonical Semantic Aliases (Single Source of Truth) */
+  --surface-primary: var(--ds-surface);
+  --surface-secondary: var(--ds-surface-2);
+  --text-primary: var(--ds-text);
+  --text-secondary: var(--ds-text-muted);
+  --border-primary: var(--ds-border);
+  --status-success: var(--ds-success);
+  --status-warning: var(--ds-warning);
+  --status-danger: var(--ds-danger);
+  --status-info: var(--ds-info);
+
   /* Phase 5.4 Canonical Spacing & Type Scale */
   --ds-space-1: 4px;
   --ds-space-2: 8px;
@@ -1245,24 +1256,37 @@ body.exam-locked #curr-q-star-btn {
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  gap: var(--ds-space-2);
+  gap: 6px;
   min-height: 48px;
 }
 .exam-lock-left,
 .exam-lock-right {
   display: inline-flex;
   align-items: center;
-  gap: var(--ds-space-2);
+  gap: 4px;
   min-width: 0;
+}
+.exam-lock-left {
+  flex: 1 1 auto;
+}
+.exam-lock-right {
+  flex: 0 0 auto;
+}
+.exam-lock-bar .btn,
+#exam-lock-progress,
+#exam-lock-timer {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .exam-lock-paper {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: var(--ds-text-sm);
   font-weight: 700;
   color: var(--ds-text);
   min-width: 0;
+  overflow: hidden;
 }
 .exam-lock-paper-name {
   overflow: hidden;
@@ -1270,11 +1294,16 @@ body.exam-locked #curr-q-star-btn {
   white-space: nowrap;
   max-width: 42vw;
 }
+@media (max-width: 420px) {
+  .exam-lock-paper-name { max-width: 28vw; }
+  .exam-lock-bar .btn { padding: 4px 6px; }
+  #exam-lock-progress, #exam-lock-timer { font-size: 11px; padding: 3px 6px; }
+}
 
-/* Mock Palette 2x2 Chip Grid & 1440x720 No-Scroll Exam Footer */
+/* Mock Palette 5-State Semantic Legend & Non-Colour Accessibility Indicators */
 .palette-legend {
   display: grid !important;
-  grid-template-columns: repeat(2, 1fr) !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 6px !important;
   margin-bottom: 10px;
 }
@@ -1285,21 +1314,269 @@ body.exam-locked #curr-q-star-btn {
   padding: 5px 8px;
   border-radius: var(--rad-sm);
   background: var(--ds-surface-2);
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.2;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.palette-legend .legend-item:nth-child(1) .legend-dot {
-  background: var(--cbt-answered, #16a34a);
+.palette-legend .legend-item.is-answered-marked {
+  grid-column: 1 / -1;
 }
-.palette-legend .legend-item:nth-child(2) .legend-dot {
-  background: var(--cbt-not-answered, #dc2626);
+.palette-legend .legend-dot.is-answered { background: var(--cbt-answered, #16a34a); border-radius: 4px; }
+.palette-legend .legend-dot.is-not-answered { background: var(--cbt-not-answered, #dc2626); border-radius: 4px; border: 1.5px dashed rgba(255,255,255,0.85); }
+.palette-legend .legend-dot.is-marked { background: var(--cbt-review, #7c3aed); border-radius: 999px; }
+.palette-legend .legend-dot.is-answered-marked { background: var(--cbt-answered-review, #6d28d9); border-radius: 999px; box-shadow: inset 0 0 0 2px #16a34a; }
+.palette-legend .legend-dot.is-not-visited { background: var(--cbt-not-visited, #f3efe7); border: 1px solid var(--border-primary); border-radius: 4px; }
+.palette-legend .legend-dot.is-correct { background: var(--status-success); border-radius: 4px; }
+.palette-legend .legend-dot.is-incorrect { background: var(--status-danger); border-radius: 999px; }
+.palette-legend .legend-dot.is-unseen { background: var(--surface-secondary); border: 1px solid var(--border-primary); border-radius: 4px; }
+
+/* Non-colour state differentiation (WCAG 2.2 AA 1.4.1) */
+.palette-btn:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
 }
-.palette-legend .legend-item:nth-child(3) .legend-dot {
-  background: var(--cbt-review, #7c3aed);
+.palette-btn.current-active {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--surface-primary), 0 0 0 4px var(--text-primary);
+  transform: none;
+  z-index: 2;
+}
+.palette-btn.not-answered {
+  border-style: dashed;
+  border-color: rgba(255, 255, 255, 0.8);
+}
+.palette-btn.answered-marked {
   border-radius: 999px;
 }
-.palette-legend .legend-item:nth-child(4) .legend-dot {
-  background: var(--border-medium, #cbd5e1);
+.palette-btn.answered-marked::after {
+  content: '✓';
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 13px;
+  height: 13px;
+  font-size: 9px;
+  line-height: 13px;
+  text-align: center;
+  background: var(--status-success);
+  color: #ffffff;
+  border-radius: 999px;
+  border: 1px solid var(--surface-primary);
+}
+.palette-btn.correct {
+  background: var(--status-success);
+  color: #ffffff;
+}
+.palette-btn.incorrect {
+  background: var(--status-danger);
+  color: #ffffff;
+  border-radius: 999px;
+}
+.palette-btn.unseen {
+  background: var(--surface-secondary);
+  color: var(--text-primary);
+  border-color: var(--border-primary);
+}
+
+/* Shared Collapsible Practice Progress Palette */
+.practice-palette-wrap {
+  margin-bottom: 12px;
+}
+.practice-palette-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.practice-palette-drawer {
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--rad-md);
+  background: var(--surface-primary);
+}
+.practice-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  gap: 7px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 6px;
+}
+.practice-palette-grid .palette-btn {
+  min-height: 38px;
+  aspect-ratio: 1;
+  position: relative;
+}
+
+/* Academic Content Typography (Structured Blocks, Clauses, Requirements, Tables) */
+.mcq-para {
+  margin: 0 0 0.65rem;
+  line-height: 1.65;
+  max-width: 100%;
+}
+.mcq-para:last-child {
+  margin-bottom: 0;
+}
+.mcq-clauses {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+.mcq-clauses li {
+  line-height: 1.58;
+}
+.mcq-req {
+  margin: 0.55rem 0 0;
+  padding: 0.55rem 0.75rem;
+  border-left: 3px solid var(--ds-bronze);
+  background: var(--ds-bronze-bg);
+  border-radius: 0 var(--rad-sm) var(--rad-sm) 0;
+  font-weight: 600;
+  line-height: 1.55;
+  max-width: 100%;
+}
+.mcq-table-wrap {
+  overflow-x: auto;
+  margin: 0.5rem 0 0.75rem;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--rad-sm);
+}
+.mcq-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+.mcq-table th,
+.mcq-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-primary);
+  text-align: left;
+  vertical-align: top;
+}
+.mcq-table th {
+  background: var(--surface-secondary);
+  font-weight: 700;
+}
+.mcq-table tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Consistent Multiline Option Alignment & Keyboard Focus */
+.option-item {
+  align-items: flex-start !important;
+  min-height: 48px;
+}
+.option-item .option-letter {
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+.option-item .option-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.52;
+}
+.option-item:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+.case-scenario-header:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+  border-radius: var(--rad-sm);
+}
+.case-scenario-box.collapsed #practice-case-text,
+.case-scenario-box.collapsed #exam-case-text {
+  display: none;
+}
+
+/* Compact Mobile CBT Safety (320px–600px) & Uniform Mobile Palette Tiles */
+@media (max-width: 1023px) {
+  .exam-sidebar .palette-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    grid-auto-rows: 44px !important;
+    align-content: start !important;
+    gap: 8px !important;
+    padding: 6px !important;
+    max-height: 46vh !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+  }
+  .exam-sidebar .palette-btn {
+    width: 100% !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    aspect-ratio: auto !important;
+    padding: 0 !important;
+    position: relative;
+  }
+}
+@media (max-width: 600px) {
+  #tab-mock.active .exam-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  #tab-mock.active .exam-header-left,
+  #tab-mock.active .exam-header-right {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  #tab-mock.active .exam-timer {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  #tab-mock.active .exam-section-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  #tab-mock.active .exam-section-tabs .sec-tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .case-scenario-header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+@media (max-width: 400px) {
+  .question-meta-bar,
+  .practice-topbar {
+    gap: 6px;
+  }
+  .exam-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .exam-footer-left,
+  .exam-footer-right {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    width: 100%;
+  }
+  .exam-footer-right .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+  .exam-footer-left .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
 }
 @media (min-width: 1024px) {
   body.exam-locked .navbar {
@@ -1343,7 +1620,7 @@ body.exam-locked #curr-q-star-btn {
   #tab-mock.active .palette-grid {
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 5px;
-    padding: 3px;
+    padding: 6px;
     max-height: calc(100vh - 280px);
     overflow-y: auto;
     overflow-x: hidden !important;
@@ -1417,9 +1694,19 @@ body.exam-locked #curr-q-star-btn {
   }
 }
 
-/* Prevent nav button label wrapping (e.g., Study Room) */
+/* Prevent nav button label wrapping (e.g., Study Room) & high-contrast footer links */
 .nav-item-btn {
   white-space: nowrap;
+}
+footer a,
+.site-footer a {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+footer a:hover,
+.site-footer a:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
 }
 
 /* =========================================================================

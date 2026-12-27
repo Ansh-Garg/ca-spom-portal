@@ -7,6 +7,15 @@
  * 100% Option Shuffling Preservation from Test to Evaluation Sheet
  */
 
+import {
+  formatAcademicContent,
+  formatMCQInline,
+  stripLeadingLabel,
+  getPaletteAriaLabel,
+  summarizePalette,
+  renderPaletteButtonHtml,
+} from './src/mcq/format.js';
+
 /**
  * Global Subject Context (Single Source of Truth for active CA Final / SPOM subject)
  */
@@ -711,14 +720,14 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261227a', 'pl-react-bundle', true),
-      this._loadScriptOnce('dist/features.js?v=20261227a', 'pl-features-bundle', false)
+      this._loadScriptOnce('dist/src/react-app.js?v=20261227b', 'pl-react-bundle', true),
+      this._loadScriptOnce('dist/features.js?v=20261227b', 'pl-features-bundle', false)
     ]);
   },
 
   async _ensureStudyRoomLoaded() {
     if (window.plStudyRoom && window.plStudyRoom.render) return;
-    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261227a', 'pl-study-room-bundle', true);
+    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261227b', 'pl-study-room-bundle', true);
     // Allow ESM module graph to finish evaluating before resolving
     for (let i = 0; i < 40 && !(window.plStudyRoom && window.plStudyRoom.render); i++) {
       await new Promise((r) => setTimeout(r, 25));
@@ -1748,6 +1757,7 @@ const app = {
     const next = current === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', next);
     localStorage.setItem('spom_theme', next);
+    if (window.plFeatures && window.plFeatures.prefs) window.plFeatures.prefs.theme = next;
     this._syncThemeIcon(next);
     if (this.isAuthenticated) {
       this.apiFetch('/api/user/preferences', { method: 'POST', body: { theme: next } }).catch(() => {});
@@ -1759,8 +1769,8 @@ const app = {
   // Switch Active Module: Set A vs Set B
   isTestActive() {
     const pqv = document.getElementById('practice-quiz-view');
-    const practiceOpen = !!(pqv && pqv.style.display === 'block' && this.practiceState && this.practiceState.questions && this.practiceState.questions.length > 0);
-    return Boolean((this.mockExam && this.mockExam.active) || practiceOpen);
+    const practiceOpen = !!(this.activeTab === 'practice' && this.practiceState && this.practiceState.active && pqv && pqv.style.display === 'block' && this.practiceState.questions && this.practiceState.questions.length > 0);
+    return Boolean((this.activeTab === 'mock' && this.mockExam && this.mockExam.active) || practiceOpen);
   },
 
   _lockedPaperName(lockedSet) {
@@ -1818,7 +1828,9 @@ const app = {
       const currQ = isMock ? this.mockExam.questions?.[qIdx] : this.practiceState.questions?.[qIdx];
       const isBm = Boolean(currQ && this.bookmarkedList?.some(b => b.id === currQ.id));
       const timerTxt = isMock ? (document.getElementById('mock-timer-display')?.textContent || '') : '';
-      const paperTitle = this._lockedPaperName(lockedSet);
+      const paperTitle = (!isMock && this.practiceState?.scope === 'all')
+        ? (this.practiceState.mode === 'conceptual' || this.practiceState.mode === 'conceptual_due' ? 'All 8 Papers · Conceptual' : 'All Papers Drill')
+        : this._lockedPaperName(lockedSet);
 
       lockEl.style.display = 'flex';
       lockEl.innerHTML = `
@@ -2001,8 +2013,8 @@ const app = {
     if (tabName !== 'mock' && tabName !== 'practice') {
       if (this.mockExam) this.mockExam.active = false;
       if (this.practiceState) this.practiceState.active = false;
-      if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
     }
+    if (typeof this.syncExamSetLock === 'function') this.syncExamSetLock();
     document.body.classList.remove('modal-open');
     document.body.style.overflow = '';
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
@@ -3535,6 +3547,7 @@ const app = {
   // =========================================================================
 
   async startPracticeSession(mode, count = 10, chapterCode = null, cohort = null, opts = null) {
+    let loadingToast = null;
     try {
       const options = opts && typeof opts === 'object' ? opts : {};
       const scope = options.scope || 'subject';
@@ -3545,6 +3558,7 @@ const app = {
       }
       this.practiceState.active = true;
       this.practiceState.mode = mode;
+      this.practiceState.scope = scope;
       this.practiceState.chapterCode = chapterCode;
       this.practiceState.cohort = cohort;
       this.practiceState.count = count;
@@ -3552,7 +3566,7 @@ const app = {
       this.practiceState.score = 0;
       this.practiceState.correctCount = 0;
       this.practiceState.incorrectCount = 0;
-      this.showToast(`Loading practice questions...`, 'info');
+      loadingToast = this.showToast(`Loading practice questions...`, 'info', { persist: true });
 
       const subjParam = overrideSubjectId ? `subject_id=${encodeURIComponent(overrideSubjectId)}` : this.subjectQueryParam();
       let url = `/api/practice/questions?${subjParam}&mode=${encodeURIComponent(mode)}&count=${count}&shuffle_options=true`;
@@ -3607,6 +3621,8 @@ const app = {
     } catch (err) {
       console.error(err);
       this.showToast("Error loading practice questions", 'error');
+    } finally {
+      if (loadingToast && typeof loadingToast.remove === 'function') loadingToast.remove();
     }
   },
 
@@ -3661,7 +3677,7 @@ const app = {
     }
 
     const qText = document.getElementById('practice-q-text');
-    if (qText) qText.innerHTML = this.formatMCQText(q.question);
+    if (qText) qText.innerHTML = this.formatMCQText(q.question, { mode: 'question' });
 
     const starBtn = document.getElementById('practice-star-btn');
     if (starBtn) {
@@ -3669,7 +3685,7 @@ const app = {
       starBtn.classList.toggle('active', isBm);
     }
 
-    // Render Options
+    // Render accessible Radio Options
     const opts = [
       { k: 'A', text: q.option_a },
       { k: 'B', text: q.option_b },
@@ -3679,9 +3695,9 @@ const app = {
 
     if (optsContainer) {
       optsContainer.innerHTML = opts.map(o => `
-        <div class="option-item" id="p-opt-${o.k}" onclick="app.selectPracticeOption('${o.k}')">
-          <div class="option-letter">${o.k}</div>
-          <div class="option-label">${this.formatMCQText(o.text)}</div>
+        <div class="option-item" id="p-opt-${o.k}" role="radio" aria-checked="false" tabindex="0" onclick="app.selectPracticeOption('${o.k}')" onkeydown="app.handleOptionKeydown(event, 'practice', '${o.k}')">
+          <div class="option-letter" aria-hidden="true">${o.k}</div>
+          <div class="option-label">${this.formatMCQText(o.text, { mode: 'option' })}</div>
         </div>
       `).join('');
     }
@@ -3698,11 +3714,12 @@ const app = {
     const nextBtn = document.getElementById('btn-practice-next');
     if (nextBtn) {
       const isLast = (this.practiceState.currentIndex === this.practiceState.questions.length - 1);
-      nextBtn.textContent = isLast ? "Finish & Test Question →" : "Next Question →";
+      nextBtn.textContent = isLast ? "Finish Drill →" : "Next Question →";
       nextBtn.className = "btn btn-primary btn-sm";
     }
     const metaCtrl = document.getElementById('practice-meta-controls');
     if (metaCtrl) metaCtrl.style.display = 'none';
+    this.renderPracticePalette();
     if (q._checkedState) {
       this.practiceState.isAnswerChecked = true;
       this.practiceState.selectedOption = q._checkedState.selectedOption;
@@ -3710,6 +3727,77 @@ const app = {
     } else if (window.plFeatures) {
       window.plFeatures.syncMobilePracticeButton();
     }
+  },
+
+  handleOptionKeydown(event, kind, letter) {
+    const order = ['A', 'B', 'C', 'D'];
+    const idx = order.indexOf(letter);
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (kind === 'practice') this.selectPracticeOption(letter);
+      else this.selectMockOption(letter);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      const next = order[(idx + 1) % order.length];
+      const prefix = kind === 'practice' ? 'p-opt-' : 'mock-opt-';
+      document.getElementById(`${prefix}${next}`)?.focus();
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      event.preventDefault();
+      const prev = order[(idx - 1 + order.length) % order.length];
+      const prefix = kind === 'practice' ? 'p-opt-' : 'mock-opt-';
+      document.getElementById(`${prefix}${prev}`)?.focus();
+    }
+  },
+
+  togglePracticePalette(forceClose = false) {
+    const drawer = document.getElementById('practice-palette-drawer');
+    const toggle = document.getElementById('btn-practice-palette-toggle');
+    if (!drawer || !toggle) return;
+    const willOpen = forceClose ? false : drawer.hidden;
+    drawer.hidden = !willOpen;
+    toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+    if (willOpen) {
+      this.renderPracticePalette();
+      drawer.querySelector('.palette-btn.current-active, .palette-btn')?.focus();
+    }
+  },
+
+  jumpToPracticeQuestion(idx) {
+    const qs = this.practiceState.questions || [];
+    if (idx < 0 || idx >= qs.length) return;
+    this.practiceState.currentIndex = idx;
+    this.renderPracticeQuestion();
+    if (window.innerWidth <= 960) this.togglePracticePalette(true);
+  },
+
+  renderPracticePalette() {
+    const grid = document.getElementById('practice-palette-grid');
+    const summary = document.getElementById('practice-palette-summary');
+    const qs = this.practiceState.questions || [];
+    const checkedCount = qs.filter(q => q._checkedState).length;
+    if (summary) summary.textContent = `${checkedCount}/${qs.length}`;
+    if (!grid) return;
+    grid.innerHTML = qs.map((q, idx) => {
+      const st = q._checkedState ? (q._checkedState.isCorrect ? 'correct' : 'incorrect') : 'unseen';
+      return renderPaletteButtonHtml(idx, st, idx === this.practiceState.currentIndex, `app.jumpToPracticeQuestion(${idx})`);
+    }).join('');
+    grid.onkeydown = (e) => this._handlePaletteArrowNav(e, grid);
+  },
+
+  _handlePaletteArrowNav(e, container) {
+    if (!['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const btns = Array.from(container.querySelectorAll('.palette-btn'));
+    const cur = btns.indexOf(document.activeElement);
+    if (cur < 0 || !btns.length) return;
+    e.preventDefault();
+    let next = cur;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = Math.min(btns.length - 1, cur + 1);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = Math.max(0, cur - 1);
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = btns.length - 1;
+    btns[next].focus();
   },
 
   selectPracticeOption(letter) {
@@ -3722,10 +3810,14 @@ const app = {
 
     document.querySelectorAll('#practice-options-container .option-item').forEach(el => {
       el.classList.remove('selected');
+      el.setAttribute('aria-checked', 'false');
     });
 
     const target = document.getElementById(`p-opt-${letter}`);
-    if (target) target.classList.add('selected');
+    if (target) {
+      target.classList.add('selected');
+      target.setAttribute('aria-checked', 'true');
+    }
     if (window.plFeatures) window.plFeatures.syncMobilePracticeButton();
   },
 
@@ -3924,7 +4016,7 @@ const app = {
     }
     if (oneLineEl) {
       const corrTxt = optsMap[correctKey] || '';
-      oneLineEl.textContent = `Right answer: ${correctKey} — ${corrTxt}`;
+      oneLineEl.innerHTML = `Right answer: <strong>${correctKey}</strong> — ${this.formatMCQText(corrTxt, { mode: 'inline' })}`;
     }
     const vw = window.innerWidth;
     if (vw >= 768 && vw <= 1023) feedbackPanel.classList.add('sheet-tablet');
@@ -3955,7 +4047,11 @@ const app = {
     if (secRefEl) secRefEl.textContent = q.section_ref ? `Section / Standard: ${q.section_ref}` : '';
 
     const trapEl = document.getElementById('practice-exam-tip');
-    if (trapEl) trapEl.innerHTML = `<span>Exam Trap: ${this.formatMCQText(q.exam_tip) || 'Remember this core rule.'}</span>`;
+    if (trapEl) {
+      const cleanedTip = stripLeadingLabel(q.exam_tip, [/^Exam Trap(?:\s*\([^)]+\))?\s*:\s*/i, /^Trap Alert\s*:\s*/i]);
+      trapEl.innerHTML = `<span><strong>Exam Trap:</strong> ${this.formatMCQText(cleanedTip, { mode: 'inline' }) || 'Remember this core rule.'}</span>`;
+    }
+    this.renderPracticePalette();
 
     const checkBtn = document.getElementById('btn-practice-check');
     if (checkBtn) {
@@ -4116,7 +4212,10 @@ const app = {
             <button class="btn btn-secondary btn-sm" onclick="app.toggleBookmark(${q.id})">Remove Star</button>
           </div>
 
-          <h4 style="font-size: 1rem; line-height: 1.6; margin-bottom: 1rem; font-weight: 600;">${idx + 1}. ${this.formatMCQText(q.question)}</h4>
+          <div class="mcq-review-stem" style="display:flex;align-items:flex-start;gap:6px;font-size:1rem;line-height:1.6;margin-bottom:1rem;font-weight:600;">
+            <span style="flex-shrink:0;">${idx + 1}.</span>
+            <div style="min-width:0;flex:1;">${this.formatMCQText(q.question, { mode: 'question' })}</div>
+          </div>
 
           <div class="options-container" style="margin-bottom: 1rem;">
             ${[
@@ -4432,9 +4531,9 @@ const app = {
     }
 
     const qText = document.getElementById('curr-q-text');
-    if (qText) qText.innerHTML = this.formatMCQText(q.question);
+    if (qText) qText.innerHTML = this.formatMCQText(q.question, { mode: 'question' });
 
-    // Render Options
+    // Render accessible Radio Options
     const userSelected = this.mockExam.userResponses[q.id] || null;
     const opts = [
       { k: 'A', text: q.option_a },
@@ -4446,9 +4545,9 @@ const app = {
     const container = document.getElementById('curr-options-container');
     if (container) {
       container.innerHTML = opts.map(o => `
-        <div class="option-item ${userSelected === o.k ? 'selected' : ''}" id="mock-opt-${o.k}" onclick="app.selectMockOption('${o.k}')">
-          <div class="option-letter">${o.k}</div>
-          <div class="option-label">${this.formatMCQText(o.text)}</div>
+        <div class="option-item ${userSelected === o.k ? 'selected' : ''}" id="mock-opt-${o.k}" role="radio" aria-checked="${userSelected === o.k ? 'true' : 'false'}" tabindex="0" onclick="app.selectMockOption('${o.k}')" onkeydown="app.handleOptionKeydown(event, 'mock', '${o.k}')">
+          <div class="option-letter" aria-hidden="true">${o.k}</div>
+          <div class="option-label">${this.formatMCQText(o.text, { mode: 'option' })}</div>
         </div>
       `).join('');
     }
@@ -4473,10 +4572,14 @@ const app = {
 
     document.querySelectorAll('#curr-options-container .option-item').forEach(el => {
       el.classList.remove('selected');
+      el.setAttribute('aria-checked', 'false');
     });
 
     const target = document.getElementById(`mock-opt-${letter}`);
-    if (target) target.classList.add('selected');
+    if (target) {
+      target.classList.add('selected');
+      target.setAttribute('aria-checked', 'true');
+    }
   },
 
   saveAndNext() {
@@ -4546,40 +4649,87 @@ const app = {
 
   navigateToQuestion(index) {
     if (index >= 0 && index < this.mockExam.questions.length) {
+      const prevIdx = this.mockExam.currentIndex;
       this.mockExam.currentIndex = index;
-      if (this.mockExam.statuses[index] === 'not-visited') {
+      const statusChanged = this.mockExam.statuses[index] === 'not-visited';
+      if (statusChanged) {
         this.mockExam.statuses[index] = 'not-answered';
       }
       this.renderCurrentMockQuestion();
-      this.renderQuestionPalette();
-      this.updatePaletteSummary();
-      // On mobile screens, auto-dismiss palette sheet on question selection
+      if (statusChanged) {
+        this._syncPaletteButton(prevIdx);
+        this._syncPaletteButton(index);
+        this.updatePaletteSummary();
+      } else {
+        this.updatePaletteActiveButton();
+      }
       if (window.innerWidth <= 960) {
         this.toggleMobilePalette(true);
       }
     }
   },
 
+  _syncPaletteButton(idx) {
+    const btn = document.querySelector(`#palette-grid-buttons .palette-btn[data-q-idx="${idx}"]`);
+    if (!btn) return;
+    const status = this.mockExam.statuses[idx] || 'not-visited';
+    const isCurrent = idx === this.mockExam.currentIndex;
+    btn.className = `palette-btn ${status}${isCurrent ? ' current-active' : ''}`;
+    btn.setAttribute('aria-label', getPaletteAriaLabel(idx + 1, status, isCurrent));
+    if (isCurrent) btn.setAttribute('aria-current', 'step');
+    else btn.removeAttribute('aria-current');
+  },
+
   toggleMobilePalette(forceClose = false) {
     const sidebar = document.getElementById('exam-palette-sidebar') || document.querySelector('.exam-sidebar');
     const backdrop = document.getElementById('palette-drawer-backdrop');
+    const toggleBtn = document.getElementById('btn-mobile-palette-toggle');
     if (!sidebar) return;
 
-    if (forceClose || sidebar.classList.contains('mobile-open')) {
+    const shouldClose = forceClose || sidebar.classList.contains('mobile-open');
+    if (shouldClose) {
       sidebar.classList.remove('mobile-open');
+      sidebar.removeAttribute('aria-modal');
       if (backdrop) backdrop.classList.remove('mobile-open');
       document.body.classList.remove('drawer-open-lock');
+      if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', 'false');
+        if (this._paletteReturnFocus) {
+          this._paletteReturnFocus = false;
+          try { toggleBtn.focus(); } catch (e) {}
+        }
+      }
     } else {
       sidebar.classList.add('mobile-open');
+      sidebar.setAttribute('aria-modal', 'true');
       if (backdrop) backdrop.classList.add('mobile-open');
       document.body.classList.add('drawer-open-lock');
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+      this._paletteReturnFocus = true;
+      setTimeout(() => {
+        sidebar.querySelector('.palette-btn.current-active, .sidebar-close-btn')?.focus();
+      }, 30);
+      if (!this._paletteEscBound) {
+        this._paletteEscBound = true;
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            const sb = document.getElementById('exam-palette-sidebar');
+            if (sb && sb.classList.contains('mobile-open')) {
+              e.preventDefault();
+              this.toggleMobilePalette(true);
+            }
+          }
+        });
+      }
     }
   },
 
   toggleCaseScenario(elementId = 'exam-case-box') {
     const box = document.getElementById(elementId);
     if (!box) return;
-    box.classList.toggle('collapsed');
+    const collapsed = box.classList.toggle('collapsed');
+    const hdr = box.querySelector('.case-scenario-header');
+    if (hdr) hdr.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
   },
 
   renderQuestionPalette() {
@@ -4599,62 +4749,44 @@ const app = {
 
       const status = this.mockExam.statuses[idx] || 'not-visited';
       const isCurrent = idx === this.mockExam.currentIndex;
-
-      return `
-        <button data-q-idx="${idx}" class="palette-btn ${status} ${isCurrent ? 'current-active' : ''}" onclick="app.navigateToQuestion(${idx})">
-          ${idx + 1}
-        </button>
-      `;
+      return renderPaletteButtonHtml(idx, status, isCurrent, `app.navigateToQuestion(${idx})`);
     }).join('');
+    grid.onkeydown = (e) => this._handlePaletteArrowNav(e, grid);
   },
 
   updatePaletteActiveButton() {
     const allBtns = document.querySelectorAll('#palette-grid-buttons .palette-btn');
     allBtns.forEach((btn) => {
       const qIdx = Number(btn.getAttribute('data-q-idx'));
-      btn.classList.toggle('current-active', qIdx === this.mockExam.currentIndex);
+      const isCurrent = qIdx === this.mockExam.currentIndex;
+      const status = this.mockExam.statuses[qIdx] || 'not-visited';
+      btn.classList.toggle('current-active', isCurrent);
+      btn.setAttribute('aria-label', getPaletteAriaLabel(qIdx + 1, status, isCurrent));
+      if (isCurrent) btn.setAttribute('aria-current', 'step');
+      else btn.removeAttribute('aria-current');
     });
   },
 
   updatePaletteSummary() {
-    const counts = {
-      answered: 0,
-      'not-answered': 0,
-      'not-visited': 0,
-      'marked-review': 0,
-      'answered-marked': 0
-    };
-
-    this.mockExam.statuses.forEach(s => {
-      if (counts[s] !== undefined) counts[s]++;
-      else counts['not-visited']++;
-    });
-
-    const totalCount = this.mockExam.questions.length;
-    const answeredTotal = counts.answered + counts['answered-marked'];
-
+    const stats = summarizePalette(this.mockExam.statuses);
     const summaryBox = document.getElementById('palette-count-summary');
     if (summaryBox) {
-      summaryBox.textContent = `${answeredTotal}/${totalCount}`;
+      summaryBox.textContent = `${stats.answeredTotal}/${stats.total}`;
     }
-
-    const legendItems = document.querySelectorAll('#tab-mock .palette-legend .legend-item');
-    if (legendItems.length >= 4) {
-      const legendLabels = [
-        `Answered (${answeredTotal})`,
-        `Not Answered (${counts['not-answered']})`,
-        `Marked (${counts['marked-review']})`,
-        `Not Visited (${counts['not-visited']})`
-      ];
-      legendItems.forEach((item, i) => {
-        const span = item.querySelector('span');
-        if (span && legendLabels[i]) span.textContent = legendLabels[i];
-      });
-    }
-
+    const map = {
+      'legend-answered': `Answered (${stats.answered})`,
+      'legend-not-answered': `Not Answered (${stats.notAnswered})`,
+      'legend-marked': `Marked (${stats.markedReview})`,
+      'legend-not-visited': `Not Visited (${stats.notVisited})`,
+      'legend-answered-marked': `Answered & Marked (${stats.answeredMarked})`,
+    };
+    Object.entries(map).forEach(([id, txt]) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = txt;
+    });
     const mobileBadge = document.getElementById('mobile-palette-badge');
     if (mobileBadge) {
-      mobileBadge.textContent = `${answeredTotal}/${totalCount}`;
+      mobileBadge.textContent = `${stats.answeredTotal}/${stats.total}`;
     }
   },
 
@@ -4714,9 +4846,10 @@ const app = {
     };
 
     payload.client_event_id = this._genClientEventId();
+    let submitToast = null;
     try {
       this.setSaveStatus('saving', 'Saving...');
-      this.showToast("Submitting and calculating score...", 'info');
+      submitToast = this.showToast("Submitting and calculating score...", 'info', { persist: true });
       const res = await this.apiFetch('/api/submit-test', {
         method: 'POST',
         body: payload
@@ -4747,6 +4880,8 @@ const app = {
       q.push({ url: '/api/submit-test', body: payload, ts: Date.now() });
       this._setSaveQueue(q);
       this.showToast("Network error — saved locally & retrying", 'error');
+    } finally {
+      if (submitToast && typeof submitToast.remove === 'function') submitToast.remove();
     }
   },
 
@@ -4972,19 +5107,20 @@ const app = {
             </div>
           </div>
 
-          <h4 style="font-size: 1.05rem; line-height: 1.6; margin-bottom: 1.25rem; font-weight: 600;">
-            ${q.q_index || (idx + 1)}. ${this.formatMCQText(q.question)}
-          </h4>
+          <div class="mcq-review-stem" style="display:flex;align-items:flex-start;gap:6px;">
+            <span style="flex-shrink:0;font-weight:700;">${q.q_index || (idx + 1)}.</span>
+            <div style="min-width:0;flex:1;">${this.formatMCQText(q.question, { mode: 'question' })}</div>
+          </div>
 
           <div class="options-container" style="margin-bottom: 1.25rem;">
             ${optsHtml}
           </div>
 
           <div class="explanation-box">
-            <h6>Official Legal & Conceptual Rationale</h6>
-            <p style="font-size: 0.92rem; line-height: 1.6; margin-bottom: 0.5rem; color: var(--text-main);">${this.formatMCQText(q.explanation) || 'Refer to the statutory module for standard guidance.'}</p>
-            ${q.section_ref ? `<div style="font-size: 0.85rem; color: var(--accent-gold); font-weight: 600;">Statutory Provision: ${q.section_ref}</div>` : ''}
-            ${q.exam_tip ? `<div class="exam-trap-box" style="margin-top: 0.5rem;"><span>Trap Alert: ${this.formatMCQText(q.exam_tip)}</span></div>` : ''}
+            <h6>Official Legal &amp; Conceptual Rationale</h6>
+            <div class="mcq-prose" style="font-size: 0.92rem; line-height: 1.6; margin-bottom: 0.5rem; color: var(--text-main);">${this.formatMCQText(q.explanation) || 'Refer to the statutory module for standard guidance.'}</div>
+            ${q.section_ref ? `<div style="font-size: 0.85rem; color: var(--ds-bronze); font-weight: 600;">Statutory Provision: ${this.formatMCQText(q.section_ref, { mode: 'inline' })}</div>` : ''}
+            ${q.exam_tip ? `<div class="exam-trap-box" style="margin-top: 0.5rem;"><span><strong>Exam Trap:</strong> ${this.formatMCQText(stripLeadingLabel(q.exam_tip, [/^Exam Trap(?:\s*\([^)]+\))?\s*:\s*/i, /^Trap Alert\s*:\s*/i]), { mode: 'inline' })}</span></div>` : ''}
           </div>
         </div>
       `;
@@ -5123,73 +5259,8 @@ const app = {
   // MCQ Text Formatting Utility
   // =========================================================================
 
-  formatMCQText(text) {
-    if (!text) return '';
-
-    // 1. Escape HTML entities to prevent XSS
-    let s = text
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-
-    // 2. Convert LaTeX $...$ blocks
-    s = s.replace(/\$([^$]+)\$/g, (match, inner) => {
-      let r = inner;
-      // Named LaTeX commands (order matters: longer names first)
-      r = r.replace(/\\\\implies|\\implies/g, '⟹');
-      r = r.replace(/\\\\Delta|\\Delta/g, 'Δ');
-      r = r.replace(/\\\\times|\\times/g, '×');
-      r = r.replace(/\\\\sigma|\\sigma/g, 'σ');
-      r = r.replace(/\\\\alpha|\\alpha/g, 'α');
-      r = r.replace(/\\\\beta|\\beta/g, 'β');
-      r = r.replace(/\\\\mu|\\mu/g, 'μ');
-      r = r.replace(/\\\\pm|\\pm/g, '±');
-      r = r.replace(/\\\\ge|\\ge/g, '≥');
-      r = r.replace(/\\\\le|\\le/g, '≤');
-      r = r.replace(/\\\\%|\\%/g, '%');
-      // \text{...} → content inside braces
-      r = r.replace(/\\\\text\{([^}]*)\}|\\text\{([^}]*)\}/g, (m, a, b) => a !== undefined ? a : b);
-      // Superscripts
-      r = r.replace(/\^2/g, '²');
-      r = r.replace(/\^3/g, '³');
-      r = r.replace(/\^\{([^}]*)\}/g, '$1');
-      // Subscripts
-      r = r.replace(/_\{([^}]*)\}/g, '$1');
-      // Strip remaining backslash commands
-      r = r.replace(/\\\\([a-zA-Z]+)/g, '$1');
-      r = r.replace(/\\([a-zA-Z]+)/g, '$1');
-      return r;
-    });
-
-    // 3. Convert literal \n (backslash + n, as two chars) → <br>
-    s = s.replace(/\\n/g, '<br>');
-
-    // 4. Convert real newline characters → <br>
-    s = s.replace(/\n/g, '<br>');
-
-    // 5. Convert arrows (after HTML escaping, -> and <- are safe)
-    s = s.replace(/-&gt;/g, '→');
-    s = s.replace(/&lt;-/g, '←');
-
-    // 6. Format numbered pointer patterns: (1), (2), ... → insert <br> before each except first
-    if (/\(\d+\)/.test(s)) {
-      let first = true;
-      s = s.replace(/\((\d+)\)/g, (m) => {
-        if (first) { first = false; return m; }
-        return '<br>' + m;
-      });
-    }
-
-    // 7. Semicolons: if 3+ semicolons, replace "; " with ";<br>"
-    if ((s.match(/;/g) || []).length >= 3) {
-      s = s.replace(/; /g, ';<br>');
-    }
-
-    // 8. Case N: patterns → insert <br> before Case N: (except at start)
-    s = s.replace(/(?<!^)(?<!<br>)(Case \d+:)/g, '<br>$1');
-
-    return s;
+  formatMCQText(text, opts = {}) {
+    return formatAcademicContent(text, opts);
   },
 
   // Toast Notification System
