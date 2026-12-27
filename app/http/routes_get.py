@@ -1112,19 +1112,26 @@ class GetRoutesMixin:
             self.send_json({"success": True, "subject_id": sid, "count": len(mistakes), "data": mistakes, "user_id": user_id})
             return
 
-        # 13. Intelligent Practice Engine (10 Modes + Immediate Feedback)
+        # 12b. Conceptual Framework Summary (single source of truth across all 8 papers)
+        elif path == "/api/conceptual/summary":
+            self.send_json({"success": True, "data": database.get_conceptual_summary(user_id=user_id)})
+            return
+
+        # 13. Intelligent Practice Engine (10 Modes + Conceptual Framework + Immediate Feedback)
         elif path == "/api/practice/questions":
             sid, set_name, _ = self._resolve_subject_from_query(query, path)
             mode = query.get('mode', ['mixed'])[0]
+            scope = query.get('scope', ['subject'])[0]
             chapter_code = query.get('chapter', [None])[0] or query.get('chapters', [None])[0]
             count = int(query.get('count', [10])[0])
             cohort = query.get('cohort', [None])[0]
             shuffle_options = query.get('shuffle_options', ['true'])[0].lower() == 'true'
 
-            questions = database.get_practice_questions(set_name, mode, chapter_code, count, cohort=cohort, user_id=user_id)
+            questions = database.get_practice_questions(set_name, mode, chapter_code, count, cohort=cohort, user_id=user_id, scope=scope)
+            drill_label = 'ALL' if (scope == 'all' and mode in ('conceptual', 'conceptual_due')) else set_name
             drill_sid, final_qs = database.create_server_drill_session(
                 user_id=user_id,
-                set_name=set_name,
+                set_name=drill_label,
                 mode=mode,
                 questions=questions,
                 shuffle_options=shuffle_options,
@@ -1133,8 +1140,9 @@ class GetRoutesMixin:
                 "success": True,
                 "session_id": drill_sid,
                 "subject_id": sid,
-                "set_name": set_name,
+                "set_name": drill_label,
                 "mode": mode,
+                "scope": scope,
                 "count": len(final_qs),
                 "questions": final_qs
             })

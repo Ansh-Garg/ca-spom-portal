@@ -674,7 +674,7 @@ def get_cohort_mcqs(set_name='A', cohort='never_attempted', chapter_codes=None, 
     return rows
 
 
-def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=10, cohort=None, user_id='default'):
+def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=10, cohort=None, user_id='default', scope='subject'):
     """
     Supports 10 Exam Practice Modes + Cohort Coverage Modes for specific user:
     - cohort in ('never_attempted', 'wrong_many_times', 'correct_many_times', 'attempted')
@@ -766,6 +766,44 @@ def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=
         base_query += " ORDER BY RANDOM() LIMIT ?"
         params.append(count)
 
+    elif mode in ('conceptual', 'conceptual_due'):
+        if scope == 'all':
+            base_query = """
+                SELECT m.*,
+                       CASE WHEN b.id IS NOT NULL THEN 1 ELSE 0 END as is_bookmarked,
+                       CASE WHEN mb.id IS NOT NULL THEN mb.incorrect_count ELSE 0 END as mistake_count,
+                       mb.revision_status as mistake_status
+                FROM mcqs m
+                LEFT JOIN bookmarks b ON m.id = b.mcq_id AND b.user_id = ?
+                LEFT JOIN mistakes_book mb ON m.id = mb.mcq_id AND mb.user_id = ?
+                LEFT JOIN question_state qs ON m.id = qs.question_id AND qs.user_id = ?
+                WHERE COALESCE(m.visibility, 'global') = 'global'
+                  AND m.source_tag = 'Conceptual Framework'
+            """
+            params = [user_id, user_id, user_id]
+        else:
+            base_query = """
+                SELECT m.*,
+                       CASE WHEN b.id IS NOT NULL THEN 1 ELSE 0 END as is_bookmarked,
+                       CASE WHEN mb.id IS NOT NULL THEN mb.incorrect_count ELSE 0 END as mistake_count,
+                       mb.revision_status as mistake_status
+                FROM mcqs m
+                LEFT JOIN bookmarks b ON m.id = b.mcq_id AND b.user_id = ?
+                LEFT JOIN mistakes_book mb ON m.id = mb.mcq_id AND mb.user_id = ?
+                LEFT JOIN question_state qs ON m.id = qs.question_id AND qs.user_id = ?
+                WHERE m.set_name = ?
+                  AND COALESCE(m.visibility, 'global') = 'global'
+                  AND m.source_tag = 'Conceptual Framework'
+            """
+            params = [user_id, user_id, user_id, set_name]
+        if mode == 'conceptual_due':
+            base_query += " AND (qs.question_id IS NULL OR COALESCE(qs.mastery, '') != 'Mastered' OR mb.id IS NOT NULL)"
+        if chapter_code and chapter_code != 'all':
+            base_query += " AND m.chapter_code = ?"
+            params.append(chapter_code)
+        base_query += " ORDER BY COALESCE(mistake_count, 0) DESC, RANDOM() LIMIT ?"
+        params.append(count)
+
     elif mode == 'case_scenarios':
         base_query += " AND m.is_case_study = 1"
         base_query += " ORDER BY RANDOM() LIMIT ?"
@@ -784,7 +822,8 @@ def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=
     rows = [dict(r) for r in cursor.fetchall()]
 
     # Fallback if specific filter yielded fewer questions than requested
-    if len(rows) < count:
+    # (Skip fallback for conceptual mode so non-conceptual items never dilute the deck)
+    if len(rows) < count and mode not in ('conceptual', 'conceptual_due'):
         fallback_query = """
             SELECT m.*,
                    CASE WHEN b.id IS NOT NULL THEN 1 ELSE 0 END as is_bookmarked,
@@ -802,6 +841,87 @@ def get_practice_questions(set_name='A', mode='mixed', chapter_code=None, count=
     rows = expand_case_study_groups(cursor, rows, set_name, target_count=count, user_id=user_id)
     conn.close()
     return rows
+
+
+def get_conceptual_summary(user_id='default'):
+    """Return single-source-of-truth Conceptual Framework deck counts and mastery across all 8 papers."""
+    user_id = (user_id or 'default').strip()
+    paper_order = ['FR', 'AFM', 'AUDIT', 'DT', 'IDT', 'IBS', 'A', 'B']
+    paper_meta = {
+        'FR':    {'label': 'Paper 1 · FR', 'themes': ['Prudence & Neutrality', 'Asset/Liability 2020 CF', 'Measurement Bases', 'OCI Recycling', 'Capital Maintenance', 'Derecognition']},
+        'AFM':   {'label': 'Paper 2 · AFM', 'themes': ['Miller (1977) Taxes', 'Real Options', 'CAPM vs APT', 'Bond Immunization', 'EMH Tiers']},
+        'AUDIT': {'label': 'Paper 3 · Audit', 'themes': ['Assurance Levels', 'Audit Risk Model', 'Qualitative Materiality', 'Scepticism', 'Code of Ethics Threats']},
+        'DT':    {'label': 'Paper 4 · DT', 'themes': ['Juridical vs Economic DT', 'GAAR vs Planning', 'Real Income Theory', 'Diversion vs Application', 'Capital vs Revenue']},
+        'IDT':   {'label': 'Paper 5 · IDT', 'themes': ['Destination Principle', 'Zero-Rated vs Exempt', 'Supply & Sch II', 'Sec 17(5) Rationale', 'RCM vs ECO 9(5)', 'Unjust Enrichment']},
+        'IBS':   {'label': 'Paper 6 · IBS', 'themes': ['<IR> Six Capitals', 'Ind AS 103 × 12 DTL', 'Ind AS 116 × GST × SA 570']},
+        'A':     {'label': 'SPOM Set A · Law', 'themes': ['Corporate Veil', 'Turquand & Forgery', 'Ultra Vires', 'IBC CoC Wisdom']},
+        'B':     {'label': 'SPOM Set B · SCPM', 'themes': ['Relevant Costing', 'Target Costing', 'Throughput Accounting', 'Transfer Pricing Band']},
+    }
+    set_to_code = {'A': 'LAW_SPOM', 'B': 'SCPM_SPOM'}
+    conn = get_db_connection()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT id, code, name, paper_number FROM subjects")
+        subj_by_code = {str(dict(r)['code']).upper(): dict(r) for r in cur.fetchall()}
+
+        cur.execute(
+            """
+            SELECT m.set_name,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN qs.question_id IS NOT NULL AND COALESCE(qs.attempts, 0) > 0 THEN 1 ELSE 0 END) AS attempted,
+                   SUM(CASE WHEN qs.mastery = 'Mastered' THEN 1 ELSE 0 END) AS mastered,
+                   SUM(CASE WHEN mb.id IS NOT NULL AND COALESCE(mb.revision_status, '') != 'Mastered' THEN 1 ELSE 0 END) AS weak
+            FROM mcqs m
+            LEFT JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?
+            LEFT JOIN mistakes_book mb ON mb.mcq_id = m.id AND mb.user_id = ?
+            WHERE COALESCE(m.visibility, 'global') = 'global'
+              AND m.source_tag = 'Conceptual Framework'
+            GROUP BY m.set_name
+            """,
+            (user_id, user_id),
+        )
+        rows = {str(dict(r)['set_name']).upper(): dict(r) for r in cur.fetchall()}
+    finally:
+        conn.close()
+
+    total_all = attempted_all = mastered_all = weak_all = 0
+    by_paper = []
+    for sn in paper_order:
+        r = rows.get(sn)
+        if not r or int(r['total'] or 0) == 0:
+            continue
+        tot = int(r['total'] or 0)
+        att = int(r['attempted'] or 0)
+        mas = int(r['mastered'] or 0)
+        wk = int(r['weak'] or 0)
+        total_all += tot
+        attempted_all += att
+        mastered_all += mas
+        weak_all += wk
+        sub_code = set_to_code.get(sn, sn)
+        sub_row = subj_by_code.get(sub_code) or {}
+        meta = paper_meta.get(sn, {'label': sn, 'themes': []})
+        by_paper.append({
+            'set_name': sn,
+            'subject_id': int(sub_row.get('id') or 0),
+            'code': sub_code,
+            'label': meta['label'],
+            'name': sub_row.get('name') or meta['label'],
+            'total': tot,
+            'attempted': att,
+            'mastered': mas,
+            'weak': wk,
+            'themes': meta['themes'],
+        })
+
+    return {
+        'total': total_all,
+        'attempted': attempted_all,
+        'mastered': mastered_all,
+        'weak': weak_all,
+        'unseen': max(0, total_all - attempted_all),
+        'by_paper': by_paper,
+    }
 
 
 def expand_case_study_groups(cursor, selected_rows, set_name, target_count=None, user_id='default'):
@@ -2355,7 +2475,7 @@ def check_server_drill_answer(user_id, session_id, mcq_id, selected_option_id, c
 
         cursor.execute("SELECT * FROM mcqs WHERE id = ?", (int(mcq_id),))
         m = cursor.fetchone()
-        if not m or (m['set_name'] or '').upper() != set_name:
+        if not m or (set_name != 'ALL' and (m['set_name'] or '').upper() != set_name):
             return None, (f"Question does not belong to Set {set_name}.", 400)
         m_dict = dict(m)
 

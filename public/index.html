@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261224c">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261224c">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261224c">
+  <link rel="stylesheet" href="dist/styles.css?v=20261227a">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261227a">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261227a">
 </head>
 <body>
 
@@ -255,6 +255,7 @@
       <ul class="nav-links">
         <li><button class="nav-item-btn active" id="nav-home" onclick="app.showTab('home')">Dashboard</button></li>
         <li><button class="nav-item-btn" id="nav-practice" onclick="app.showTab('practice')">Practice</button></li>
+        <li><button class="nav-item-btn" id="nav-conceptual" onclick="app.showTab('conceptual')">Conceptual</button></li>
         <li><button class="nav-item-btn" id="nav-mocks" onclick="app.showTab('mocks')">Mocks</button></li>
         <li><button class="nav-item-btn" id="nav-mistakes" onclick="app.showTab('mistakes')">Mistakes <span class="nav-count-badge" id="nav-mistakes-count">0</span></button></li>
         <li><button class="nav-item-btn" id="nav-progress" onclick="app.showTab('progress')">Progress</button></li>
@@ -1198,6 +1199,13 @@
     </section>
 
     <!-- =========================================================================
+         TAB 5D: CONCEPTUAL FRAMEWORK (ALL 8 PAPERS, NON-BASIC NUANCES)
+         ========================================================================= -->
+    <section id="tab-conceptual" class="tab-pane">
+      <div id="conceptual-host"><div class="skeleton u-m-0"></div></div>
+    </section>
+
+    <!-- =========================================================================
          TAB 5E: CA FINAL STUDY ROOM (TARGETS, CALENDAR, POMODORO, ALARMS, SYLLABUS, REVISION)
          ========================================================================= -->
     <section id="tab-study-room" class="tab-pane">
@@ -1842,7 +1850,7 @@
     </div>
   </div>
 
-  <script src="dist/app.js?v=20261224c" defer></script>
+  <script src="dist/app.js?v=20261227a" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

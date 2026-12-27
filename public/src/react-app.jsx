@@ -319,6 +319,7 @@ function DashboardCommandCentre({ data, subject }) {
               Start Session &rarr;
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); }}>10Q Drill</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('conceptual')}>Conceptual</button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('mocks')}>Mocks</button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('study-room')}>Study Room</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plFeatures?.openReviewQueue?.()}>Review</button>
@@ -632,6 +633,131 @@ function PlanView({ todayPlan }) {
 }
 
 /* =========================================================================
+   5B. CONCEPTUAL FRAMEWORK SECTION (All 8 Papers — Non-Basic Nuances)
+   ========================================================================= */
+function ConceptualFrameworkView({ summary, activeSubject }) {
+  const s = summary || {};
+  const papers = Array.isArray(s.by_paper) ? s.by_paper : [];
+  const activeId = activeSubject ? Number(activeSubject.id) : 0;
+  const activeCard = papers.find((p) => Number(p.subject_id) === activeId) || null;
+
+  const launchPaper = (p, mode = 'conceptual') => {
+    window.app?.startPracticeSession?.(mode, Math.max(10, p.total), null, null, {
+      subjectId: p.subject_id,
+      scope: 'subject',
+      openPracticeTab: true,
+    });
+  };
+
+  const launchAll = (mode = 'conceptual') => {
+    window.app?.startPracticeSession?.(mode, Math.min(20, Math.max(10, s.total || 20)), null, null, {
+      scope: 'all',
+      openPracticeTab: true,
+    });
+  };
+
+  return (
+    <div className="pl-react-enter">
+      <div className="page-header">
+        <div>
+          <h2 className="page-header__title">Conceptual Framework</h2>
+          <p className="page-header__subtitle">
+            Non-basic principles, standard logic, statutory doctrines, and cross-chapter nuances across all 8 papers.
+          </p>
+        </div>
+        <div className="page-header__actions">
+          {activeCard && (
+            <button type="button" className="btn btn-secondary" onClick={() => launchPaper(activeCard)}>
+              Drill {activeCard.label} ({activeCard.total})
+            </button>
+          )}
+          <button type="button" className="btn btn-primary" onClick={() => launchAll('conceptual')}>
+            Drill All 8 Papers (Mixed)
+          </button>
+        </div>
+      </div>
+
+      <div className="pl-cf-kpis">
+        <div className="card pl-cf-kpi">
+          <div className="pl-kicker">Total Bank</div>
+          <div className="pl-cf-kpi-val">{fmtIN(s.total || 0)}</div>
+          <div className="pl-cf-kpi-sub">Conceptual MCQs</div>
+        </div>
+        <div className="card pl-cf-kpi">
+          <div className="pl-kicker">Attempted</div>
+          <div className="pl-cf-kpi-val">{fmtIN(s.attempted || 0)}</div>
+          <div className="pl-cf-kpi-sub">{fmtIN(s.unseen || 0)} unseen</div>
+        </div>
+        <div className="card pl-cf-kpi">
+          <div className="pl-kicker">Mastered</div>
+          <div className="pl-cf-kpi-val">{fmtIN(s.mastered || 0)}</div>
+          <div className="pl-cf-kpi-sub">{s.total ? `${Math.round(((s.mastered || 0) / s.total) * 100)}%` : '0%'} coverage</div>
+        </div>
+        <div className="card pl-cf-kpi">
+          <div className="pl-kicker">Due / Weak</div>
+          <div className="pl-cf-kpi-val">{fmtIN(s.weak || 0)}</div>
+          <button type="button" className="btn btn-ghost btn-sm pl-cf-mini-cta" onClick={() => launchAll('conceptual_due')}>
+            Drill Unmastered &rarr;
+          </button>
+        </div>
+      </div>
+
+      {papers.length === 0 ? (
+        <div className="empty-state">
+          <p>No Conceptual Framework questions are available yet.</p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.app?.loadConceptualTab?.()}>Reload</button>
+        </div>
+      ) : (
+        <div className="pl-cf-grid">
+          {papers.map((p) => {
+            const pct = p.total > 0 ? Math.round(((p.mastered || 0) / p.total) * 100) : 0;
+            const isActive = Number(p.subject_id) === activeId;
+            return (
+              <div key={p.set_name} className={`card pl-cf-card${isActive ? ' is-active' : ''}`}>
+                <div className="card-body pl-cf-card-body">
+                  <div className="pl-cf-card-head">
+                    <div>
+                      <div className="pl-kicker">{p.label}</div>
+                      <h3 className="pl-cf-card-title">{p.name}</h3>
+                    </div>
+                    <span className="badge badge-neutral">{p.total} Qs</span>
+                  </div>
+
+                  <div className="pl-cf-bar" aria-hidden="true">
+                    <div className="pl-cf-bar-fill" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="pl-cf-meta">
+                    <span>{fmtIN(p.attempted)} attempted · {fmtIN(p.mastered)} mastered</span>
+                    {p.weak > 0 && <span className="badge badge-warning">{p.weak} weak</span>}
+                  </div>
+
+                  {Array.isArray(p.themes) && p.themes.length > 0 && (
+                    <div className="pl-cf-chips">
+                      {p.themes.map((t) => (
+                        <span key={t} className="pl-cf-chip">{t}</span>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="pl-cf-card-actions">
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => launchPaper(p, 'conceptual')}>
+                      Drill {p.total} Qs
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => launchPaper(p, 'conceptual_due')}>
+                      Unmastered
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* =========================================================================
    6. COMMAND PALETTE OVERLAY (Ctrl+K)
    ========================================================================= */
 function GlobalOverlays() {
@@ -682,6 +808,7 @@ function GlobalOverlays() {
       { label: 'My Private Notes (Search & Export)', hint: 'Notes', fn: () => { close(); window.plFeatures?.openNotesDrawer?.(); } },
       { label: 'One-Page Revision Sheet (Print / PDF)', hint: 'Print', fn: () => { close(); window.plFeatures?.openRevisionSheet?.(); } },
       { label: 'Quick 10Q Practice Drill', hint: 'Practice', fn: () => { close(); window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10); } },
+      { label: 'Open Conceptual Framework (All 8 Papers)', hint: 'Conceptual', fn: () => { close(); window.app?.showTab?.('conceptual'); } },
       { label: 'Open Mistakes Book', hint: 'Navigate', fn: () => { close(); window.app?.showTab?.('mistakes'); } },
       { label: 'Open CA Final Study Room (Targets, Calendar, Pomodoro)', hint: 'Study Room', fn: () => { close(); window.app?.showTab?.('study-room'); } },
       { label: 'Open Mocks', hint: 'Navigate', fn: () => { close(); window.app?.showTab?.('mocks'); } },
@@ -785,6 +912,10 @@ window.plReact = {
   renderPlan(hostEl, todayPlan) {
     if (!hostEl) return;
     _getRoot(hostEl).render(<PlanView todayPlan={todayPlan} />);
+  },
+  renderConceptual(hostEl, summary, activeSubject) {
+    if (!hostEl) return;
+    _getRoot(hostEl).render(<ConceptualFrameworkView summary={summary} activeSubject={activeSubject} />);
   },
   renderStudyRoom(hostEl) {
     if (!hostEl) return;

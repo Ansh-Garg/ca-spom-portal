@@ -711,14 +711,14 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261224c', 'pl-react-bundle', true),
-      this._loadScriptOnce('dist/features.js?v=20261224c', 'pl-features-bundle', false)
+      this._loadScriptOnce('dist/src/react-app.js?v=20261227a', 'pl-react-bundle', true),
+      this._loadScriptOnce('dist/features.js?v=20261227a', 'pl-features-bundle', false)
     ]);
   },
 
   async _ensureStudyRoomLoaded() {
     if (window.plStudyRoom && window.plStudyRoom.render) return;
-    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261224c', 'pl-study-room-bundle', true);
+    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261227a', 'pl-study-room-bundle', true);
     // Allow ESM module graph to finish evaluating before resolving
     for (let i = 0; i < 40 && !(window.plStudyRoom && window.plStudyRoom.render); i++) {
       await new Promise((r) => setTimeout(r, 25));
@@ -2008,7 +2008,7 @@ const app = {
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
 
     // Update Top & Mobile Bottom Navigation Buttons
-    const navItems = ['home', 'handbook', 'practice', 'mocks', 'mistakes', 'progress', 'plan', 'study-room', 'studio'];
+    const navItems = ['home', 'handbook', 'practice', 'conceptual', 'mocks', 'mistakes', 'progress', 'plan', 'study-room', 'studio'];
     navItems.forEach(item => {
       const btn = document.getElementById(`nav-${item}`);
       if (btn) btn.classList.toggle('active', item === tabName);
@@ -2049,8 +2049,29 @@ const app = {
       this.loadProgressTab();
     } else if (tabName === 'plan') {
       this.loadPlanTab();
+    } else if (tabName === 'conceptual') {
+      this.loadConceptualTab();
     } else if (tabName === 'study-room') {
       this.loadStudyRoomTab();
+    }
+  },
+
+  async loadConceptualTab() {
+    const host = document.getElementById('conceptual-host');
+    if (!host) return;
+    host.innerHTML = '<div style="display:flex;flex-direction:column;gap:14px"><div class="skeleton" style="height:92px;border-radius:12px"></div><div class="skeleton" style="height:240px;border-radius:12px"></div></div>';
+    try {
+      const res = await this.apiFetch('/api/conceptual/summary');
+      const d = await res.json();
+      if (!d || !d.success || !d.data) throw new Error('Invalid response');
+      const subj = window.plSubjectCtx ? window.plSubjectCtx.getSubject() : null;
+      if (window.plReact && window.plReact.renderConceptual) {
+        window.plReact.renderConceptual(host, d.data, subj);
+      } else {
+        host.innerHTML = '<div class="empty-state"><p>Conceptual view is still loading.</p><button type="button" class="btn btn-secondary btn-sm" onclick="app.loadConceptualTab()">Retry</button></div>';
+      }
+    } catch (e) {
+      host.innerHTML = '<div class="empty-state"><p>Could not load Conceptual Framework bank. Retry?</p><button type="button" class="btn btn-primary btn-sm" onclick="app.loadConceptualTab()">Retry</button></div>';
     }
   },
 
@@ -3513,8 +3534,15 @@ const app = {
   // Intelligent Practice Engine (10 Targeted Modes)
   // =========================================================================
 
-  async startPracticeSession(mode, count = 10, chapterCode = null, cohort = null) {
+  async startPracticeSession(mode, count = 10, chapterCode = null, cohort = null, opts = null) {
     try {
+      const options = opts && typeof opts === 'object' ? opts : {};
+      const scope = options.scope || 'subject';
+      const overrideSubjectId = options.subjectId || null;
+      if (options.openPracticeTab && this.activeTab !== 'practice') {
+        this.practiceState.active = false;
+        this.showTab('practice');
+      }
       this.practiceState.active = true;
       this.practiceState.mode = mode;
       this.practiceState.chapterCode = chapterCode;
@@ -3526,7 +3554,9 @@ const app = {
       this.practiceState.incorrectCount = 0;
       this.showToast(`Loading practice questions...`, 'info');
 
-      let url = `/api/practice/questions?${this.subjectQueryParam()}&mode=${mode}&count=${count}&shuffle_options=true`;
+      const subjParam = overrideSubjectId ? `subject_id=${encodeURIComponent(overrideSubjectId)}` : this.subjectQueryParam();
+      let url = `/api/practice/questions?${subjParam}&mode=${encodeURIComponent(mode)}&count=${count}&shuffle_options=true`;
+      if (scope && scope !== 'subject') url += `&scope=${encodeURIComponent(scope)}`;
       if (chapterCode && chapterCode !== 'all') url += `&chapters=${encodeURIComponent(chapterCode)}`;
       if (cohort) url += `&cohort=${encodeURIComponent(cohort)}`;
 
@@ -3534,6 +3564,7 @@ const app = {
       const data = await res.json();
 
       if (!data.success || !data.questions || data.questions.length === 0) {
+        this.practiceState.active = false;
         this.showToast("No questions available for this practice selection", 'warning');
         return;
       }

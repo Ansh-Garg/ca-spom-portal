@@ -30,6 +30,7 @@ SEED_MANIFEST: list[dict[str, Any]] = [
     {"code": "FR", "subject_code": "FR", "file": "ca_final_fr_expansion_seed.json", "publish": True, "upsert_chapters": False},
     {"code": "A", "subject_code": "LAW_SPOM", "file": "spom_a_expansion_seed.json", "publish": True, "upsert_chapters": False},
     {"code": "B", "subject_code": "SCPM_SPOM", "file": "spom_b_expansion_seed.json", "publish": True, "upsert_chapters": False},
+    {"code": "CONCEPTUAL", "multi_paper": True, "file": "conceptual_framework_seed.json", "publish": False, "upsert_chapters": False},
 ]
 
 
@@ -321,6 +322,143 @@ def seed_single_bank(
             conn.close()
 
 
+def seed_multi_paper_bank(json_filename: str, conn: Any | None = None) -> dict[str, Any]:
+    """Seed a cross-paper tagged bank (e.g., Conceptual Framework) where each MCQ names its own set_name/subject_code."""
+    seed_path = os.path.join(ROOT, "data", json_filename)
+    if not os.path.exists(seed_path):
+        return {"file": json_filename, "skipped_missing": True}
+    with open(seed_path, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+
+    owns_conn = conn is None
+    if owns_conn:
+        database.init_db()
+        conn = database.get_db_connection()
+    cur = conn.cursor()
+
+    try:
+        sub_cache: dict[str, int] = {}
+        ch_cache: dict[tuple[str, str], tuple[int, str]] = {}
+        default_src_label = payload.get("source_label", "ICAI Conceptual Frameworks & Core Doctrines")
+        default_src_tag = payload.get("source_tag", "Conceptual Framework")
+        default_attempt = payload.get("attempt", "May 2027")
+        mcq_inserted = 0
+        mcq_updated = 0
+        audit_failures: list[str] = []
+
+        for m in payload.get("mcqs", []):
+            set_name = m["set_name"]
+            sub_code = m["subject_code"]
+            ch_code = m["chapter_code"]
+            if sub_code not in sub_cache:
+                sub_cache[sub_code] = _resolve_subject_id(cur, sub_code)
+            subject_id = sub_cache[sub_code]
+            ck = (set_name, ch_code)
+            if ck not in ch_cache:
+                cur.execute("SELECT id, section_group FROM chapters WHERE set_name = ? AND code = ?", (set_name, ch_code))
+                cr = cur.fetchone()
+                if not cr:
+                    raise KeyError(f"{json_filename}: chapter {set_name}/{ch_code} not found")
+                crd = dict(cr)
+                ch_cache[ck] = (int(crd["id"]), crd.get("section_group") or set_name)
+            ch_id, sec_group = ch_cache[ck]
+            src_tag = m.get("source_tag") or default_src_tag
+            src_label = m.get("source_label") or default_src_label
+            attempt = m.get("attempt") or default_attempt
+
+            probe = {
+                "id": f"seed:{json_filename}:{set_name}:{ch_code}:{m['topic']}",
+                "set_name": set_name,
+                "chapter_code": ch_code,
+                "chapter_id": ch_id,
+                "option_a": m["option_a"],
+                "option_b": m["option_b"],
+                "option_c": m["option_c"],
+                "option_d": m["option_d"],
+                "correct_option": m["correct_option"],
+                "explanation": m["explanation"],
+                "why_incorrect_a": m.get("why_incorrect_a", ""),
+                "why_incorrect_b": m.get("why_incorrect_b", ""),
+                "why_incorrect_c": m.get("why_incorrect_c", ""),
+                "why_incorrect_d": m.get("why_incorrect_d", ""),
+                "section_ref": m.get("section_ref", ""),
+                "source_url_or_ref": src_label,
+                "review_status": "needs_review",
+            }
+            chk = audit_mcq(probe)
+            if not chk["can_approve"]:
+                audit_failures.append(f"{probe['id']}: {chk['issues']}")
+
+            cur.execute(
+                "SELECT id FROM mcqs WHERE set_name = ? AND chapter_code = ? AND question = ?",
+                (set_name, ch_code, m["question"]),
+            )
+            ex = cur.fetchone()
+            if ex:
+                ex_id = int(dict(ex)["id"])
+                cur.execute(
+                    """
+                    UPDATE mcqs
+                    SET topic = ?, section_group = ?, option_a = ?, option_b = ?, option_c = ?, option_d = ?,
+                        correct_option = ?, marks = ?, explanation = ?, section_ref = ?, exam_tip = ?,
+                        source_tag = ?, difficulty = ?, why_incorrect_a = ?, why_incorrect_b = ?,
+                        why_incorrect_c = ?, why_incorrect_d = ?, source_url_or_ref = ?,
+                        subject_id = ?, chapter_id = ?, attempt = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        m["topic"], sec_group, m["option_a"], m["option_b"], m["option_c"], m["option_d"],
+                        m["correct_option"], int(m.get("marks", 2)), m["explanation"], m.get("section_ref", ""),
+                        m.get("exam_tip", ""), src_tag, m.get("difficulty", "Hard"),
+                        m.get("why_incorrect_a", ""), m.get("why_incorrect_b", ""),
+                        m.get("why_incorrect_c", ""), m.get("why_incorrect_d", ""),
+                        src_label, subject_id, ch_id, attempt, ex_id,
+                    ),
+                )
+                mcq_updated += 1
+            else:
+                cur.execute(
+                    """
+                    INSERT INTO mcqs (
+                        set_name, section_group, chapter_code, topic, question,
+                        option_a, option_b, option_c, option_d, correct_option,
+                        marks, explanation, section_ref, exam_tip, source_tag,
+                        difficulty, is_case_study, case_scenario, is_user_uploaded,
+                        why_incorrect_a, why_incorrect_b, why_incorrect_c, why_incorrect_d,
+                        source_url_or_ref, review_status, visibility, subject_id, chapter_id,
+                        source, attempt
+                    ) VALUES (
+                        ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?,
+                        ?, ?, ?, ?, ?,
+                        ?, 0, '', 0,
+                        ?, ?, ?, ?,
+                        ?, 'needs_review', 'global', ?, ?,
+                        'ICAI', ?
+                    )
+                    """,
+                    (
+                        set_name, sec_group, ch_code, m["topic"], m["question"],
+                        m["option_a"], m["option_b"], m["option_c"], m["option_d"], m["correct_option"],
+                        int(m.get("marks", 2)), m["explanation"], m.get("section_ref", ""), m.get("exam_tip", ""), src_tag,
+                        m.get("difficulty", "Hard"),
+                        m.get("why_incorrect_a", ""), m.get("why_incorrect_b", ""),
+                        m.get("why_incorrect_c", ""), m.get("why_incorrect_d", ""),
+                        src_label, subject_id, ch_id, attempt,
+                    ),
+                )
+                mcq_inserted += 1
+
+        if audit_failures:
+            raise ValueError(f"{json_filename} failed quality audit gates:\n" + "\n".join(audit_failures))
+        if owns_conn:
+            conn.commit()
+        return {"file": json_filename, "multi_paper": True, "mcqs_inserted": mcq_inserted, "mcqs_updated": mcq_updated}
+    finally:
+        if owns_conn and conn is not None:
+            conn.close()
+
+
 def needs_startup_sync(cur: Any) -> list[dict[str, Any]]:
     """Fast startup probe: return manifest entries that have missing chapters, MCQs, or unpublished flag."""
     pending: list[dict[str, Any]] = []
@@ -330,6 +468,12 @@ def needs_startup_sync(cur: Any) -> list[dict[str, Any]]:
             continue
         with open(seed_path, "r", encoding="utf-8") as sf:
             meta = json.load(sf)
+        if entry.get("multi_paper"):
+            cur.execute("SELECT set_name, question FROM mcqs WHERE source_tag = ?", (meta.get("source_tag", "Conceptual Framework"),))
+            existing_pairs = {(dict(r)["set_name"], dict(r)["question"]) for r in cur.fetchall()}
+            if any((m["set_name"], m["question"]) not in existing_pairs for m in meta.get("mcqs", [])):
+                pending.append(entry)
+            continue
         set_name = meta["set_name"]
         exp_ch = len(meta.get("chapters") or [])
         exp_mcqs = len(meta.get("mcqs") or [])
@@ -364,13 +508,16 @@ def seed_all(only_pending: bool = False) -> dict[str, Any]:
         targets = needs_startup_sync(cur) if only_pending else SEED_MANIFEST
         results = []
         for entry in targets:
-            res = seed_single_bank(
-                json_filename=entry["file"],
-                subject_code=entry["subject_code"],
-                publish=bool(entry["publish"]),
-                upsert_chapters=bool(entry["upsert_chapters"]),
-                conn=conn,
-            )
+            if entry.get("multi_paper"):
+                res = seed_multi_paper_bank(json_filename=entry["file"], conn=conn)
+            else:
+                res = seed_single_bank(
+                    json_filename=entry["file"],
+                    subject_code=entry["subject_code"],
+                    publish=bool(entry["publish"]),
+                    upsert_chapters=bool(entry["upsert_chapters"]),
+                    conn=conn,
+                )
             results.append(res)
         conn.commit()
         database._invalidate_subject_ctx_cache()
