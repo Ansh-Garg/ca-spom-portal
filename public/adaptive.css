@@ -154,9 +154,14 @@ button, .btn, .nav-btn, .option-item, select, input[type="checkbox"], input[type
   }
   .practice-sticky-bar .ui-btn { min-height: 44px; }
   body.exam-locked .navbar {
-    min-height: 48px !important;
+    min-height: 46px !important;
     height: auto !important;
-    padding: 4px 8px !important;
+    padding: 0 !important;
+  }
+  body.exam-locked .nav-wrapper {
+    height: auto !important;
+    min-height: 46px !important;
+    padding: 0 8px !important;
   }
   body.exam-locked .container,
   body.exam-locked .main-content {

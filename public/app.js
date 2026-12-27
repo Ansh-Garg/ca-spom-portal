@@ -720,14 +720,14 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261227d', 'pl-react-bundle', true),
-      this._loadScriptOnce('dist/features.js?v=20261227d', 'pl-features-bundle', false)
+      this._loadScriptOnce('dist/src/react-app.js?v=20261227e', 'pl-react-bundle', true),
+      this._loadScriptOnce('dist/features.js?v=20261227e', 'pl-features-bundle', false)
     ]);
   },
 
   async _ensureStudyRoomLoaded() {
     if (window.plStudyRoom && window.plStudyRoom.render) return;
-    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261227d', 'pl-study-room-bundle', true);
+    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261227e', 'pl-study-room-bundle', true);
     // Allow ESM module graph to finish evaluating before resolving
     for (let i = 0; i < 40 && !(window.plStudyRoom && window.plStudyRoom.render); i++) {
       await new Promise((r) => setTimeout(r, 25));
@@ -1838,7 +1838,7 @@ const app = {
         lockEl = document.createElement('div');
         lockEl.id = 'pl-locked-set-banner';
         lockEl.className = 'exam-lock-bar';
-        const navContainer = document.querySelector('#app-shell .nav-wrapper, #app-shell .navbar');
+        const navContainer = document.querySelector('#app-shell .navbar');
         if (navContainer) navContainer.appendChild(lockEl);
       }
       const qIdx = isMock ? (this.mockExam.currentIndex || 0) : (this.practiceState.currentIndex || 0);
@@ -3671,7 +3671,16 @@ const app = {
     if (optsContainer) optsContainer.classList.remove('options-mandatory-alert');
 
     const qCounter = document.getElementById('practice-q-counter');
-    if (qCounter) qCounter.textContent = `Question ${this.practiceState.currentIndex + 1} of ${this.practiceState.questions.length}`;
+    if (qCounter) qCounter.textContent = `Q${this.practiceState.currentIndex + 1} / ${this.practiceState.questions.length}`;
+
+    const palBtn = document.getElementById('btn-practice-palette-toggle');
+    const palDrawer = document.getElementById('practice-palette-drawer');
+    const showPal = this.practiceState.questions.length >= 4;
+    if (palBtn) {
+      palBtn.hidden = !showPal;
+      if (!showPal) palBtn.setAttribute('aria-expanded', 'false');
+    }
+    if (palDrawer && !showPal) palDrawer.hidden = true;
 
     const qChapter = document.getElementById('practice-q-chapter');
     if (qChapter) {

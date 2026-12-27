@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261227d">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261227d">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261227d">
+  <link rel="stylesheet" href="dist/styles.css?v=20261227e">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261227e">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261227e">
 </head>
 <body>
 
@@ -810,17 +810,20 @@
 
       <!-- Active Practice Quiz View -->
       <div id="practice-quiz-view" style="display: none;">
-        <div class="practice-topbar">
-          <span class="badge primary practice-chapter-chip" id="practice-q-chapter">Chapter</span>
-          <div class="practice-topbar-right">
-            <span class="badge badge-neutral" id="practice-q-marks">2 marks</span>
-            <button type="button" class="btn btn-secondary btn-sm practice-palette-toggle" id="btn-practice-palette-toggle" aria-expanded="false" aria-controls="practice-palette-drawer" onclick="app.togglePracticePalette()">
-              Palette <span id="practice-palette-summary">0/10</span>
-            </button>
+        <div class="card" id="practice-card">
+          <div class="practice-card-head">
+            <div class="practice-card-head-left">
+              <strong id="practice-q-counter" class="practice-q-num">Q1 / 10</strong>
+              <span class="badge primary practice-chapter-chip" id="practice-q-chapter">Chapter</span>
+            </div>
+            <div class="practice-card-head-right">
+              <span class="badge badge-neutral" id="practice-q-marks">2 marks</span>
+              <button type="button" class="btn btn-secondary btn-sm practice-palette-toggle" id="btn-practice-palette-toggle" aria-expanded="false" aria-controls="practice-palette-drawer" onclick="app.togglePracticePalette()" hidden>
+                Palette <span id="practice-palette-summary">0/10</span>
+              </button>
+            </div>
           </div>
-        </div>
 
-        <div class="practice-palette-wrap" id="practice-palette-wrap">
           <div class="practice-palette-drawer" id="practice-palette-drawer" role="region" aria-label="Practice question palette" hidden>
             <div class="palette-legend">
               <div class="legend-item"><div class="legend-dot is-correct"></div><span>Correct</span></div>
@@ -828,13 +831,6 @@
               <div class="legend-item"><div class="legend-dot is-unseen"></div><span>Unseen</span></div>
             </div>
             <div class="practice-palette-grid" id="practice-palette-grid" role="group" aria-label="Jump to practice question"></div>
-          </div>
-        </div>
-
-        <div class="card" id="practice-card">
-          <div class="question-meta-bar">
-            <strong id="practice-q-counter" class="u-m-0">Question 1 of 10</strong>
-            <button type="button" class="bookmark-star-btn" id="practice-star-btn" onclick="app.togglePracticeBookmark()" title="Star question" aria-label="Star question">★</button>
           </div>
 
           <!-- Practice Case Scenario Banner -->
@@ -1889,7 +1885,7 @@
     </div>
   </div>
 
-  <script src="dist/app.js?v=20261227d" defer></script>
+  <script src="dist/app.js?v=20261227e" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

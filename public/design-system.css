@@ -1249,28 +1249,65 @@ body.exam-locked .brand,
 body.exam-locked .nav-right-actions,
 body.exam-locked footer,
 body.exam-locked #curr-q-star-btn,
-body.exam-locked #practice-quiz-view .question-meta-bar {
+body.exam-locked .nav-wrapper {
   display: none !important;
 }
-body.exam-locked .container {
-  padding-top: 8px !important;
+body.exam-locked .navbar {
+  padding: 0 12px !important;
+  min-height: 46px !important;
 }
-.practice-topbar {
+body.exam-locked .exam-lock-bar {
+  max-width: 1240px;
+  margin: 0 auto;
+  min-height: 46px;
+}
+body.exam-locked .container {
+  padding-top: 10px !important;
+  margin-top: 0 !important;
+}
+.practice-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px dashed var(--border-primary);
   min-width: 0;
 }
-.practice-topbar-right {
+.practice-card-head-left {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.practice-card-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
 }
+.practice-q-num {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
 #practice-quiz-view #practice-card {
-  padding: 16px 20px;
+  padding: 14px 18px;
+}
+@media (max-width: 480px) {
+  .practice-card-head {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+  }
+  #practice-quiz-view #practice-card {
+    padding: 10px 12px;
+  }
 }
 .exam-lock-bar {
   display: flex;
@@ -1402,22 +1439,23 @@ body.exam-locked .container {
 }
 
 /* Shared Collapsible Practice Progress Palette */
-.practice-palette-wrap {
-  margin: 0;
+.practice-palette-toggle[hidden],
+.practice-palette-drawer[hidden] {
+  display: none !important;
 }
 .practice-palette-toggle {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 36px;
+  min-height: 34px;
   white-space: nowrap;
 }
 .practice-palette-drawer {
-  margin-bottom: 10px;
-  padding: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border-primary);
   border-radius: var(--rad-md);
-  background: var(--surface-primary);
+  background: var(--surface-secondary);
 }
 .practice-palette-grid {
   display: grid;

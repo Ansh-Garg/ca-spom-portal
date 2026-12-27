@@ -146,12 +146,20 @@ def main():
         page.wait_for_timeout(120)
         assert "Loading practice questions..." not in page.inner_text("body"), "Stuck 'Loading practice questions...' toast!"
 
-        # Verify Practice Question Formatting (structured blocks, high vertical placement, no duplicate Back button)
+        # Verify Practice Question Formatting, inline Q# + topic, top flush nav, high vertical placement
         q_html = page.evaluate("document.getElementById('practice-q-text').innerHTML")
         assert ("mcq-para" in q_html or "mcq-clauses" in q_html or "mcq-req" in q_html), f"Expected structured blocks in question HTML: {q_html[:200]}"
         assert page.locator(".practice-back-btn").count() == 0, "Redundant Back to Practice button still present"
-        q_box = page.locator("#practice-q-text").bounding_box()
-        assert q_box and q_box["y"] <= 210, f"Practice question starts too far down at 1440x900: y={q_box['y'] if q_box else None}"
+        nav_top = page.evaluate("document.querySelector('.navbar')?.getBoundingClientRect().top ?? 999")
+        assert nav_top <= 1, f"Unexpected dead space above exam lock navbar: top={nav_top}px"
+        hdr_pos = page.evaluate("""() => {
+            const c = document.getElementById('practice-q-counter')?.getBoundingClientRect();
+            const ch = document.getElementById('practice-q-chapter')?.getBoundingClientRect();
+            const q = document.getElementById('practice-q-text')?.getBoundingClientRect();
+            return { cTop: c?.top || 0, cW: c?.width || 0, chTop: ch?.top || 0, chLeft: ch?.left || 0, cRight: c?.right || 0, qY: q?.y || 999 };
+        }""")
+        assert hdr_pos["cW"] > 0 and abs(hdr_pos["cTop"] - hdr_pos["chTop"]) <= 12 and hdr_pos["chLeft"] >= hdr_pos["cRight"] - 2, f"Q# not beside chapter chip: {hdr_pos}"
+        assert hdr_pos["qY"] <= 165, f"Practice question starts too far down at 1440x900: y={hdr_pos['qY']}"
         lock_name = page.locator(".exam-lock-paper-name").inner_text()
         assert "All 8 Papers" in lock_name, f"Expected honest cross-paper lock label, got: {lock_name}"
         page.screenshot(path=os.path.join(SHOT_DIR, "matrix_practice_1440.png"))
@@ -188,7 +196,7 @@ def main():
             if (w, h) in ((320, 568), (360, 640)):
                 geom = page.evaluate("""() => {
                     const bar = document.getElementById('pl-locked-set-banner')?.getBoundingClientRect();
-                    const top = document.querySelector('#practice-quiz-view .practice-topbar')?.getBoundingClientRect();
+                    const top = document.querySelector('#practice-quiz-view .practice-card-head')?.getBoundingClientRect();
                     const prog = document.getElementById('exam-lock-progress')?.getBoundingClientRect();
                     return { barBottom: bar?.bottom || 0, topTop: top?.top || 0, progH: prog?.height || 0 };
                 }""")
@@ -198,17 +206,22 @@ def main():
                 page.screenshot(path=os.path.join(SHOT_DIR, "matrix_practice_360.png"))
         print("[PASS] Practice MCQ zero overflow & mobile header clearance across all 12 viewports")
 
-        # Exit practice cleanly, then verify non-SPOM paper (IDT) displays correct name in lock bar
+        # Exit practice cleanly, then verify 2Q IDT drill: accurate paper name & hidden Palette button
         page.evaluate("app.exitPracticeSession();")
         page.wait_for_timeout(120)
         page.evaluate("""async () => {
             const idt = (window.plSubjectCtx?.getSubjects?.() || []).find(s => String(s.code).toUpperCase() === 'IDT');
-            if (idt) await app.startPracticeSession('mixed', 5, null, null, {subjectId: idt.id, openPracticeTab: true});
+            if (idt) await app.startPracticeSession('mixed', 2, null, null, {subjectId: idt.id, openPracticeTab: true});
         }""")
         page.wait_for_selector("#practice-options-container .option-item", state="visible", timeout=15000)
         idt_lock = page.locator(".exam-lock-paper-name").inner_text()
         assert "Indirect Tax" in idt_lock, f"Wrong paper name on IDT drill lock bar: {idt_lock}"
-        print(f"[PASS] IDT drill lock bar displays accurate paper name: {idt_lock}")
+        q_cnt_2 = page.evaluate("app.practiceState.questions.length")
+        pal_hidden = page.evaluate("document.getElementById('btn-practice-palette-toggle').hidden")
+        if q_cnt_2 < 4:
+            assert pal_hidden and not page.locator("#btn-practice-palette-toggle").is_visible(), f"Useless Palette button still visible on {q_cnt_2}-question drill"
+        page.screenshot(path=os.path.join(SHOT_DIR, "matrix_practice_idt_2q_1440.png"))
+        print(f"[PASS] IDT drill lock bar accurate ({idt_lock}), count={q_cnt_2}, palette_hidden={pal_hidden}")
         page.evaluate("app.exitPracticeSession(); app.showTab('mocks');")
         page.wait_for_timeout(200)
 
