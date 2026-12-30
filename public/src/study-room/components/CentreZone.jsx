@@ -733,7 +733,12 @@ function CentreZone({
               title={`${nextAction.action_label}: ${nextAction.title} (${nextAction.reason})`}
             >
               <span className="sr-next-chip-tag">Next</span>
-              <span className="sr-next-chip-txt">{nextAction.title} · {nextAction.reason}</span>
+              <span className="sr-next-chip-txt">{String(nextAction.title || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim()}</span>
+              {nextAction.reason && (
+                <span style={{ fontSize: '11px', color: 'var(--ds-text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                  {String(nextAction.reason).replace(/\baccuracy\b/i, 'acc')}
+                </span>
+              )}
             </button>
           ) : (
             <button type="button" className="sr-micro-btn sr-hover-subtle" onClick={enqueueCurrent}>

@@ -643,7 +643,7 @@ const app = {
       this._userPickedTab = false;
     }
     if (landing) landing.style.display = authenticated ? 'none' : 'block';
-    if (shell) shell.style.display = authenticated ? 'block' : 'none';
+    if (shell) shell.style.display = authenticated ? 'flex' : 'none';
   },
 
   async loadLandingStats() {
@@ -666,8 +666,9 @@ const app = {
         if (spEl && (s.total_mcqs || s.total_learners || s.total_mocks)) {
           const parts = [];
           if (s.total_mcqs) parts.push(`${Number(s.total_mcqs).toLocaleString('en-IN')} MCQs`);
-          if (s.total_learners) parts.push(`${Number(s.total_learners).toLocaleString('en-IN')} learners`);
-          if (s.total_mocks) parts.push(`${Number(s.total_mocks).toLocaleString('en-IN')} mocks completed`);
+          if (s.total_papers) parts.push(`${Number(s.total_papers)} papers`);
+          if (s.total_learners) parts.push(`${Number(s.total_learners).toLocaleString('en-IN')} ${Number(s.total_learners) === 1 ? 'learner' : 'learners'}`);
+          if (s.total_mocks) parts.push(`${Number(s.total_mocks).toLocaleString('en-IN')} ${Number(s.total_mocks) === 1 ? 'mock' : 'mocks'} completed`);
           if (parts.length) {
             spEl.textContent = parts.join(' · ');
             spEl.style.display = 'block';
@@ -720,14 +721,14 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261230a', 'pl-react-bundle', true),
-      this._loadScriptOnce('dist/features.js?v=20261230a', 'pl-features-bundle', false)
+      this._loadScriptOnce('dist/src/react-app.js?v=20261230b', 'pl-react-bundle', true),
+      this._loadScriptOnce('dist/features.js?v=20261230b', 'pl-features-bundle', false)
     ]);
   },
 
   async _ensureStudyRoomLoaded() {
     if (window.plStudyRoom && window.plStudyRoom.render) return;
-    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261230a', 'pl-study-room-bundle', true);
+    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261230b', 'pl-study-room-bundle', true);
     // Allow ESM module graph to finish evaluating before resolving
     for (let i = 0; i < 40 && !(window.plStudyRoom && window.plStudyRoom.render); i++) {
       await new Promise((r) => setTimeout(r, 25));
@@ -2146,7 +2147,7 @@ const app = {
               </div>
               <button type="button" class="btn btn-secondary btn-sm" onclick="plFeatures.openMockAnalytics(${a.id})">Review</button>
             </div>`).join('')}</div></div>`
-        : `<p style="text-align:center;font-size:13px;color:var(--ds-text-muted);padding:20px 0">No mock exams completed yet for ${subj.name}.</p>`;
+        : `<div class="empty-state" style="margin-top:16px"><p style="margin:0 0 10px">No mock exams completed yet for ${subj.name}.</p><button type="button" class="btn btn-secondary btn-sm" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'quick_blitz')">Try a 25Q Blitz</button></div>`;
       host.innerHTML = listHtml;
     } catch (e) {
       host.innerHTML = '<div class="empty-state"><p>Could not load recent mocks.</p></div>';
@@ -3289,9 +3290,9 @@ const app = {
     const setBadge = document.getElementById('coverage-set-badge');
     if (setBadge) {
       const activeSubj = window.plSubjectCtx?.getSubject?.();
-      setBadge.textContent = (activeSubj && activeSubj.name)
-        ? activeSubj.name
-        : (this.currentSet === 'A' ? 'Set A · Corporate & Economic Laws' : 'Set B · Strategic Cost & Performance Mgmt');
+      setBadge.textContent = activeSubj
+        ? (activeSubj.code === 'LAW_SPOM' ? 'SPOM Set A' : activeSubj.code === 'SCPM_SPOM' ? 'SPOM Set B' : `Paper ${activeSubj.paper_number} · ${activeSubj.code}`)
+        : (this.currentSet === 'A' ? 'SPOM Set A' : 'SPOM Set B');
     }
 
     const totalBankEl = document.getElementById('coverage-total-bank');
@@ -3520,7 +3521,9 @@ const app = {
     const isHidden = container.style.display === 'none';
     container.style.display = isHidden ? 'block' : 'none';
     if (btn) {
-      btn.textContent = isHidden ? 'Hide Detailed Chapter Grid ↑' : 'Show Detailed Chapter Grid ↓';
+      btn.innerHTML = isHidden
+        ? '<span>Chapter Coverage Breakdown</span><span aria-hidden="true" style="font-size:12px;color:var(--ds-text-muted)">Hide Grid &uarr;</span>'
+        : '<span>Chapter Coverage Breakdown</span><span aria-hidden="true" style="font-size:12px;color:var(--ds-text-muted)">Show Grid &darr;</span>';
     }
   },
 
@@ -4296,9 +4299,10 @@ const app = {
 
     if (!mistakes || mistakes.length === 0) {
       container.innerHTML = `
-        <div class="card" style="text-align: center; color: var(--text-muted); padding: 3rem;">
-          <h3 style="margin-bottom: 0.5rem; font-family: var(--font-serif); font-size: 1.25rem;">No Mistakes in this Filter</h3>
-          <p>Any incorrect answers from Mocks or Practice Drills are automatically logged here for spaced revision.</p>
+        <div class="empty-state" style="padding: 2.5rem 1.5rem;">
+          <h3 style="margin: 0 0 0.5rem; font-family: var(--font-serif); font-size: 1.2rem;">No mistakes in this filter</h3>
+          <p style="margin: 0 0 1rem; color: var(--ds-text-muted);">Incorrect answers from Mocks and Practice drills appear here for spaced revision.</p>
+          <button type="button" class="btn btn-primary btn-sm" onclick="app.showTab('practice')">Start Practice Drill &rarr;</button>
         </div>
       `;
       return;

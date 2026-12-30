@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261230a">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261230a">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261230a">
+  <link rel="stylesheet" href="dist/styles.css?v=20261230b">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261230b">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261230b">
 </head>
 <body>
 
@@ -180,9 +180,10 @@
         <div class="landing-demo-card">
           <p class="landing-demo-q"><strong>Set A · Companies Act:</strong> Which company is required to appoint at least one woman director under Section 149(1)?</p>
           <div class="landing-demo-opts" id="landing-demo-opts">
-            <button type="button" class="landing-demo-opt" onclick="app.answerLandingDemo(this, false)">A. Every private company with paid-up capital ≥ ₹50 crore</button>
-            <button type="button" class="landing-demo-opt" onclick="app.answerLandingDemo(this, true)">B. Every listed company, and public companies with capital ≥ ₹100 cr or turnover ≥ ₹300 cr</button>
+            <button type="button" class="landing-demo-opt" onclick="app.answerLandingDemo(this, false)">A. Every private company with paid-up capital &ge; &#8377;50 crore</button>
+            <button type="button" class="landing-demo-opt" onclick="app.answerLandingDemo(this, true)">B. Every listed company, and public companies with capital &ge; &#8377;100 cr or turnover &ge; &#8377;300 cr</button>
             <button type="button" class="landing-demo-opt" onclick="app.answerLandingDemo(this, false)">C. Only companies with 1,000+ shareholders</button>
+            <button type="button" class="landing-demo-opt" onclick="app.answerLandingDemo(this, false)">D. Every One Person Company (OPC) and Small Company</button>
           </div>
           <p id="landing-demo-feedback" class="landing-demo-feedback" style="display: none;"></p>
         </div>
@@ -385,15 +386,14 @@
                   </svg>
                   <div>
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                      <span class="badge primary" id="coverage-set-badge">Active Paper</span>
-                      <strong id="coverage-total-bank">Question Bank</strong>
+                      <strong id="coverage-total-bank" style="font-size:16px">Question Bank</strong>
+                      <span class="badge badge-neutral" id="coverage-set-badge" style="white-space:nowrap">Active Paper</span>
                     </div>
-                    <div class="u-text-muted" style="font-size:13px;margin-top:2px">
-                      <span id="coverage-attempted-stat">0</span> of <span id="coverage-total-stat">0</span> attempted
+                    <div class="u-text-muted" style="font-size:13px;margin-top:2px;font-variant-numeric:tabular-nums">
+                      <span id="coverage-attempted-stat">0</span> of <span id="coverage-total-stat">0</span> attempted &middot; <span id="active-cohort-available-count">0 MCQs</span> in cohort
                     </div>
                   </div>
                 </div>
-                <span class="badge badge-neutral" id="active-cohort-available-count">0 MCQs</span>
               </div>
 
               <div class="coverage-bar-track" style="margin-top:12px">
@@ -446,17 +446,13 @@
             </div>
           </div>
 
-          <div class="card u-mb-6">
-            <div class="card-body">
-              <div class="u-flex-wrap" style="justify-content:space-between;align-items:center;gap:8px">
-                <strong>Chapter Coverage</strong>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="app.toggleChapterCoverageDetails()" id="btn-toggle-coverage-details">
-                  Show Grid &darr;
-                </button>
-              </div>
-              <div id="chapter-coverage-details-container" style="display:none;margin-top:12px">
-                <div id="chapter-coverage-list" class="u-m-0"></div>
-              </div>
+          <div class="u-mb-6">
+            <button type="button" class="pl-coverage-toggle" onclick="app.toggleChapterCoverageDetails()" id="btn-toggle-coverage-details">
+              <span>Chapter Coverage Breakdown</span>
+              <span aria-hidden="true" style="font-size:12px;color:var(--ds-text-muted)">Show Grid &darr;</span>
+            </button>
+            <div id="chapter-coverage-details-container" style="display:none;margin-top:12px">
+              <div class="card"><div class="card-body"><div id="chapter-coverage-list" class="u-m-0"></div></div></div>
             </div>
           </div>
         </div>
@@ -1025,21 +1021,17 @@
         <button type="button" onclick="app.showTab('progress')">Progress</button>
         <button type="button" onclick="app.showTab('plan')">Plan</button>
       </div>
-      <div class="card u-mb-6">
-        <div class="u-flex-between">
-          <div>
-            <h2 class="card-title">Mistakes Book</h2>
-            <p class="card-desc">
-              Review wrong answers from <strong>Unrevised</strong> to <strong>Reviewed</strong> to <strong>Mastered</strong>.
-            </p>
-          </div>
-          <div class="u-flex-wrap">
-            <button class="btn btn-secondary btn-sm active" id="mb-filter-all" onclick="app.filterMistakes('all')">All</button>
-            <button class="btn btn-secondary btn-sm" id="mb-filter-unrevised" onclick="app.filterMistakes('Unrevised')">Unrevised</button>
-            <button class="btn btn-secondary btn-sm" id="mb-filter-reviewed" onclick="app.filterMistakes('Reviewed')">Reviewed</button>
-            <button class="btn btn-secondary btn-sm" id="mb-filter-mastered" onclick="app.filterMistakes('Mastered')">Mastered</button>
-            <button class="btn btn-outline btn-sm" id="mb-filter-starred" onclick="app.filterMistakes('starred')">Starred</button>
-          </div>
+      <div class="page-header" style="margin-bottom:var(--ds-space-3)">
+        <div>
+          <h2 class="page-header__title">Mistakes Book</h2>
+          <p class="page-header__subtitle">Review wrong answers from <strong>Unrevised</strong> to <strong>Reviewed</strong> to <strong>Mastered</strong>.</p>
+        </div>
+        <div class="pl-subnav" role="tablist" aria-label="Mistakes filter" style="margin-bottom:0">
+          <button type="button" class="active" id="mb-filter-all" onclick="app.filterMistakes('all')">All</button>
+          <button type="button" id="mb-filter-unrevised" onclick="app.filterMistakes('Unrevised')">Unrevised</button>
+          <button type="button" id="mb-filter-reviewed" onclick="app.filterMistakes('Reviewed')">Reviewed</button>
+          <button type="button" id="mb-filter-mastered" onclick="app.filterMistakes('Mastered')">Mastered</button>
+          <button type="button" id="mb-filter-starred" onclick="app.filterMistakes('starred')">Starred</button>
         </div>
       </div>
 
@@ -1059,9 +1051,9 @@
         </div>
       </div>
       <div id="mocks-pane-body" class="pl-dash-grid">
-        <div class="card"><div class="card-body"><h3>Full 100-Mark Mock</h3><p>50 MCQs &middot; 2 marks each &middot; weighted by ICAI section split.</p><button type="button" class="btn btn-primary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_50')">Start Full Mock</button></div></div>
-        <div class="card"><div class="card-body"><h3>Extended 70-Question Mock</h3><p>70 MCQs (140 marks) for mixed-chapter endurance.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_70')">Start 70Q Mock</button></div></div>
-        <div class="card"><div class="card-body"><h3>Quick 25-Question Blitz</h3><p>25 MCQs (50 marks) in 45 minutes for speed calibration.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'quick_blitz')">Start 25Q Blitz</button></div></div>
+        <div class="card pl-mock-card"><div class="card-body"><span class="pl-kicker">50 MCQs &middot; 100 marks</span><h3>Full 100-Mark Mock</h3><p>Weighted by ICAI section split with full CBT palette and instant review.</p><button type="button" class="btn btn-primary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_50')">Start Full Mock</button></div></div>
+        <div class="card pl-mock-card"><div class="card-body"><span class="pl-kicker">70 MCQs &middot; 140 marks</span><h3>Extended 70-Question Mock</h3><p>Mixed-chapter endurance test for broad syllabus recall under time.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_70')">Start 70Q Mock</button></div></div>
+        <div class="card pl-mock-card"><div class="card-body"><span class="pl-kicker">25 MCQs &middot; 50 marks &middot; 45 min</span><h3>Quick 25-Question Blitz</h3><p>Fast speed calibration session across priority chapters.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'quick_blitz')">Start 25Q Blitz</button></div></div>
       </div>
       <div id="mocks-dynamic-section" class="u-mt-3"></div>
     </section>
@@ -1113,6 +1105,12 @@
          TAB 5D: CONCEPTUAL FRAMEWORK (ALL 8 PAPERS, NON-BASIC NUANCES)
          ========================================================================= -->
     <section id="tab-conceptual" class="tab-pane">
+      <div class="pl-subnav" role="tablist" aria-label="Practice views">
+        <button type="button" onclick="app.showTab('practice'); app.switchTestingSubtab('coverage')">Overview</button>
+        <button type="button" onclick="app.showTab('practice'); app.switchTestingSubtab('chapters')">Chapters</button>
+        <button type="button" onclick="app.showTab('practice'); app.switchTestingSubtab('presets')">Modes</button>
+        <button type="button" class="is-active" onclick="app.showTab('conceptual')">Conceptual</button>
+      </div>
       <div id="conceptual-host"><div class="skeleton u-m-0"></div></div>
     </section>
 
@@ -1761,7 +1759,7 @@
     </div>
   </div>
 
-  <script src="dist/app.js?v=20261230a" defer></script>
+  <script src="dist/app.js?v=20261230b" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">

@@ -692,12 +692,14 @@ def get_landing_stats():
     cursor.execute("SELECT COUNT(*) AS c FROM mock_sessions WHERE status = 'submitted'")
     total_mocks = int((cursor.fetchone() or {'c': 0})['c'])
     conn.close()
+    total_all = sum(counts.values())
     return {
         "set_a_mcqs": counts.get("A", 0),
         "set_b_mcqs": counts.get("B", 0),
-        "total_mcqs": counts.get("A", 0) + counts.get("B", 0),
+        "total_mcqs": total_all,
         "set_a_chapters": ch_counts.get("A", 0),
         "set_b_chapters": ch_counts.get("B", 0),
+        "total_papers": len([k for k, v in counts.items() if v > 0]),
         "total_learners": total_learners,
         "total_mocks": total_mocks,
     }
@@ -789,7 +791,7 @@ def get_subjects(user_id=None):
         cursor.execute("""
             SELECT s.id, s.code, s.name, s.paper_number, s.is_published, e.code AS exam_code, e.name AS exam_name,
                    (SELECT COUNT(*) FROM chapters c WHERE c.subject_id = s.id) AS chapter_count,
-                   (SELECT COUNT(*) FROM mcqs m WHERE m.subject_id = s.id AND (m.visibility = 'global' OR m.visibility IS NULL)) AS mcq_count
+                   (SELECT COUNT(*) FROM mcqs m WHERE (m.subject_id = s.id OR (m.subject_id IS NULL AND m.set_name = CASE WHEN s.code = 'LAW_SPOM' THEN 'A' WHEN s.code = 'SCPM_SPOM' THEN 'B' ELSE s.code END)) AND (m.visibility = 'global' OR m.visibility IS NULL)) AS mcq_count
             FROM subjects s
             JOIN exams e ON e.id = s.exam_id
             ORDER BY CASE WHEN s.is_published = 1 THEN 0 ELSE 1 END, s.paper_number ASC, s.id ASC

@@ -110,29 +110,56 @@ function InlinePaperBar() {
     } catch (e) {}
   };
 
+  const shortPaperName = (name) => String(name || '')
+    .replace(/\s*\(SPOM Set [AB]\)\s*/i, '')
+    .replace(/\s*\(Multidisciplinary Case Study\)\s*/i, '')
+    .trim();
+
   const renderGroup = (title, items) => items.length > 0 && (
     <div className="pl-pop-section">
       <div className="pl-pop-title">{title}</div>
       {items.map((s) => {
         const isAct = Number(s.id) === Number(activeId);
         const tag = s.code === 'LAW_SPOM' ? 'Set A' : s.code === 'SCPM_SPOM' ? 'Set B' : `P${s.paper_number} ${s.code}`;
+        const cleanName = shortPaperName(s.name);
+        const selectPaper = () => {
+          if (s.is_published) {
+            window.app?.switchSubject?.(s.id);
+            setPopoverOpen(false);
+          }
+        };
         return (
-          <div key={s.id} className="pl-pop-row">
-            <span>
-              <strong>{tag}</strong> · {s.name}
+          <div
+            key={s.id}
+            className={`pl-pop-row${s.is_published ? ' pl-pop-row--clickable' : ''}`}
+            onClick={s.is_published ? selectPaper : undefined}
+            role={s.is_published ? 'menuitem' : undefined}
+          >
+            <span className="pl-pop-row-main">
+              <strong>{tag}</strong> &middot; {cleanName}
+            </span>
+            <span className="pl-pop-row-meta">
               {s.is_published && Number(s.mcq_count || 0) > 0 && (
-                <small style={{ color: 'var(--ds-text-muted)', marginLeft: 6 }}>{s.mcq_count} Qs</small>
+                <span className="pl-pop-row-cnt">{s.mcq_count} Qs</span>
+              )}
+              {s.is_published ? (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${isAct ? 'btn-primary' : 'btn-secondary'}`}
+                  onClick={(e) => { e.stopPropagation(); selectPaper(); }}
+                >
+                  {isAct ? 'Active' : 'Open'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={(e) => { e.stopPropagation(); toggleNotify(s.id); }}
+                >
+                  {s.notify_on_launch ? '✓ Alert' : 'Notify'}
+                </button>
               )}
             </span>
-            {s.is_published ? (
-              <button type="button" className={`btn btn-sm ${isAct ? 'btn-primary' : 'btn-secondary'}`} onClick={() => { window.app?.switchSubject?.(s.id); setPopoverOpen(false); }}>
-                {isAct ? 'Active' : 'Open'}
-              </button>
-            ) : (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => toggleNotify(s.id)}>
-                {s.notify_on_launch ? '✓ Alert' : 'Notify'}
-              </button>
-            )}
           </div>
         );
       })}
@@ -140,7 +167,8 @@ function InlinePaperBar() {
   );
 
   if (!subjects.length || !activeSubj) return null;
-  const activeTag = activeSubj.code === 'LAW_SPOM' ? 'SPOM Set A' : activeSubj.code === 'SCPM_SPOM' ? 'SPOM Set B' : `P${activeSubj.paper_number} ${activeSubj.code}`;
+  const activeTag = activeSubj.code === 'LAW_SPOM' ? 'Set A' : activeSubj.code === 'SCPM_SPOM' ? 'Set B' : `P${activeSubj.paper_number} ${activeSubj.code}`;
+  const activeLabel = shortPaperName(activeSubj.name);
 
   return (
     <div className="pl-paper-bar" role="region" aria-label="Active Paper Switcher">
@@ -151,12 +179,12 @@ function InlinePaperBar() {
           aria-expanded={popoverOpen}
           onClick={() => setPopoverOpen((o) => !o)}
         >
-          <span className="badge badge-neutral" style={{ fontSize: '11px', padding: '2px 7px', whiteSpace: 'nowrap', flexShrink: 0 }}>{activeTag}</span>
-          <span className="pl-paper-switch-lbl">{activeSubj.name}</span>
+          <span className="badge badge-neutral pl-paper-switch-tag">{activeTag}</span>
+          <span className="pl-paper-switch-lbl">{activeLabel}</span>
           {Number(activeSubj.mcq_count || 0) > 0 && (
-            <small style={{ color: 'var(--ds-text-muted)', flexShrink: 0 }}>{activeSubj.mcq_count} Qs</small>
+            <span className="pl-paper-switch-cnt">{activeSubj.mcq_count} Qs</span>
           )}
-          <span aria-hidden="true" style={{ fontSize: '11px', color: 'var(--ds-text-muted)' }}>{popoverOpen ? '▴' : '▾'}</span>
+          <span aria-hidden="true" style={{ fontSize: '11px', color: 'var(--ds-text-muted)', flexShrink: 0 }}>{popoverOpen ? '▴' : '▾'}</span>
         </button>
 
         {popoverOpen && (
@@ -289,7 +317,7 @@ function DashboardCommandCentre({ data, subject }) {
             10Q Drill
           </button>
           {!isTouch && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.plReact.openCommandPalette()} title="Command Palette (Ctrl+K)">&#8984;K</button>
+            <button type="button" className="btn btn-secondary btn-sm kbd-hint" style={{ minHeight: '44px', padding: '0 12px', fontVariantNumeric: 'tabular-nums' }} onClick={() => window.plReact.openCommandPalette()} title="Command Palette (Ctrl+K)">&#8984;K</button>
           )}
         </div>
       </div>
@@ -329,19 +357,19 @@ function DashboardCommandCentre({ data, subject }) {
               <div className="pl-kicker">Start here</div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <span style={{ fontSize: '13.5px' }}>{hasExamDate ? '✓ Exam date set' : '1. Set your exam date'}</span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.plFeatures?.openSettingsPage?.('prefs')}>
+                <button type="button" className="btn btn-secondary btn-sm pl-btn-eq" onClick={() => window.plFeatures?.openSettingsPage?.('prefs')}>
                   {hasExamDate ? 'Edit' : 'Set date'}
                 </button>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <span style={{ fontSize: '13.5px' }}>2. Take 15-question baseline</span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 15); }}>
+                <button type="button" className="btn btn-secondary btn-sm pl-btn-eq" onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 15); }}>
                   Baseline
                 </button>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                 <span style={{ fontSize: '13.5px' }}>3. Plan your desk &amp; timer</span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.app?.showTab?.('study-room')}>
+                <button type="button" className="btn btn-secondary btn-sm pl-btn-eq" onClick={() => window.app?.showTab?.('study-room')}>
                   Study Room
                 </button>
               </div>
@@ -386,11 +414,11 @@ function DashboardCommandCentre({ data, subject }) {
           <span aria-hidden="true">&rarr;</span>
         </button>
         <button type="button" className="pl-quiet-tile" onClick={() => window.app?.showTab?.('mistakes')}>
-          <div><strong>Mistakes &amp; Progress</strong><span>Spaced review and chapter mastery</span></div>
+          <div><strong>Mistakes Book</strong><span>Spaced review of wrong answers</span></div>
           <span aria-hidden="true">&rarr;</span>
         </button>
-        <button type="button" className="pl-quiet-tile" onClick={() => window.app?.showTab?.('study-room')}>
-          <div><strong>Study Room</strong><span>Countdown, focus timer and calendar</span></div>
+        <button type="button" className="pl-quiet-tile" onClick={() => window.app?.showTab?.('progress')}>
+          <div><strong>Progress &amp; Mastery</strong><span>Chapter readiness and mock trend</span></div>
           <span aria-hidden="true">&rarr;</span>
         </button>
       </div>
@@ -483,16 +511,15 @@ function ProgressExplorer({ chapters, subject }) {
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginBottom: 'var(--ds-space-4)', alignItems: 'center' }}>
+      <div className="pl-toolbar-row">
         <input
           type="search"
           className="input"
           placeholder="Search chapters..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          style={{ flex: '1 1 240px' }}
         />
-        <div className="tabs" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+        <div className="pl-subnav" role="tablist" aria-label="Chapter filter">
           {[
             { id: 'all', label: 'All' },
             { id: 'focus', label: 'Needs Focus' },
@@ -501,7 +528,7 @@ function ProgressExplorer({ chapters, subject }) {
             <button
               key={t.id}
               type="button"
-              className={`btn btn-sm ${filter === t.id ? 'btn-primary' : 'btn-ghost'}`}
+              className={filter === t.id ? 'is-active' : ''}
               onClick={() => setFilter(t.id)}
             >
               {t.label}
@@ -524,16 +551,18 @@ function ProgressExplorer({ chapters, subject }) {
             const att = Number(c.attempted_mcqs || 0);
             const mast = Number(c.mastered_mcqs || 0);
             const pct = total ? Math.round((mast / total) * 100) : 0;
+            const wt = String(c.weightage || '').trim();
+            const wtLabel = !wt ? '' : (/mark|%/i.test(wt) ? wt : `${wt}% weight`);
             return (
-              <div key={c.code || c.id} className="card">
+              <div key={c.code || c.id} className="card pl-chapter-row">
                 <div className="card-body" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
                   <div style={{ flex: 1, minWidth: '220px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                       <strong>{c.name}</strong>
-                      <span className="badge badge-neutral">{/mark|%/i.test(String(c.weightage || '')) ? c.weightage : `${c.weightage || 0}% weight`}</span>
+                      {wtLabel && <span className="badge badge-neutral">{wtLabel}</span>}
                       <span className={`badge ${pct >= 70 ? 'badge-success' : 'badge-info'}`}>{pct}% mastered</span>
                     </div>
-                    <div style={{ fontSize: '13px', color: 'var(--ds-text-muted)', marginTop: '4px' }}>
+                    <div style={{ fontSize: '12.5px', color: 'var(--ds-text-muted)', marginTop: '4px', fontVariantNumeric: 'tabular-nums' }}>
                       {fmtIN(mast)} / {fmtIN(total)} mastered &middot; {fmtIN(att)} attempted
                     </div>
                     <div className="ui-progress" style={{ marginTop: '8px' }}>
@@ -542,7 +571,7 @@ function ProgressExplorer({ chapters, subject }) {
                   </div>
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
+                    className="btn btn-secondary btn-sm pl-btn-eq"
                     onClick={() => { window.app?.showTab?.('practice'); window.app?.startPracticeSession?.('mixed', 10, c.code); }}
                   >
                     Drill 10 Qs
@@ -565,24 +594,36 @@ function PlanView({ todayPlan }) {
   const blocks = tp.blocks || [];
   return (
     <div className="pl-react-enter pl-dash-grid">
-      <div className="card">
+      <div className="card pl-plan-card">
         <div className="card-body">
-          <h3>Daily Target</h3>
-          <p style={{ fontSize: '20px', fontWeight: 800, margin: '4px 0', fontVariantNumeric: 'tabular-nums' }}>
-            {fmtIN(tp.done_today || 0)} / {fmtIN(tp.daily_target || 20)} Qs today
-          </p>
-          <p style={{ fontSize: '13px', color: 'var(--ds-text-muted)' }}>
+          <div className="pl-kicker">Daily Target</div>
+          <h3 style={{ fontSize: '22px', fontVariantNumeric: 'tabular-nums' }}>
+            {fmtIN(tp.done_today || 0)} / {fmtIN(tp.daily_target || 20)} Qs
+          </h3>
+          <p>
             Due reviews: {fmtIN(tp.due_now || 0)} &middot; Unseen: {fmtIN(tp.unseen || 0)}
           </p>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => window.plFeatures?.startTodaySession?.()}>
+            Start Session &rarr;
+          </button>
         </div>
       </div>
       {blocks.map((b, i) => (
-        <div key={i} className="card">
+        <div key={i} className="card pl-plan-card">
           <div className="card-body">
+            <div className="pl-kicker">Block {i + 1}</div>
             <h3>{b.label}</h3>
-            <p style={{ margin: '4px 0', color: 'var(--ds-text-muted)' }}>
-              {fmtIN(b.count)} items (~{fmtIN(b.est_minutes)} min)
-            </p>
+            <p>{fmtIN(b.count)} items (~{fmtIN(b.est_minutes)} min)</p>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                window.app?.showTab?.('practice');
+                window.app?.startPracticeSession?.(b.mode || (i === 0 ? 'weak' : 'unseen'), Math.min(20, Math.max(5, Number(b.count || 10))));
+              }}
+            >
+              Launch Block &rarr;
+            </button>
           </div>
         </div>
       ))}
@@ -670,13 +711,17 @@ function ConceptualFrameworkView({ summary, activeSubject }) {
           {papers.map((p) => {
             const pct = p.total > 0 ? Math.round(((p.mastered || 0) / p.total) * 100) : 0;
             const isActive = Number(p.subject_id) === activeId;
+            const cleanName = String(p.name || '')
+              .replace(/\s*\(SPOM Set [AB]\)\s*/i, '')
+              .replace(/\s*\(Multidisciplinary Case Study\)\s*/i, '')
+              .trim();
             return (
               <div key={p.set_name} className={`card pl-cf-card${isActive ? ' is-active' : ''}`}>
                 <div className="card-body pl-cf-card-body">
                   <div className="pl-cf-card-head">
                     <div>
-                      <div className="pl-kicker">{p.label}</div>
-                      <h3 className="pl-cf-card-title">{p.name}</h3>
+                      <div className="pl-kicker">{p.label}{isActive ? ' · Active' : ''}</div>
+                      <h3 className="pl-cf-card-title">{cleanName}</h3>
                     </div>
                     <span className="badge badge-neutral">{p.total} Qs</span>
                   </div>

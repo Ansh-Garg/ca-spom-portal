@@ -226,10 +226,9 @@ function LeftZone({
               <span className="sr-big-unit">{cd.label}</span>
             </>
           ) : (
-            <>
-              <strong className="sr-big-num sr-big-num--muted">—</strong>
-              <span className="sr-big-unit">{ca.status === 'tentative' ? 'AWAITING DATES' : 'SET ATTEMPT'}</span>
-            </>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={openCfg} style={{ minHeight: '36px' }}>
+              {ca.status === 'tentative' ? 'Awaiting Dates' : 'Set Exam Date'}
+            </button>
           )}
         </div>
 
