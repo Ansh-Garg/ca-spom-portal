@@ -474,6 +474,13 @@ body.drawer-open-lock {
   background: var(--bg-elevated);
 }
 
+.bottom-nav-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .bottom-nav-badge {
   position: absolute;
   top: -4px;

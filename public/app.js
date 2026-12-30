@@ -720,14 +720,14 @@ const app = {
 
   async _ensureAppBundlesLoaded() {
     await Promise.all([
-      this._loadScriptOnce('dist/src/react-app.js?v=20261227e', 'pl-react-bundle', true),
-      this._loadScriptOnce('dist/features.js?v=20261227e', 'pl-features-bundle', false)
+      this._loadScriptOnce('dist/src/react-app.js?v=20261230a', 'pl-react-bundle', true),
+      this._loadScriptOnce('dist/features.js?v=20261230a', 'pl-features-bundle', false)
     ]);
   },
 
   async _ensureStudyRoomLoaded() {
     if (window.plStudyRoom && window.plStudyRoom.render) return;
-    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261227e', 'pl-study-room-bundle', true);
+    await this._loadScriptOnce('dist/src/study-room-entry.js?v=20261230a', 'pl-study-room-bundle', true);
     // Allow ESM module graph to finish evaluating before resolving
     for (let i = 0; i < 40 && !(window.plStudyRoom && window.plStudyRoom.render); i++) {
       await new Promise((r) => setTimeout(r, 25));
@@ -2037,13 +2037,16 @@ const app = {
     document.body.style.overflow = '';
     try { window.scrollTo({ top: 0, behavior: 'instant' }); } catch (e) {}
 
-    // Update Top & Mobile Bottom Navigation Buttons
+    // Update Top & Mobile Bottom Navigation Buttons (5 calm destinations)
+    const activeParent = tabName === 'conceptual'
+      ? 'practice'
+      : (tabName === 'progress' || tabName === 'plan') ? 'mistakes' : tabName;
     const navItems = ['home', 'handbook', 'practice', 'conceptual', 'mocks', 'mistakes', 'progress', 'plan', 'study-room', 'studio'];
     navItems.forEach(item => {
       const btn = document.getElementById(`nav-${item}`);
-      if (btn) btn.classList.toggle('active', item === tabName);
+      if (btn) btn.classList.toggle('active', item === activeParent || item === tabName);
       const bBtn = document.getElementById(`bottom-nav-${item}`);
-      if (bBtn) bBtn.classList.toggle('active', item === tabName);
+      if (bBtn) bBtn.classList.toggle('active', item === activeParent || item === tabName);
     });
 
     // Toggle Pane Displays
@@ -2133,29 +2136,18 @@ const app = {
       const d = await res.json();
       const s = (d && d.data) || {};
       const recent = s.recent_attempts || [];
-      const recHtml = `
-        <div class="card" style="margin-bottom:var(--ds-space-4)">
-          <div class="card-body" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
-            <div>
-              <span class="badge badge-info">Recommended Mock exam</span>
-              <h3 style="margin:6px 0 4px">Full 100-Mark CBT (${subj.name})</h3>
-              <p style="margin:0;font-size:13px;color:var(--ds-text-muted)">50 questions &middot; 100 marks &middot; Negative marking: none</p>
-            </div>
-            <button type="button" class="btn btn-primary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_50')">Review instructions &amp; Start</button>
-          </div>
-        </div>`;
       const listHtml = recent.length
-        ? `<div class="card"><div class="card-header"><strong>Recent Mock exams</strong></div><div class="card-body">${recent.map(a => `
+        ? `<div class="card"><div class="card-header"><strong>Recent Mock Exams</strong></div><div class="card-body">${recent.map(a => `
             <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--ds-border)">
               <div>
-                <strong>${a.mode === 'quick_blitz' ? 'Quick Blitz' : 'Full Mock exam'}</strong>
+                <strong>${a.mode === 'quick_blitz' ? 'Quick 25Q Blitz' : 'Timed Mock Exam'}</strong>
                 <span class="badge ${a.passed ? 'badge-success' : 'badge-neutral'}">${a.score}/${a.max_marks} (${a.percentage}%)</span>
                 <div style="font-size:12px;color:var(--ds-text-muted)">${String(a.attempted_at || '').slice(0, 10)}</div>
               </div>
               <button type="button" class="btn btn-secondary btn-sm" onclick="plFeatures.openMockAnalytics(${a.id})">Review</button>
             </div>`).join('')}</div></div>`
-        : `<div class="empty-state"><p>No mock exams completed yet for ${subj.name}. Start with the Quick 25-Question Blitz or Full 100-Mark Mock exam above.</p></div>`;
-      host.innerHTML = recHtml + listHtml;
+        : `<p style="text-align:center;font-size:13px;color:var(--ds-text-muted);padding:20px 0">No mock exams completed yet for ${subj.name}.</p>`;
+      host.innerHTML = listHtml;
     } catch (e) {
       host.innerHTML = '<div class="empty-state"><p>Could not load recent mocks.</p></div>';
     }
@@ -2271,8 +2263,9 @@ const app = {
 
     if (totalQEl) totalQEl.textContent = s.total_mcqs || 0;
     if (passRateEl) passRateEl.textContent = `${s.pass_rate || 0}%`;
-    if (mistakesNav) mistakesNav.textContent = s.unmastered_mistakes || 0;
-    if (bottomMistakes) bottomMistakes.textContent = s.unmastered_mistakes || 0;
+    const mCnt = Number(s.unmastered_mistakes || 0);
+    if (mistakesNav) { mistakesNav.textContent = mCnt; mistakesNav.style.display = mCnt > 0 ? '' : 'none'; }
+    if (bottomMistakes) { bottomMistakes.textContent = mCnt; bottomMistakes.style.display = mCnt > 0 ? '' : 'none'; }
     if (recallsEl) recallsEl.textContent = `${s.total_student_recalls || 148}+ Recalls`;
     if (highPriorityEl) highPriorityEl.textContent = `${s.high_priority_topics_count || 18} Topics`;
   },
@@ -3244,7 +3237,7 @@ const app = {
     const subtabs = ['coverage', 'chapters', 'presets'];
     subtabs.forEach(st => {
       const btn = document.getElementById(`btn-subtab-${st}`);
-      if (btn) btn.classList.toggle('active', st === subtab);
+      if (btn) { btn.classList.toggle('active', st === subtab); btn.classList.toggle('is-active', st === subtab); }
 
       const pane = document.getElementById(`testing-view-${st}`);
       if (pane) pane.style.display = (st === subtab) ? 'block' : 'none';

@@ -1,5 +1,16 @@
 # Changelog (`docs/CHANGELOG.md`)
 
+## 2026-12-30 — Full Information Architecture Restructure & Progress 503 Fix (`v=20261230a`)
+- **Fixed `503` crash in Progress & Mastery (`app/db/content_repo.py`):** Fixed `get_subject_chapters_with_mastery()` querying non-existent `qs.mastery_state` and `qs.total_attempts` instead of `qs.mastery` and `qs.attempts`, restoring all chapter mastery rows, search, and filters on `/api/v1/subjects/{id}/chapters`.
+- **Streamlined global navigation (`public/index.html`, `public/app.js`, `public/src/react-app.jsx`):** Consolidated 8 competing top navbar tabs into 5 calm destinations (**Home**, **Practice**, **Mocks**, **Review**, **Study Room**) plus matching mobile bottom bar. Replaced the split SPOM + CA Final double paper bar with one compact dropdown pill (`InlinePaperBar`) listing all 8 live papers grouped cleanly by SPOM / Group I / Group II. Added a compact `.pl-subnav` bar inside Practice (`Overview | Chapters | Modes | Conceptual`) and Review (`Mistakes | Progress | Plan`).
+- **De-cluttered Dashboard, Practice, Mocks, Conceptual & Landing (`public/src/react-app.jsx`, `public/index.html`, `public/design-system.css`, `public/app.js`):**
+  - Dashboard: removed the duplicate 8-button quick-action strip and duplicate Daily Goal readout, replaced the dead empty 90-day grid on new accounts with a crisp 3-step `Start here` checklist, and added a quiet 3-tile navigation row.
+  - Practice Hub: collapsed the 5-card vertical stack (4 tall prose cohort boxes + separate launcher card) into one unified Coverage & Launcher card with 4 clickable cohort pills (`Unseen`, `Needs Practice`, `Mastered`, `Attempted`) and 1-word segmented subtabs.
+  - Mocks: removed the duplicate `Recommended Mock exam` card (with double parentheses `((...))`) and unified card titles and CTAs.
+  - Conceptual: fixed `3 Qs` / `4 Qs` badge wrapping (`white-space: nowrap; flex-shrink: 0`) and aligned KPI card CTA to the bottom.
+  - Mobile bottom bar (`public/styles.css`, `public/app.js`): added `position: relative` on `.bottom-nav-icon` and hid zero-count mistake badges so the badge no longer escapes to the viewport edge.
+  - Landing page: updated outdated `Coming Soon` labels on CA Final Group I & II to honest `Live Now` status covering all 8 papers. Bumped cache version to `v=20261230a`.
+
 ## 2026-12-27 — Unified Practice Card Header, Question Number & Auto-Hidden Palette (`v=20261227e`)
 - **Removed detached `.practice-topbar` & dead 48px empty navbar band (`public/index.html`, `public/app.js`, `public/design-system.css`, `public/adaptive.css`):** Found and hid the empty `.nav-wrapper` (`display: none !important` when `body.exam-locked`) that sat blank above `#pl-locked-set-banner` (cutting `.navbar` height from `99px` to `46px` flush at `top: 0`). Mounted `#pl-locked-set-banner` explicitly on `#app-shell .navbar`. Consolidated `Q# / Total`, the chapter/topic chip right next to it, `2 marks`, and the `Palette` toggle into one inline `.practice-card-head` bar inside `#practice-card`.
 - **Auto-hide Palette on tiny drills (`public/app.js`):** Displayed `#btn-practice-palette-toggle` only when `questions.length >= 4` (hiding the button and drawer on 1–3 question drills), and rendered concise `Q${i} / ${N}` right beside the chapter chip inside the card. Bumped cache version to `v=20261227e`.

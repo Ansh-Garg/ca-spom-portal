@@ -852,8 +852,8 @@ def get_subject_chapters_with_mastery(subject_id, user_id="default"):
         cursor.execute("""
             SELECT c.id, c.code, c.name, c.section_group, c.weightage, c.order_seq,
                    COUNT(DISTINCT m.id) AS total_mcqs,
-                   COUNT(DISTINCT CASE WHEN qs.mastery_state = 'mastered' THEN m.id END) AS mastered_mcqs,
-                   COUNT(DISTINCT CASE WHEN qs.total_attempts > 0 THEN m.id END) AS attempted_mcqs
+                   COUNT(DISTINCT CASE WHEN LOWER(COALESCE(qs.mastery, '')) = 'mastered' THEN m.id END) AS mastered_mcqs,
+                   COUNT(DISTINCT CASE WHEN COALESCE(qs.attempts, 0) > 0 THEN m.id END) AS attempted_mcqs
             FROM chapters c
             LEFT JOIN mcqs m ON (m.chapter_id = c.id OR m.chapter_code = c.code) AND (m.visibility = 'global' OR m.visibility IS NULL)
             LEFT JOIN question_state qs ON qs.question_id = m.id AND qs.user_id = ?

@@ -35,9 +35,9 @@
   <link rel="stylesheet" href="/fonts/fonts.css?v=20261216c">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="dist/styles.css?v=20261227e">
-  <link rel="stylesheet" href="dist/design-system.css?v=20261227e">
-  <link rel="stylesheet" href="dist/adaptive.css?v=20261227e">
+  <link rel="stylesheet" href="dist/styles.css?v=20261230a">
+  <link rel="stylesheet" href="dist/design-system.css?v=20261230a">
+  <link rel="stylesheet" href="dist/adaptive.css?v=20261230a">
 </head>
 <body>
 
@@ -79,8 +79,8 @@
       <!-- Hero -->
       <section class="landing-hero">
         <span class="landing-kicker" data-brand-descriptor>CA Final &amp; SPOM practice and mocks</span>
-        <h1 class="landing-h1">Master CA Final SPOM: focused practice for Set A and Set B.</h1>
-        <p class="landing-sub">Practice chapter drills, timed 100-mark CBT mocks, and spaced revision for Corporate &amp; Economic Laws and SCPM.</p>
+        <h1 class="landing-h1">Focused exam revision for all 8 CA Final &amp; SPOM papers.</h1>
+        <p class="landing-sub">Chapter drills, conceptual frameworks, timed CBT mocks, and spaced mistake review across SPOM Sets A &amp; B and CA Final Papers 1–6.</p>
         <div class="landing-cta-row">
           <button type="button" class="btn btn-primary" onclick="app.openAuthScreen('login', 'google')">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
@@ -106,22 +106,22 @@
             <div class="landing-set-card">
               <div class="landing-set-tag">Set A · 70M + 30M</div>
               <h3>Corporate &amp; Economic Laws</h3>
-              <p><strong id="landing-set-a-mcqs">206</strong> practice MCQs across <strong id="landing-set-a-ch">12</strong> chapters</p>
+              <p><strong id="landing-set-a-mcqs">226</strong> practice MCQs across <strong id="landing-set-a-ch">12</strong> chapters</p>
             </div>
             <div class="landing-set-card">
               <div class="landing-set-tag">Set B · 50M + 50M</div>
               <h3>Strategic Cost &amp; Performance Mgmt</h3>
-              <p><strong id="landing-set-b-mcqs">142</strong> practice MCQs across <strong id="landing-set-b-ch">8</strong> chapters</p>
+              <p><strong id="landing-set-b-mcqs">158</strong> practice MCQs across <strong id="landing-set-b-ch">8</strong> chapters</p>
             </div>
           </div>
         </div>
 
         <div class="landing-groups-row">
-          <div class="landing-stage-block landing-stage-block--muted">
+          <div class="landing-stage-block">
             <div class="landing-stage-head">
-              <span class="badge badge-neutral">Stage 2 · Coming Soon</span>
-              <h3>CA Final · Group I</h3>
-              <p>Core financial reporting, valuation, and assurance papers.</p>
+              <span class="badge badge-success">Group I · Live Now</span>
+              <h3>CA Final · Papers 1–3</h3>
+              <p>Financial reporting, valuation, and assurance papers.</p>
             </div>
             <ul class="landing-paper-list">
               <li><strong>Paper 1 (FR):</strong> Financial Reporting</li>
@@ -129,10 +129,10 @@
               <li><strong>Paper 3 (AUDIT):</strong> Advanced Auditing, Assurance &amp; Ethics</li>
             </ul>
           </div>
-          <div class="landing-stage-block landing-stage-block--muted">
+          <div class="landing-stage-block">
             <div class="landing-stage-head">
-              <span class="badge badge-neutral">Stage 3 · Coming Soon</span>
-              <h3>CA Final · Group II</h3>
+              <span class="badge badge-success">Group II · Live Now</span>
+              <h3>CA Final · Papers 4–6</h3>
               <p>Direct/indirect taxation and integrated multidisciplinary cases.</p>
             </div>
             <ul class="landing-paper-list">
@@ -251,15 +251,12 @@
         <button id="set-b-btn" class="set-pill" onclick="app.switchSet('B')">Set B</button>
       </div>
 
-      <!-- Desktop Nav Links (6 Subject-Aware Destinations) -->
+      <!-- Desktop Nav Links (5 Calm Destinations; Conceptual lives in Practice, Progress/Plan in Review) -->
       <ul class="nav-links">
-        <li><button class="nav-item-btn active" id="nav-home" onclick="app.showTab('home')">Dashboard</button></li>
+        <li><button class="nav-item-btn active" id="nav-home" onclick="app.showTab('home')">Home</button></li>
         <li><button class="nav-item-btn" id="nav-practice" onclick="app.showTab('practice')">Practice</button></li>
-        <li><button class="nav-item-btn" id="nav-conceptual" onclick="app.showTab('conceptual')">Conceptual</button></li>
         <li><button class="nav-item-btn" id="nav-mocks" onclick="app.showTab('mocks')">Mocks</button></li>
-        <li><button class="nav-item-btn" id="nav-mistakes" onclick="app.showTab('mistakes')">Mistakes <span class="nav-count-badge" id="nav-mistakes-count">0</span></button></li>
-        <li><button class="nav-item-btn" id="nav-progress" onclick="app.showTab('progress')">Progress</button></li>
-        <li><button class="nav-item-btn" id="nav-plan" onclick="app.showTab('plan')">Plan</button></li>
+        <li><button class="nav-item-btn" id="nav-mistakes" onclick="app.showTab('mistakes')">Review <span class="nav-count-badge" id="nav-mistakes-count" style="display:none">0</span></button></li>
         <li><button class="nav-item-btn" id="nav-study-room" onclick="app.showTab('study-room')">Study Room</button></li>
         <li><button class="nav-item-btn" id="nav-handbook" style="display:none" onclick="app.showTab('handbook')">Handbook</button></li>
         <li><button class="nav-item-btn" id="nav-studio" style="display:none" onclick="app.showTab('studio')">Studio</button></li>
@@ -355,245 +352,110 @@
          TAB 3: TESTING CENTRE (100M MOCK & 10 PRACTICE MODES)
          ========================================================================= -->
     <section id="tab-practice" class="tab-pane">
-      <!-- Practice Selector View -->
+      <!-- Practice Selector View (Restructured Calm Hub) -->
       <div id="practice-selector-view">
-        <div class="card u-mb-6">
-          <div class="u-flex-wrap">
-            <div>
-              <h2 class="card-title">Practice Drills</h2>
-              <p class="card-desc">
-                Evaluate question bank coverage and drill unseen or weak questions by mastery cohort or chapter.
-              </p>
-            </div>
-            <button type="button" class="btn btn-secondary" onclick="app.showTab('mocks')">
-              Go to Mock exams &rarr;
-            </button>
+        <div class="page-header" style="margin-bottom:var(--ds-space-3)">
+          <div>
+            <h2 class="page-header__title">Practice</h2>
+            <p class="page-header__subtitle">Drill unseen questions, mistakes, chapters, or exam traps.</p>
+          </div>
+          <div class="page-header__actions">
+            <button type="button" class="btn btn-primary" onclick="app.startPracticeSession('last_mile', 15)">Last-Mile Drill (15Q)</button>
           </div>
         </div>
 
-        <!-- Testing Centre Sub-Navigation Bar -->
-        <div class="testing-centre-subtabs">
-          <button type="button" class="testing-subtab-btn active" id="btn-subtab-coverage" onclick="app.switchTestingSubtab('coverage')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> Question Bank Coverage &amp; Mastery Hub
-          </button>
-          <button type="button" class="testing-subtab-btn" id="btn-subtab-chapters" onclick="app.switchTestingSubtab('chapters')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg> Chapter &amp; Multi-Chapter Studio
-          </button>
-          <button type="button" class="testing-subtab-btn" id="btn-subtab-presets" onclick="app.switchTestingSubtab('presets')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg> Targeted Practice Modes
-          </button>
+        <!-- Compact 1-word segmented tabs -->
+        <div class="pl-subnav" role="tablist" aria-label="Practice views">
+          <button type="button" class="is-active" id="btn-subtab-coverage" onclick="app.switchTestingSubtab('coverage')">Overview</button>
+          <button type="button" id="btn-subtab-chapters" onclick="app.switchTestingSubtab('chapters')">Chapters</button>
+          <button type="button" id="btn-subtab-presets" onclick="app.switchTestingSubtab('presets')">Modes</button>
+          <button type="button" id="btn-subtab-conceptual" onclick="app.showTab('conceptual')">Conceptual</button>
         </div>
 
-        <!-- =========================================================================
-             SUBTAB 1: QUESTION BANK COVERAGE & COHORT TESTING (REQUESTED FEATURE)
-             ========================================================================= -->
+        <!-- SUBTAB 1: COMPACT COVERAGE & LAUNCHER -->
         <div id="testing-view-coverage" class="testing-subtab-pane">
-          <!-- Coverage Header & Progress Meter Card -->
-          <div class="coverage-progress-wrapper">
-            <div class="u-flex-wrap u-mb-3">
-              <div>
-                <div class="u-flex-wrap u-mb-3">
-                  <span class="badge primary" id="coverage-set-badge">Set A · Law</span>
-                  <h3 class="u-fw-600">Question Bank Coverage</h3>
+          <div class="card u-mb-6">
+            <div class="card-body">
+              <div class="u-flex-wrap" style="justify-content:space-between;align-items:center;gap:14px">
+                <div style="display:flex;align-items:center;gap:14px">
+                  <svg id="coverage-donut-svg" width="56" height="56" viewBox="0 0 64 64" aria-hidden="true" style="flex-shrink:0">
+                    <circle cx="32" cy="32" r="26" fill="none" stroke="var(--ds-surface-2, #e7e5e4)" stroke-width="7"></circle>
+                    <circle id="coverage-donut-ring" cx="32" cy="32" r="26" fill="none" stroke="var(--ds-primary, #1f4e79)" stroke-width="7" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="163.36" transform="rotate(-90 32 32)" style="transition:stroke-dashoffset 280ms ease"></circle>
+                    <text id="coverage-pct-headline" x="50%" y="50%" dominant-baseline="central" text-anchor="middle" fill="var(--ds-text, #1c1917)" font-size="12" font-weight="800">0%</text>
+                  </svg>
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <span class="badge primary" id="coverage-set-badge">Active Paper</span>
+                      <strong id="coverage-total-bank">Question Bank</strong>
+                    </div>
+                    <div class="u-text-muted" style="font-size:13px;margin-top:2px">
+                      <span id="coverage-attempted-stat">0</span> of <span id="coverage-total-stat">0</span> attempted
+                    </div>
+                  </div>
                 </div>
-                <p class="u-text-muted">
-                  Size of Question Bank: <strong id="coverage-total-bank" class="u-m-0">206 High-Yield MCQs</strong>. Track your progress across unseen questions, repeat errors, and mastered topics.
-                </p>
+                <span class="badge badge-neutral" id="active-cohort-available-count">0 MCQs</span>
               </div>
-              <div class="u-flex-wrap" style="align-items:center;gap:14px;">
-                <svg id="coverage-donut-svg" width="64" height="64" viewBox="0 0 64 64" aria-hidden="true" style="flex-shrink:0;">
-                  <circle cx="32" cy="32" r="26" fill="none" stroke="var(--ds-surface-2, #e7e5e4)" stroke-width="7"></circle>
-                  <circle id="coverage-donut-ring" cx="32" cy="32" r="26" fill="none" stroke="var(--ds-primary, #1f4e79)" stroke-width="7" stroke-linecap="round" stroke-dasharray="163.36" stroke-dashoffset="107.8" transform="rotate(-90 32 32)" style="transition:stroke-dashoffset 280ms ease;"></circle>
-                  <text id="coverage-pct-headline" x="50%" y="50%" dominant-baseline="central" text-anchor="middle" fill="var(--ds-text, #1c1917)" font-size="12" font-weight="800">34%</text>
-                </svg>
-                <div class="u-text-muted">
-                  <div style="font-weight:700;color:var(--ds-text);">Bank Coverage</div>
-                  <span id="coverage-attempted-stat" class="u-fw-600">70</span> of <span id="coverage-total-stat">206</span> Attempted
-                </div>
-              </div>
-            </div>
 
-            <!-- Segmented Progress Bar -->
-            <div class="coverage-bar-track" title="Coverage Breakdown: Mastered, Needs Practice, Unseen">
-              <div id="cov-bar-mastered" class="coverage-segment-mastered" style="width: 17%;" title="Mastered / Consistent Correct"></div>
-              <div id="cov-bar-wrong" class="coverage-segment-wrong" style="width: 17%;" title="Needs Practice / Repeat Errors"></div>
-              <div id="cov-bar-unseen" class="coverage-segment-unseen" style="width: 66%;" title="Never Attempted (Unseen)"></div>
-            </div>
+              <div class="coverage-bar-track" style="margin-top:12px">
+                <div id="cov-bar-mastered" class="coverage-segment-mastered" style="width:0%"></div>
+                <div id="cov-bar-wrong" class="coverage-segment-wrong" style="width:0%"></div>
+                <div id="cov-bar-unseen" class="coverage-segment-unseen" style="width:100%"></div>
+              </div>
 
-            <!-- Legend with counts and percentages -->
-            <div class="coverage-legend">
-              <div class="coverage-legend-item">
-                <span class="coverage-dot u-m-0"></span>
-                <span><strong>Mastered:</strong> <span id="leg-mastered-count">35</span> (<span id="leg-mastered-pct">17.0%</span>)</span>
+              <div class="pl-cohort-pills">
+                <button type="button" class="pl-cohort-pill selected" id="card-cohort-never_attempted" onclick="app.selectCoverageCohort('never_attempted')">
+                  <span class="cohort-count-display" id="cohort-count-never_attempted">0</span>
+                  <span class="pl-cohort-pill-lbl">Unseen · <span id="cohort-pct-never_attempted">0%</span></span>
+                </button>
+                <button type="button" class="pl-cohort-pill" id="card-cohort-wrong_many_times" onclick="app.selectCoverageCohort('wrong_many_times')">
+                  <span class="cohort-count-display" id="cohort-count-wrong_many_times">0</span>
+                  <span class="pl-cohort-pill-lbl">Needs Practice</span>
+                </button>
+                <button type="button" class="pl-cohort-pill" id="card-cohort-correct_many_times" onclick="app.selectCoverageCohort('correct_many_times')">
+                  <span class="cohort-count-display" id="cohort-count-correct_many_times">0</span>
+                  <span class="pl-cohort-pill-lbl">Mastered</span>
+                </button>
+                <button type="button" class="pl-cohort-pill" id="card-cohort-attempted" onclick="app.selectCoverageCohort('attempted')">
+                  <span class="cohort-count-display" id="cohort-count-attempted">0</span>
+                  <span class="pl-cohort-pill-lbl">Attempted · <span id="cohort-pct-attempted">0%</span></span>
+                </button>
               </div>
-              <div class="coverage-legend-item">
-                <span class="coverage-dot u-m-0"></span>
-                <span><strong>Needs Practice:</strong> <span id="leg-wrong-count">36</span> (<span id="leg-wrong-pct">17.5%</span>)</span>
-              </div>
-              <div class="coverage-legend-item">
-                <span class="coverage-dot u-m-0"></span>
-                <span><strong>Never Attempted:</strong> <span id="leg-unseen-count">136</span> (<span id="leg-unseen-pct">66.0%</span>)</span>
-              </div>
-            </div>
-          </div>
 
-          <!-- 4 Interactive Cohort Blocks -->
-          <div class="u-mb-3">
-            <div class="u-fw-600 u-mb-3 u-text-muted">
-              Select a Question Cohort to Practice or Test:
-            </div>
-          </div>
-
-          <div class="cohort-cards-grid">
-            <!-- 1. Never Attempted -->
-            <div class="cohort-card selected" id="card-cohort-never_attempted" onclick="app.selectCoverageCohort('never_attempted')">
-              <div>
-                <div class="u-flex-between-start">
-                  <span class="badge" id="cohort-badge-never_attempted">Unseen Pool</span>
-                </div>
-                <div class="cohort-count-display u-m-0" id="cohort-count-never_attempted">136</div>
-                <div class="cohort-title">Never Attempted</div>
-                <div class="cohort-desc">
-                  Fresh, untouched questions you have never seen or answered. Drill these to achieve 100% question bank coverage.
-                </div>
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span class="u-fw-600 u-text-muted">
-                  <span id="cohort-pct-never_attempted">66.0%</span> of Question Bank
-                </span>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); app.quickDrillCohort('never_attempted')">Drill 10 &rarr;</button>
-              </div>
-            </div>
-
-            <!-- 2. Wrong Many Times / Needs Practice -->
-            <div class="cohort-card" id="card-cohort-wrong_many_times" onclick="app.selectCoverageCohort('wrong_many_times')">
-              <div>
-                <div class="u-flex-between-start">
-                  <span class="badge danger" id="cohort-badge-wrong_many_times">Needs Practice</span>
-                </div>
-                <div class="cohort-count-display u-m-0" id="cohort-count-wrong_many_times">36</div>
-                <div class="cohort-title">Wrong Many Times</div>
-                <div class="cohort-desc">
-                  High-risk questions where you made repeat errors or last answered incorrectly. Drill to eliminate tricky exam traps.
-                </div>
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span class="u-fw-600">
-                  Active Mistakes &amp; Traps
-                </span>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); app.quickDrillCohort('wrong_many_times')">Drill 10 &rarr;</button>
-              </div>
-            </div>
-
-            <!-- 3. Correct Many Times / Mastered -->
-            <div class="cohort-card" id="card-cohort-correct_many_times" onclick="app.selectCoverageCohort('correct_many_times')">
-              <div>
-                <div class="u-flex-between-start">
-                  <span class="badge success" id="cohort-badge-correct_many_times">Mastered</span>
-                </div>
-                <div class="cohort-count-display u-m-0" id="cohort-count-correct_many_times">35</div>
-                <div class="cohort-title">Correct Many Times</div>
-                <div class="cohort-desc">
-                  Questions answered correctly with proven conceptual accuracy. Quick sprint review to retain peak recall before exams.
-                </div>
-              </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span class="u-fw-600">
-                  Proven Accuracy
-                </span>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); app.quickDrillCohort('correct_many_times')">Drill 10 &rarr;</button>
-              </div>
-            </div>
-
-            <!-- 4. Questions Attempted (All) -->
-            <div class="cohort-card" id="card-cohort-attempted" onclick="app.selectCoverageCohort('attempted')">
-              <div>
-                <div class="u-flex-between-start">
-                  <span class="badge primary" id="cohort-badge-attempted">Cumulative Pool</span>
-                </div>
-                <div class="cohort-count-display u-m-0" id="cohort-count-attempted">70</div>
-                <div class="cohort-title">Questions Attempted</div>
-                <div class="cohort-desc">
-                  The complete cumulative pool of all questions tested so far across your CBT mocks and practice sessions.
-                </div>
-              </div>
-              <div>
-                <span class="u-fw-600 u-text-muted">
-                  <span id="cohort-pct-attempted">34.0%</span> Covered So Far
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Active Cohort Test Launcher Console -->
-          <div class="cohort-launch-console" id="cohort-launch-console">
-            <div class="u-flex-wrap u-mb-3">
-              <div>
-                <div class="u-flex-wrap u-mb-3">
-                  <span class="badge primary" id="active-cohort-badge">Selected Cohort</span>
-                  <h4 id="active-cohort-title" class="u-fw-600">
-                    Never Attempted (Unseen Questions)
-                  </h4>
-                </div>
-                <p id="active-cohort-subtitle" class="u-text-muted">
-                  Configure and launch a practice drill or timed mock on the selected 136 questions.
-                </p>
-              </div>
-              <div class="u-flex-center">
-                <span class="u-muted-desc">Available in Pool:</span>
-                <span class="badge primary u-fw-600" id="active-cohort-available-count">136 MCQs</span>
-              </div>
-            </div>
-
-            <div class="cohort-filter-bar">
-              <div class="cohort-filter-controls">
-                <div class="cohort-filter-field">
-                  <label for="cohort-chapter-select" class="cohort-filter-label">
-                    Filter by Chapter
-                  </label>
+              <div id="cohort-launch-console" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:14px;padding-top:14px;border-top:1px solid var(--ds-border)">
+                <div style="display:none"><span id="active-cohort-badge"></span><span id="active-cohort-title"></span><span id="active-cohort-subtitle"></span><span id="leg-mastered-count"></span><span id="leg-mastered-pct"></span><span id="leg-wrong-count"></span><span id="leg-wrong-pct"></span><span id="leg-unseen-count"></span><span id="leg-unseen-pct"></span></div>
+                <div style="flex:1 1 200px">
+                  <label for="cohort-chapter-select" class="cohort-filter-label">Chapter</label>
                   <select id="cohort-chapter-select" class="form-input cohort-filter-select" onchange="app.onCohortChapterChange()">
-                    <option value="all">All Chapters in Cohort</option>
+                    <option value="all">All Chapters</option>
                   </select>
                 </div>
-                <div class="cohort-filter-divider"></div>
-                <div class="cohort-filter-field">
-                  <label for="cohort-count-select" class="cohort-filter-label">
-                    Questions Count
-                  </label>
+                <div style="flex:0 1 160px">
+                  <label for="cohort-count-select" class="cohort-filter-label">Questions</label>
                   <select id="cohort-count-select" class="form-input cohort-filter-select">
-                    <option value="10" selected>10 Questions (Sprint)</option>
+                    <option value="10" selected>10 Questions</option>
                     <option value="20">20 Questions</option>
                     <option value="35">35 Questions</option>
                     <option value="50">50 Questions</option>
-                    <option value="0">All Available in Cohort</option>
+                    <option value="0">All Available</option>
                   </select>
                 </div>
-              </div>
-
-              <div class="cohort-filter-actions">
-                <button type="button" class="btn btn-primary btn-sm" onclick="app.launchCohortDrill()" id="btn-cohort-drill">
-                  Start Practice drill &rarr;
+                <button type="button" class="btn btn-primary" style="min-height:44px" onclick="app.launchCohortDrill()" id="btn-cohort-drill">
+                  Start Drill &rarr;
                 </button>
               </div>
             </div>
           </div>
 
-          <!-- Chapter Coverage Breakdown Accordion / Grid -->
-          <div class="card u-mb-8">
-            <div class="u-flex-wrap u-mb-3">
-              <div>
-                <h4 class="u-fw-600">Chapter-by-Chapter Bank Coverage</h4>
-                <p class="u-text-muted">
-                  Examine your progress across individual syllabus modules and target chapters with unattempted questions.
-                </p>
+          <div class="card u-mb-6">
+            <div class="card-body">
+              <div class="u-flex-wrap" style="justify-content:space-between;align-items:center;gap:8px">
+                <strong>Chapter Coverage</strong>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="app.toggleChapterCoverageDetails()" id="btn-toggle-coverage-details">
+                  Show Grid &darr;
+                </button>
               </div>
-              <button class="btn btn-secondary btn-sm" onclick="app.toggleChapterCoverageDetails()" id="btn-toggle-coverage-details">
-                Show Detailed Chapter Grid ↓
-              </button>
-            </div>
-            <div id="chapter-coverage-details-container" style="display: none;">
-              <div id="chapter-coverage-list" class="u-m-0">
-                <!-- Populated dynamically via renderCoverageHub() -->
+              <div id="chapter-coverage-details-container" style="display:none;margin-top:12px">
+                <div id="chapter-coverage-list" class="u-m-0"></div>
               </div>
             </div>
           </div>
@@ -1155,29 +1017,33 @@
     </section>
 
     <!-- =========================================================================
-         TAB 6: MY MISTAKES BOOK & STARRED QUESTIONS
+         TAB 6: MY MISTAKES BOOK & STARRED QUESTIONS (REVIEW)
          ========================================================================= -->
     <section id="tab-mistakes" class="tab-pane">
+      <div class="pl-subnav" role="tablist" aria-label="Review sections">
+        <button type="button" class="is-active" onclick="app.showTab('mistakes')">Mistakes</button>
+        <button type="button" onclick="app.showTab('progress')">Progress</button>
+        <button type="button" onclick="app.showTab('plan')">Plan</button>
+      </div>
       <div class="card u-mb-6">
         <div class="u-flex-between">
           <div>
-            <h2 class="card-title">My Mistakes Book & Revision Tracker</h2>
+            <h2 class="card-title">Mistakes Book</h2>
             <p class="card-desc">
-              Incorrect answers are automatically captured here for spaced revision. Track questions from <strong>Unrevised</strong> to <strong>Reviewed</strong> to <strong>Mastered</strong>.
+              Review wrong answers from <strong>Unrevised</strong> to <strong>Reviewed</strong> to <strong>Mastered</strong>.
             </p>
           </div>
           <div class="u-flex-wrap">
-            <button class="btn btn-secondary btn-sm active" id="mb-filter-all" onclick="app.filterMistakes('all')">All Mistakes</button>
+            <button class="btn btn-secondary btn-sm active" id="mb-filter-all" onclick="app.filterMistakes('all')">All</button>
             <button class="btn btn-secondary btn-sm" id="mb-filter-unrevised" onclick="app.filterMistakes('Unrevised')">Unrevised</button>
             <button class="btn btn-secondary btn-sm" id="mb-filter-reviewed" onclick="app.filterMistakes('Reviewed')">Reviewed</button>
             <button class="btn btn-secondary btn-sm" id="mb-filter-mastered" onclick="app.filterMistakes('Mastered')">Mastered</button>
-            <button class="btn btn-outline btn-sm" id="mb-filter-starred" onclick="app.filterMistakes('starred')">★ Starred</button>
+            <button class="btn btn-outline btn-sm" id="mb-filter-starred" onclick="app.filterMistakes('starred')">Starred</button>
           </div>
         </div>
       </div>
 
       <div id="mistakes-list-container">
-        <!-- Populated by JS -->
         <div class="u-text-center u-text-muted">No mistakes logged yet. Take a practice drill or mock test.</div>
       </div>
     </section>
@@ -1188,14 +1054,14 @@
     <section id="tab-mocks" class="tab-pane">
       <div class="page-header">
         <div>
-          <h2 class="page-header__title" id="mocks-subject-title">Mock exams</h2>
-          <p class="page-header__subtitle">Timed CBT simulations scoped to your active subject. Negative marking: none.</p>
+          <h2 class="page-header__title" id="mocks-subject-title">Mock Exams</h2>
+          <p class="page-header__subtitle">Timed CBT simulations for your active paper. Negative marking: none.</p>
         </div>
       </div>
       <div id="mocks-pane-body" class="pl-dash-grid">
-        <div class="card"><div class="card-body"><h3>Full 100-Mark Mock exam</h3><p>50 MCQs &middot; 2 marks each &middot; weighted by ICAI section split.</p><button type="button" class="btn btn-primary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_50')">Start Mock exam</button></div></div>
-        <div class="card"><div class="card-body"><h3>Extended 70-Question Mock exam</h3><p>70 MCQs (140 marks) for mixed-chapter endurance.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_70')">Start Mock exam</button></div></div>
-        <div class="card"><div class="card-body"><h3>Quick 25-Question Blitz</h3><p>25 MCQs (50 marks) in 45 minutes for speed calibration.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'quick_blitz')">Start Mock exam</button></div></div>
+        <div class="card"><div class="card-body"><h3>Full 100-Mark Mock</h3><p>50 MCQs &middot; 2 marks each &middot; weighted by ICAI section split.</p><button type="button" class="btn btn-primary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_50')">Start Full Mock</button></div></div>
+        <div class="card"><div class="card-body"><h3>Extended 70-Question Mock</h3><p>70 MCQs (140 marks) for mixed-chapter endurance.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'full_mock_70')">Start 70Q Mock</button></div></div>
+        <div class="card"><div class="card-body"><h3>Quick 25-Question Blitz</h3><p>25 MCQs (50 marks) in 45 minutes for speed calibration.</p><button type="button" class="btn btn-secondary" onclick="plFeatures.openMockPreTest(app.currentSet || 'A', 'quick_blitz')">Start 25Q Blitz</button></div></div>
       </div>
       <div id="mocks-dynamic-section" class="u-mt-3"></div>
     </section>
@@ -1204,6 +1070,11 @@
          TAB 5C: PROGRESS & CHAPTER MASTERY (SUBJECT-AWARE)
          ========================================================================= -->
     <section id="tab-progress" class="tab-pane">
+      <div class="pl-subnav" role="tablist" aria-label="Review sections">
+        <button type="button" onclick="app.showTab('mistakes')">Mistakes</button>
+        <button type="button" class="is-active" onclick="app.showTab('progress')">Progress</button>
+        <button type="button" onclick="app.showTab('plan')">Plan</button>
+      </div>
       <div class="page-header">
         <div>
           <h2 class="page-header__title" id="progress-subject-title">Progress &amp; Mastery</h2>
@@ -1220,6 +1091,11 @@
          TAB 5D: STUDY PLAN (SUBJECT-AWARE)
          ========================================================================= -->
     <section id="tab-plan" class="tab-pane">
+      <div class="pl-subnav" role="tablist" aria-label="Review sections">
+        <button type="button" onclick="app.showTab('mistakes')">Mistakes</button>
+        <button type="button" onclick="app.showTab('progress')">Progress</button>
+        <button type="button" class="is-active" onclick="app.showTab('plan')">Plan</button>
+      </div>
       <div class="page-header">
         <div>
           <h2 class="page-header__title" id="plan-subject-title">Study Plan</h2>
@@ -1885,7 +1761,7 @@
     </div>
   </div>
 
-  <script src="dist/app.js?v=20261227e" defer></script>
+  <script src="dist/app.js?v=20261230a" defer></script>
 
   <!-- Settings Modal (6 Tabs: Profile, Account, Security, Active Sessions, Preferences, Data) -->
   <div class="modal-overlay" id="pl-settings-modal" role="dialog" aria-modal="true" aria-label="Settings">
@@ -2047,7 +1923,7 @@
       <div class="bottom-nav-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
       </div>
-      <span class="bottom-nav-label">Dashboard</span>
+      <span class="bottom-nav-label">Home</span>
     </button>
     <button type="button" class="bottom-nav-item" id="bottom-nav-practice" onclick="app.showTab('practice')">
       <div class="bottom-nav-icon">
@@ -2064,15 +1940,15 @@
     <button type="button" class="bottom-nav-item" id="bottom-nav-mistakes" onclick="app.showTab('mistakes')">
       <div class="bottom-nav-icon u-m-0">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
-        <span class="bottom-nav-badge" id="bottom-mistakes-badge">0</span>
+        <span class="bottom-nav-badge" id="bottom-mistakes-badge" style="display:none">0</span>
       </div>
-      <span class="bottom-nav-label">Mistakes</span>
+      <span class="bottom-nav-label">Review</span>
     </button>
-    <button type="button" class="bottom-nav-item" id="bottom-nav-progress" onclick="app.showTab('progress')">
+    <button type="button" class="bottom-nav-item" id="bottom-nav-study-room" onclick="app.showTab('study-room')">
       <div class="bottom-nav-icon">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
       </div>
-      <span class="bottom-nav-label">Progress</span>
+      <span class="bottom-nav-label">Study Room</span>
     </button>
   </nav>
 
